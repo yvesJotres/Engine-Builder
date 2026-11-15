@@ -98,6 +98,9 @@ void IntakeNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("has_map"), &IntakeNative::has_map);
 	ClassDB::bind_method(D_METHOD("map_correct_flow", "m_dot", "T", "P"), &IntakeNative::map_correct_flow);
 	ClassDB::bind_method(D_METHOD("map_correct_speed", "speed_rpm", "T"), &IntakeNative::map_correct_speed);
+	ClassDB::bind_method(D_METHOD("get_exhaust_pa"), &IntakeNative::get_exhaust_pa);
+	ClassDB::bind_method(D_METHOD("set_exhaust_pa", "v"), &IntakeNative::set_exhaust_pa);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "exhaust_pa"), "set_exhaust_pa", "get_exhaust_pa");
 	ClassDB::bind_method(D_METHOD("get_pressure"), &IntakeNative::get_pressure);
 	// read-only values the simulator reads as plain variables (the getters are the methods bound above)
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "pressure"), "", "get_pressure");

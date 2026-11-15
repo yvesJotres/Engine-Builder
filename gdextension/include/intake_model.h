@@ -51,6 +51,7 @@ struct IntakeModel {
     double compressor_charge = 1.0;
     double compressor_load = 0.0;
     double ram_air_boost = 1.0;
+    double exhaust_pa = intake::P0;         // exhaust pressure at the turbine inlet, Pa; set by the sim each step
 
     // Compressor state, written by turbo::update_map
     std::shared_ptr<const CompressorMap> compressor_map; // null when no map

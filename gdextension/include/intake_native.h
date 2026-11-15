@@ -49,6 +49,8 @@ public:
 	void set_limiter_cut(bool v) { model.limiter_cut = v; }
 	double get_boost_ratio() const { return model.boost_ratio; }
 	void set_boost_ratio(double v) { model.boost_ratio = v; }
+	double get_exhaust_pa() const { return model.exhaust_pa; }
+	void set_exhaust_pa(double v) { model.exhaust_pa = v; }
 	double get_compressor_load() const { return model.compressor_load; }
 	void set_compressor_load(double v) { model.compressor_load = v; }
 	double get_compressor_charge() const { return model.compressor_charge; }

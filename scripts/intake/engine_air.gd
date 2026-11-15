@@ -24,6 +24,7 @@ var boost_ratio := 1.0
 var compressor_charge := 1.0
 var compressor_load := 0.0
 var ram_air_boost := 1.0 # multiplicative boost from ram-air (speed dependent)
+var exhaust_pa := P0 # exhaust pressure at the turbine inlet, Pa; set by EngineSim from its exhaust model each step
 
 # Compressor state, written by Turbo
 var compressor_map: CompressorMap = null

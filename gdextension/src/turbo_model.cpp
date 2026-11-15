@@ -61,8 +61,7 @@ void update_map(IntakeModel &air, double dt, const IntakeSpec &spec, double m_do
         // Exhaust turbine: simplified, turbine power ~ mass_flow * Cp * T * (1 - PR^(-(g-1)/g)) * eff
         const double exh_mass_flow = m_flow * (1.0 + 1.0 / 14.7); // approx with fuel at stoich
         const double exh_T = 900.0;                                // K, estimated exhaust temp
-        // shortcut: exhaust pressure from the manifold, not the exhaust flow; the pipe solver would give the real value
-        const double exh_P = std::max(air.pressure, intake::P0) * EXH_RATIO;
+        const double exh_P = air.exhaust_pa;    // the pipes' pressure upstream of the turbine, from the sim's exhaust model
         const double turbine_pr = exh_P / P_in;
         if (turbine_pr > 1.0) {
             P_turbine = exh_mass_flow * Cp * exh_T * (1.0 - std::pow(turbine_pr, -(gamma - 1.0) / gamma)) *

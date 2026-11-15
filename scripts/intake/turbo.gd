@@ -6,7 +6,6 @@ extends RefCounted
 # same fields as before.
 
 const FLOW_AVG_TIME := 0.03 # s: the turbo sees the air flow averaged over a few cylinder events, not each pulse
-const EXH_RATIO := 1.15 # exhaust pressure upstream of the turbine over the manifold pressure (never below ambient)
 const START_OMEGA := 100.0 # rad/s: the speed a turbine starts from at rest, about 1000 rpm
 const CP_AIR := 1005.0 # J/(kg·K)
 const BASE_SPEED_RPM := 50000.0 # electric motor: constant torque up to here, then constant power
@@ -58,7 +57,7 @@ static func update_map(air: EngineAir, dt: float, spec: EngineSpec, m_dot_engine
 		# We need exhaust temp and pressure - estimate from engine conditions
 		var exh_mass_flow: float = m_flow * (1.0 + 1.0 / 14.7) # approx with fuel at stoich
 		var exh_T: float = 900.0 # K, estimated exhaust temp
-		var exh_P: float = maxf(air.pressure, EngineAir.P0) * EXH_RATIO # shortcut: exhaust pressure from the manifold, not the exhaust flow; the pipe solver would give the real value
+		var exh_P: float = air.exhaust_pa # the pressure the pipes hold upstream of the turbine, from the sim's exhaust model
 		var turbine_pr: float = exh_P / P_in
 		if turbine_pr > 1.0:
 			P_turbine = exh_mass_flow * Cp * exh_T * (1.0 - pow(turbine_pr, -(gamma - 1.0) / gamma)) * spec.turbine_efficiency

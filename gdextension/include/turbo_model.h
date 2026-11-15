@@ -9,7 +9,6 @@ namespace engine_sim {
 
 namespace turbo {
 constexpr double FLOW_AVG_TIME = 0.03;  // s
-constexpr double EXH_RATIO = 1.15;      // exhaust pressure over manifold pressure
 constexpr double START_OMEGA = 100.0;   // rad/s
 constexpr double CP_AIR = 1005.0;       // J/(kg K)
 constexpr double BASE_SPEED_RPM = 50000.0;
