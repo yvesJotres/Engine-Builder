@@ -33,14 +33,17 @@ static func section_layout(total_len: float) -> Array:
 # cylinder's own pipe; each later section feeds the next; the last is the open end.
 static func add_to(layout: ExhaustLayout, port: Vector3, cyl: int, length_m: float) -> void:
 	var target := maxf(length_m, 0.05) * Units.M_TO_SCENE
+	# each chamber runs back in its own lane, on the side of its cylinder: one shared lane drew every chamber of a twin
+	# through the others. A port on the centreline alternates sides by cylinder number.
+	var lane := (-1.0 if port.x < 0.0 or (is_zero_approx(port.x) and cyl % 2 == 0) else 1.0) * absf(SIDE_X)
 	var path_of := func(e: float) -> PackedVector3Array:
-		var mid_x := lerpf(port.x, SIDE_X, 0.5)
+		var mid_x := lerpf(port.x, lane, 0.5)
 		return ExhaustLayout._spline([
 			port,
 			port + Vector3(0.0, -0.5, 0.35),
 			Vector3(mid_x, port.y - 1.0, port.z - 0.3),
-			Vector3(SIDE_X, port.y - 1.3, port.z - e * 0.5),
-			Vector3(SIDE_X, port.y - 1.3, port.z - e),
+			Vector3(lane, port.y - 1.3, port.z - e * 0.5),
+			Vector3(lane, port.y - 1.3, port.z - e),
 		])
 	var lo := 0.0
 	var hi := 200.0
