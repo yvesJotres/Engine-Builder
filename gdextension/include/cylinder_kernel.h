@@ -28,12 +28,18 @@ public:
 		S_OUT_TORQUE, // out: average gas torque over dphi, N*m
 		S_OUT_DRAWN, // out: mass drawn from the manifold, kg
 		S_FILM_KG, // fuel on the port wall, kg (in and out)
-		S_INTAKE_MDOT, // fresh air through the intake valve last step, kg/s (in and out): sets the port's dynamic loss
+		// index 47 is unused: it held the last step's intake flow, which the port loss no longer reads. Kept so the layout matches built libraries.
 		S_BINS = 48, // 90 exhaust flow bins start here
 		S_IVC_P = 138, // intake-closing pressure, volume and temperature (Woschni reference)
 		S_IVC_V = 139, S_IVC_T = 140,
 		S_RESIDUAL_TEMP = 141, // K, temperature of the burnt gas left at exhaust closing
-		S_SIZE = 142
+		S_UNLIT_KG = 142, // unlit fresh charge (fuel and its air) passed into the exhaust since the simulator last read it, kg
+		S_UNLIT_J = 143, // the heat that charge releases if it burns, J
+		// ITB node (t_ca171b48): node_p persists across advances; supply/areas are set by the lead each advance;
+		// plate/bypass mass are out-accumulators the lead books against the intake. Trailing so older kernels stop before them.
+		S_NODE_P = 144, S_NODE_SUPPLY = 145, S_NODE_PLATE_AREA = 146, S_NODE_BYPASS_AREA = 147,
+		S_NODE_PLATE_MASS = 148, S_NODE_BYPASS_MASS = 149,
+		S_SIZE = 150
 	};
 
 	// Config array layout (doubles), fixed for the life of a cylinder.
@@ -41,12 +47,15 @@ public:
 		C_BORE = 0, C_PISTON_AREA, C_STROKE, C_SWEPT, C_CLEARANCE, C_RECIP_KG, C_ROD_RATIO, C_INTAKE_OPEN, C_INTAKE_CLOSE,
 		C_EXHAUST_OPEN, C_EXHAUST_CLOSE, C_INTAKE_LIFT, C_EXHAUST_LIFT, C_INTAKE_VALVE_D, C_EXHAUST_VALVE_D, C_RUNNER_LENGTH,
 		C_WALL_HEAT_SCALE, C_VALVE_CD, C_INTAKE_PROFILE, C_EXHAUST_PROFILE, C_INTAKE_OPEN_RAMP, C_INTAKE_CLOSE_RAMP,
-		C_EXHAUST_OPEN_RAMP, C_EXHAUST_CLOSE_RAMP, C_INTAKE_DURATION_050, C_EXHAUST_DURATION_050, C_RUNNER_AREA,
+		C_EXHAUST_OPEN_RAMP, C_EXHAUST_CLOSE_RAMP, C_INTAKE_DURATION_050, C_EXHAUST_DURATION_050, C_RUNNER_AREA, C_WALL_TEMP,
+		C_PORT_THROAT_AREA, C_PORT_LOSS_K, // optional m2 / K; missing in older callers -> INTAKE_PORT_AREA / RUNNER_LOSS
+		C_NODE_VOLUME, // m3, this cylinder's ITB node gas volume; 0 = shared manifold (no node). Trailing, optional.
 		C_SIZE
 	};
 
 	static int64_t state_size() { return S_SIZE; }
 	static int64_t config_size() { return C_SIZE; }
+	static bool supports_smooth_seat_ramps() { return true; }
 
 	// Same arguments as Cylinder.advance, with the tank's afr and lhv passed in and its mass carried in state[S_TANK_MASS].
 	// icurve and ecurve are the custom lift curves flattened to [deg, mm, deg, mm, ...] (empty unless the lobe is CUSTOM).

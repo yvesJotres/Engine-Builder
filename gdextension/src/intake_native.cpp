@@ -104,9 +104,37 @@ void IntakeNative::individual_update(double dt, double throttle, const PackedFlo
 	model.individual_update(dt, throttle, each, &spec, rpm, running, bike_speed_ms);
 }
 
+void IntakeNative::supply_update(double dt, double throttle, double drawn_kg_s, double rpm, bool running, double bike_speed_ms) {
+	model.supply_update(dt, throttle, drawn_kg_s, &spec, rpm, running, bike_speed_ms);
+}
+
+void IntakeNative::individual_book(const PackedFloat64Array &plate_masses, const PackedFloat64Array &bypass_masses, const PackedFloat64Array &drawn, const PackedFloat64Array &node_pressures, double dt) {
+	std::vector<double> pm(plate_masses.size()), bm(bypass_masses.size()), dr(drawn.size()), np(node_pressures.size());
+	for (int64_t i = 0; i < plate_masses.size(); i++) {
+		pm[i] = plate_masses[i];
+	}
+	for (int64_t i = 0; i < bypass_masses.size(); i++) {
+		bm[i] = bypass_masses[i];
+	}
+	for (int64_t i = 0; i < drawn.size(); i++) {
+		dr[i] = drawn[i];
+	}
+	for (int64_t i = 0; i < node_pressures.size(); i++) {
+		np[i] = node_pressures[i];
+	}
+	model.individual_book(pm, bm, dr, np, dt, &spec);
+}
+
 void IntakeNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("individual_update", "dt", "throttle", "drawn_each", "rpm", "running", "bike_speed_ms"), &IntakeNative::individual_update);
 	ClassDB::bind_method(D_METHOD("node_pressure", "i"), &IntakeNative::node_pressure);
+	ClassDB::bind_method(D_METHOD("node_drawn", "i"), &IntakeNative::node_drawn);
+	ClassDB::bind_method(D_METHOD("supply_update", "dt", "throttle", "drawn_kg_s", "rpm", "running", "bike_speed_ms"), &IntakeNative::supply_update);
+	ClassDB::bind_method(D_METHOD("individual_book", "plate_masses", "bypass_masses", "drawn", "node_pressures", "dt"), &IntakeNative::individual_book);
+	ClassDB::bind_method(D_METHOD("get_node_plate_area"), &IntakeNative::get_node_plate_area);
+	ClassDB::bind_method(D_METHOD("get_node_bypass_each"), &IntakeNative::get_node_bypass_each);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "node_plate_area"), "", "get_node_plate_area");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "node_bypass_each"), "", "get_node_bypass_each");
 	ClassDB::bind_method(D_METHOD("setup", "spec_dict", "map_dict"), &IntakeNative::setup);
 	ClassDB::bind_method(D_METHOD("get_bypass_area"), &IntakeNative::get_bypass_area);
 	ClassDB::bind_method(D_METHOD("set_bypass_area", "v"), &IntakeNative::set_bypass_area);

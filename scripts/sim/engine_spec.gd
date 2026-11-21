@@ -2,11 +2,31 @@ class_name EngineSpec
 extends Resource
 
 @export var cylinders := 1
-@export var vehicle_type := "motorcycle"
+# A car's engine stands upright: when nothing has set the cylinder lean, making the spec a car sets it to 0 (the 20 degree default is a
+# motorcycle convention). An explicit slant_deg, set before or after the vehicle type, is kept.
+@export var vehicle_type := "motorcycle":
+	set(value):
+		vehicle_type = value
+		if value == "car" and not _slant_given:
+			slant_deg = 0.0
+			_slant_given = false
 @export var transmission_type := "manual"
 @export var stroke_type := "four_stroke" # "four_stroke" | "two_stroke"
+@export var final_drive_style := "chain" # visual option: chain or belt
+@export var cam_drive_style := "chain" # visual option for four-stroke engines
 @export var induction := "injection" # how the fuel gets in: "injection" (a nozzle per cylinder) | "carburettor" (a bell with a float bowl, two-strokes)
 @export var wheelbase_mm := 1310.0
+# Car layout, for the drawing only (the sim does not read these): where the engine sits, which wheels it drives, and what the
+# gearbox housing looks like. Each car preset gives its sources in its notes; a value with no source there is an assumption.
+@export var engine_position := "front" # "front" | "mid" | "rear": longitudinal, with the flywheel end toward the rear of the car
+@export var drive_wheels := "rwd" # "rwd" | "awd" | "fwd"
+# Differential and wheel loads (DrivenAxle). The tyre-limited driveline runs only for a rear-wheel-drive car that gives BOTH load figures;
+# otherwise the old rigid driveline runs. There are no defaults for them: the bike's weight share and centre-of-gravity height are not a car's.
+@export var differential_type := "open" # "open" | "locked"; limited-slip needs the maker's preload and bias and is not modelled
+@export var rear_load_share := 0.0 # share of the car's weight on the rear axle at rest, 0 = not given
+@export var cg_height_m := 0.0 # centre-of-gravity height for longitudinal load transfer, 0 = not given
+@export var gearbox_housing := "automatic" # "automatic" | "dual_clutch" | "manual" | "sequential": the shape of the closed case
+@export var engine_offset_mm := 800.0 # from the nearest axle (front for a front engine, rear otherwise) to the engine's centre
 @export var rider_kg := 75.0
 @export var vehicle_mass_includes_rider := true # legacy presets used combined mass; explicit curb-mass presets set false
 @export var wheel_radius_m := 0.0
@@ -38,9 +58,28 @@ extends Resource
 @export var wastegate_type: String = "internal" # internal, external, none
 @export var wastegate_pressure_ratio: float = 0.0 # PR at which wastegate opens (0 = spring pressure)
 @export var turbine_efficiency: float = 0.70 # adiabatic efficiency
+# Compressor geometry (docs/engine_physics/15_turbo_compressor_research.md, section 6). Used only when ALL of them are given and
+# the engine has no compressor map and no electric compressor; a preset that gives none keeps its old boost model. There are no
+# defaults on purpose: 0 (backsweep -1) means "not given". Each value is per turbo, from the turbo's own datasheet or measurement.
+@export var compressor_exducer_mm: float = 0.0 # impeller exit (tip) diameter D2
+@export var compressor_exit_blade_height_mm: float = 0.0 # impeller exit blade height b2
+@export var compressor_backsweep_deg: float = -1.0 # exit blade angle from radial: 0 = radial blades, -1 = not given
+@export var compressor_slip_factor: float = 0.0 # sigma = actual exit whirl / ideal exit whirl
+@export var compressor_efficiency: float = 0.0 # isentropic (total-to-total) efficiency
+@export var compressor_inducer_area_mm2: float = 0.0 # inlet throat flow area, sets the choke flow
+@export var compressor_count: int = 0 # turbos sharing the engine's air flow
+# Charge cooler between the compressor and the throttle: 0 = none. effectiveness = (T_in - T_out) / (T_in - T_ambient); pressure_drop = share of the
+# boost pressure rise the cooler loses (a simplification: the real drop grows with the flow squared). Both are per-car data or labelled estimates.
+@export var intercooler_effectiveness := 0.0
+@export var intercooler_pressure_drop := 0.0
 @export var intake_area_scale := 1.0
 @export var throttle_bore_mm := 30.0 # fallback estimate; override only with a source
 @export var throttle_count := 1 # physical butterfly count feeding the lumped manifold
+# One throttle body per cylinder (individual throttle bodies, ITBs) instead of one plenum with a shared throttle: each cylinder's runner is fed through its
+# own butterfly of throttle_bore_mm, the air upstream of them (the airbox) is at the supply pressure, and each body has its own small volume. Four-stroke
+# injected engines only; a carburettor or two-stroke engine keeps the shared manifold. Off by default; throttle_count then sets the shared inlet area.
+@export var individual_throttles := false
+@export var throttle_body_length_mm := 40.0 # throttle plate to runner, sets each body's volume with the bore; an estimate, set it when a bike's is known
 @export var manifold_volume_scale := 1.0
 @export var clutch_capacity_nm := 0.0
 @export var displacement_cc := 149.16 # Honda CBR150R (K45N) - exact bore x stroke
@@ -52,6 +91,11 @@ extends Resource
 @export var header := "4-2-1" # stock | 4-1 | 4-2-1
 @export var header_primary_mm := 0.0 # primary pipe diameter. 0 uses the generic 32 mm tube; per-bike values are sourced or similar-bike estimates
 @export var muffler_style := "stock" # stock | sport | short; approximate dimensions, four-stroke only
+@export var catalytic_converter := true # false: an aftermarket full system with the catalyst left out (a straight pipe, no canister loss); four-stroke bikes
+# ESTIMATE override axes (t_09aa4923, Fireblade SC82). 0/false keeps the generic behaviour, so every other bike is untouched.
+@export var catalyst_length_mm := 0.0 # 0: generic 155 mm canister. >0: axial length; SC82 = generic SC77-class 155 + 10 mm documented delta (Honda 2019-10-16 press, E10), ESTIMATE +-15 mm
+@export var muffler_diameter_mm := 0.0 # 0: muffler_style default. >0: end-can diameter; SC82 Ti Akrapovic can sized from the -38% volume delta (E10), ESTIMATE +-5 mm
+@export var muffler_length_mm := 0.0 # 0: muffler_style default. >0: end-can length; SC82 holds the stock 380 mm (no documented length delta), ESTIMATE +-40 mm
 # Optional placement anchors (t_05f22338): the user places the collector and/or the muffler, the pipes route to them.
 # {} = today's automatic layout, byte-identical. Schema and frame definition: docs/engine_physics/21_exhaust_anchors.md.
 # {"collector": {"position_m": [x,y,z], "outlet_axis": [x,y,z], "part": "stock"},
@@ -60,6 +104,7 @@ extends Resource
 # scene axes (+y up, +z toward the front wheel). Either anchor may be omitted on its own. The layout answers with
 # ExhaustLayout.anchor_report (per-leg bend/ground/tyre checks); a failed leg is reported, never silently rerouted.
 @export var exhaust_anchors: Dictionary = {}
+@export var exhaust_valve := false # true: rpm+load-gated end-can butterfly (ExhaustValve) in the mean backpressure path; SC82 stopper-valve patent JP7644841B2 + press
 @export var live_exhaust_physics := false # experimental 1D pipe solver; higher CPU cost
 @export var fuel := "ron95" # a FuelTank.KINDS entry: ron90, ron92, ron95, ron98 or e85
 @export var ecu_binary := "" # optional verified ECU flash; unsupported layouts are ignored safely
@@ -90,8 +135,17 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var idle_target_rpm := 1200.0 # rpm the ECU holds at idle
 @export var crank_friction_nm := 0.0 # N·m, constant crankshaft friction from the engine-sim reference; 0 leaves it out
 @export var flywheel_kg := 2.5 # estimate for the CBR150R, replace with the service manual figure
+@export var flywheel_width_mm := 35.0
+@export var flywheel_rim_percent := 10.0
+@export var flywheel_holes := 5.0
+@export var flywheel_hole_percent := 24.0
+@export var flywheel_bore_percent := 16.0
 @export var primary_ratio := 3.26 # crank to mainshaft, K45R (BikesWiki, 2017+ engine, not confirmed for K45R)
+@export var gearbox_input_inertia_kgm2 := 0.002 # estimate: input shaft and its rotating gears in neutral
+@export var gearbox_input_drag_nm := 0.02 # estimate: neutral shaft bearing and oil drag
 @export var final_drive := 3.0 # countershaft to wheel, K45R 45/15 sprockets
+@export var gearbox_main_tooth_counts: Array = []
+@export var gearbox_counter_tooth_counts: Array = []
 @export var gear_ratios: Array = [3.0833, 1.9412, 1.5, 1.2273, 1.0417, 0.9231] # K45R tooth counts, 1st to 6th
 @export var twin_pin_deg := 360.0 # 2-cylinder only: crank-pin angle between the two cylinders, 360, 270 or 180
 @export var split_pin_v4 := false # 4-cylinder V with a 70 degree split crank pin (Ducati Panigale V4)
@@ -138,6 +192,11 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export_range(0.0, 2.0) var sound_knock := 1.0 # detonation pings
 @export_range(0.0, 2.0) var sound_rasp := 1.0 # rasp noise on the exhaust pulses
 @export_range(0.0, 2.0) var sound_intake := 1.0 # intake noise level
+@export_range(0.0, 3.0) var sound_mic_exhaust_m := 0.0 # microphone distance from the tailpipe mouth, m; 0 keeps the normal listener (EngineSound.MIC_REFERENCE_M)
+@export_range(0.0, 3.0) var sound_mic_engine_m := 0.0 # microphone distance from the engine (intake, valvetrain, mechanical, driveline), m; 0 keeps the normal listener
+@export_range(0.0, 1.0) var sound_ir_amount := 1.0 # a measured exhaust response (exhaust_ir_path): 1 plays it, 0 the plain pulse
+@export_range(-12.0, 12.0) var sound_tone_low_db := 0.0 # low shelf below 200 Hz, dB
+@export_range(-12.0, 12.0) var sound_tone_high_db := 0.0 # high shelf above 2 kHz, dB
 # Acoustic hardware data. These only drive the procedural sound layers; they do not change the torque model.
 # Defaults are documented estimates. A preset overrides them where a service manual or measured part gives the value.
 @export var primary_crank_teeth := 23 # crankshaft pinion teeth at the primary gear mesh
@@ -196,16 +255,26 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var valves_per_cylinder := 4
 # Scales this engine's idle bypass on top of the displacement rule. 1.0 is the rule; an engine whose idle air the rule oversupplies sets less.
 @export_range(0.05, 2.0) var idle_air_scale := 1.0
+# The ECU's idle-air valve integral gain (log units of air per unit of relative rpm error per second). The ECU is general; this is the bike's calibration of it.
+# An engine whose idle torque is very sensitive to air (light flywheel, little friction) needs a slower valve than the default or the idle hunts.
+@export_range(0.1, 5.0) var idle_air_ki := 1.2
+# Carburettor (induction == "carburettor"): how far the float-bowl level sits below the jet exit, and the accelerator pump's stroke volume per carburettor at full
+# throttle travel. The jets are sized from the bore and the lambda map (scripts/fuel/carburettor.gd). Estimates unless a preset says otherwise.
+@export var carb_float_level_mm := 0.0 # 0: the bowl level at the jet exit. A level below it starves the main jet at low flow (set per preset when known)
+@export var carb_pump_ml := 0.0
 @export var runner_length_m := 0.25 # throttle body to the valve. 0.25 m is the small-single estimate; a shorter runner holds its fill to a higher rpm
 @export var runner_bore_mm := 0.0 # 0 preserves the legacy 6.6 cm² runner; equivalent bore, not butterfly diameter
 @export var intake_display := "stock" # visual option; stock stack dimensions are not verified
 @export var velocity_stack_length_mm := 70.0 # visual aftermarket stack length, not a factory dimension
 @export var wall_heat_scale := 1.0 # 1 keeps the generic wall-heat estimate. Lower keeps more of the burn as torque on an engine that publishes more than that estimate gives
 @export var valve_cd := 0.7 # discharge coefficient of the valve curtain. 0.7 is the small-single estimate
+@export var intake_port_throat_mm2 := 0.0 # four-stroke: total intake port throat area per cylinder, mm2 (both intake valves). 0 = model default 981.7 mm2 (small-engine estimate). Size from the valve heads: throat ~0.85-0.90 x valve diameter per valve.
+@export var intake_port_loss_k := 0.0 # four-stroke: dynamic-pressure loss coefficient of the intake port passage, dp = K*0.5*rho*v^2 at the throat. 0 = model default 1.5 (rough small-engine estimate). A shaped production port is ~0.5-1.0.
 @export var exhaust_centre_deg := 255.0 # centre of the exhaust event
 @export var exhaust_duration_deg := 230.0 # exhaust valve open, degrees of crank
 @export var exhaust_lift_mm := 5.0 # exhaust peak lift
 @export var ignition_offset_deg := 0.0 # ignition advance (+) or retard (-) on top of the engine's timing map, degrees
+@export var flywheel_draw_diameter_mm := 0.0 # outer diameter of the rotor as drawn; 0 draws the inertia disc. Inertia never reads it.
 @export var flywheel_radius_mm := 75.0 # estimate, not a published figure: a light single needs this much inertia to hold idle and rev cleanly
 @export var compression_ratio := 11.3 # Honda CBR150R (K45N), dealer page
 # Two-stroke specific (ignored when stroke_type == "four_stroke")
@@ -231,7 +300,11 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var vehicle_kg := 215.0 # bike and rider, estimate; the CBR250RR preset uses engine-sim's 165 kg
 @export var tyre_kg := 8.0 # both tyres, estimate (about 4.5 kg rear, 3.5 kg front); wheel and tyre masses are not published for the K45R
 @export var rim_kg := 8.0 # both wheels with brake discs and the rear sprocket, estimate
-@export var slant_deg := 20.0 # cylinder lean, degrees, top toward the front. Estimate, not from a manual
+var _slant_given := false # true once slant_deg has been set by a preset or the panel
+@export var slant_deg := 20.0: # cylinder lean, degrees, top toward the front. Estimate, not from a manual
+	set(value):
+		slant_deg = value
+		_slant_given = true
 # Slipper clutch: reduces clutch capacity during engine braking to prevent rear wheel hop
 @export var slipper_clutch := false # enable slipper clutch (Kawasaki ZX-25R, etc.)
 @export var slipper_ramp := 0.5 # fraction of clutch capacity retained during engine braking (0.5 = 50%)
@@ -245,6 +318,26 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var coolant_temp_c := 90.0
 @export var oil_operating_c := 100.0
 @export var coolant_operating_c := 90.0
+# Optional oil heat balance (oil_thermal.gd), used only when both are supplied: the oil then warms from the friction heat and cools to the air,
+# instead of easing toward oil_operating_c. Left at 0 the older warm-up applies.
+@export var oil_heat_capacity_j_k := 0.0 # oil and the metal that follows it, J/K
+@export var oil_cooler_conductance_w_k := 0.0 # oil to air through sump and cooler, W/K
+# Optional oil-pressure network; viscosity is constant only within the specified range.
+@export var oil_pressure_enabled := false
+@export var oil_pump_ratio := 0.0
+@export var oil_pump_displacement_m3_rev := 0.0
+@export var oil_pump_efficiency := 0.0
+@export var oil_viscosity_pa_s := 0.0
+@export var oil_viscosity_min_c := 0.0
+@export var oil_viscosity_max_c := 0.0
+@export var oil_gallery_conductance_m3_s_pa := 0.0
+@export var oil_relief_pressure_pa := 0.0
+@export var oil_relief_conductance_m3_s_pa := 0.0
+# Thermal balance is used only when both capacities and wall-to-coolant conductance are supplied.
+@export var wall_heat_capacity_j_k := 0.0
+@export var coolant_heat_capacity_j_k := 0.0
+@export var wall_coolant_conductance_w_k := 0.0
+@export var radiator_conductance_w_k := 0.0
 # Dyno shift. 0 means the test's own default (97% of redline, an 8 s plateau wait, the clutch opened fully).
 @export var dyno_shift_fraction := 0.0
 @export var dyno_shift_style := "clutch" # clutch: open the lever. flat: a short slip, throttle kept cracked
@@ -389,6 +482,12 @@ func crank_inertia() -> float:
 	return 2.0 * pins * web_j + pins * pin_j + (pins + 1) * journal_j + flange_j + pulley_j
 
 
+# Radius of the rotor as drawn, m. flywheel_radius_mm is the radius of the equivalent solid disc the inertia is computed from, as ATG's .mr files
+# use it; a real crank-end rotor is a cup with its mass near the rim, so its outer diameter is not that radius. 0 draws the inertia disc.
+func rotor_radius_m() -> float:
+	return flywheel_draw_diameter_mm * 0.0005 if flywheel_draw_diameter_mm > 0.0 else flywheel_radius_m()
+
+
 func flywheel_radius_m() -> float:
 	return flywheel_radius_mm * 0.001
 
@@ -477,9 +576,51 @@ static func _problem(text: String, key: String) -> Dictionary:
 	return {"text": text, "key": key}
 
 
+func compressor_geometry_count() -> int:
+	var n := 0
+	for v in [compressor_exducer_mm, compressor_exit_blade_height_mm, compressor_slip_factor, compressor_efficiency, compressor_inducer_area_mm2]:
+		n += 1 if is_finite(v) and v > 0.0 else 0
+	n += 1 if is_finite(compressor_backsweep_deg) and compressor_backsweep_deg >= 0.0 else 0
+	n += 1 if compressor_count > 0 else 0
+	return n
+
+
+# True when the preset gives the whole geometry set; the geometry compressor then replaces the legacy boost.
+func compressor_geometry_given() -> bool:
+	return compressor_geometry_count() == 7 and compressor_backsweep_deg < 90.0 and compressor_slip_factor <= 1.0 and compressor_efficiency <= 1.0
+
+
+# True when the car's own load figures are given, so the driven axle can be modelled.
+func driven_axle_given() -> bool:
+	return vehicle_type == "car" and drive_wheels == "rwd" and rear_load_share > 0.0 and rear_load_share < 1.0 and cg_height_m > 0.0
+
+
+func oil_thermal_enabled() -> bool:
+	return is_finite(oil_heat_capacity_j_k) and oil_heat_capacity_j_k > 0.0 and is_finite(oil_cooler_conductance_w_k) and oil_cooler_conductance_w_k > 0.0 and is_finite(ambient_temp_k) and ambient_temp_k > 0.0
+
+
+func thermal_balance_enabled() -> bool:
+	return is_finite(wall_heat_capacity_j_k) and wall_heat_capacity_j_k > 0.0 and is_finite(coolant_heat_capacity_j_k) and coolant_heat_capacity_j_k > 0.0 and is_finite(wall_coolant_conductance_w_k) and wall_coolant_conductance_w_k > 0.0 and is_finite(radiator_conductance_w_k) and radiator_conductance_w_k >= 0.0 and is_finite(ambient_temp_k) and ambient_temp_k > 0.0 and is_finite(coolant_temp_c) and coolant_temp_c > -273.15
+
+
 func _first_problem() -> Dictionary:
+	if oil_pressure_enabled and (not is_finite(oil_pump_ratio) or oil_pump_ratio <= 0.0 or not is_finite(oil_viscosity_min_c) or not is_finite(oil_viscosity_max_c) or oil_viscosity_min_c < -273.15 or oil_viscosity_max_c < oil_viscosity_min_c or preload("res://scripts/sim/oil_pressure.gd").solve(1.0, oil_pump_displacement_m3_rev, oil_pump_efficiency, oil_viscosity_pa_s, oil_viscosity_pa_s, oil_gallery_conductance_m3_s_pa, oil_relief_pressure_pa, oil_relief_conductance_m3_s_pa).is_empty()):
+		return _problem("Oil pressure requires valid pump, viscosity range and flow parameters", "")
 	if runner_bore_mm < 0.0 or runner_bore_mm > 100.0 or not is_finite(runner_bore_mm):
 		return _problem("Runner bore must be 0 (legacy) or up to 100 mm", "")
+	if differential_type != "open" and differential_type != "locked":
+		return _problem("Differential type must be open or locked (a limited-slip needs the maker's preload and bias)", "")
+	if (rear_load_share > 0.0) != (cg_height_m > 0.0):
+		return _problem("The driven axle needs both the rear load share and the centre-of-gravity height", "")
+	var geo_n := compressor_geometry_count()
+	if geo_n > 0 and not compressor_geometry_given():
+		return _problem("Compressor geometry needs all of exducer, blade height, backsweep (0 to under 90), slip factor (up to 1), efficiency (up to 1), inducer area and turbo count; %d of 7 are given" % geo_n, "")
+	if compressor_geometry_given() and mechanical_blower:
+		return _problem("Compressor geometry does not model a crank-driven blower yet (its speed is the crank speed times the drive ratio, with no turbine); remove the geometry", "")
+	if compressor_geometry_given() and wastegate_type != "none" and wastegate_pressure_ratio <= 1.0 and not electric_compressor and compressor_map_id == "":
+		return _problem("Compressor geometry needs a wastegate pressure ratio above 1 (or wastegate type none)", "")
+	if (wall_heat_capacity_j_k != 0.0 or coolant_heat_capacity_j_k != 0.0 or wall_coolant_conductance_w_k != 0.0 or radiator_conductance_w_k != 0.0) and not thermal_balance_enabled():
+		return _problem("Thermal balance needs valid capacities, conductances and temperatures", "")
 	if layout == "W" and cylinders % 4 != 0:
 		return _problem("W layout needs a multiple of four cylinders", "cyl")
 	if layout == "V" and cylinders < 2:

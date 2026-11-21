@@ -26,14 +26,15 @@ void IntakeModel::setup(const IntakeSpec &spec, std::shared_ptr<const Compressor
     }
 }
 
-// Moves the manifold for dt seconds: throttle and bypass inflow, drawn_kg_s out to the cylinders.
-void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s, const IntakeSpec *spec, double rpm,
-                                  bool engine_running, double bike_speed_ms) {
+// The airbox supply head (t_ca171b48): boost, intercooler, ram air. Sets supply_pa, charge_temp_k and the compressor
+// state; writes area_scale/volume_scale. Shared by the shared-manifold step and the coupled ITB step.
+void IntakeModel::supply_head(double dt, double throttle, double drawn_kg_s, const IntakeSpec *spec, double rpm,
+                              bool engine_running, double bike_speed_ms, double &area_scale, double &volume_scale) {
     // The mass leaving the manifold must equal what entered the cylinder runners.
     const double drawn_scaled = drawn_kg_s;
     double target_boost = 1.0;
-    double volume_scale = 1.0;
-    double area_scale = 1.0;
+    volume_scale = 1.0;
+    area_scale = 1.0;
 
     if (spec != nullptr) {
         compressor_load = 0.0;
@@ -110,10 +111,17 @@ void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s,
             effective_boost = 1.0 + (boost_ratio - 1.0) * (1.0 - std::min(std::max(spec->intercooler_pressure_drop, 0.0), 1.0));
         }
     }
-    const double supply_pressure = intake::P0 * effective_boost * ram_air_boost;
+    supply_pa = intake::P0 * effective_boost * ram_air_boost;
+}
+
+// Moves the manifold for dt seconds: throttle and bypass inflow, drawn_kg_s out to the cylinders.
+void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s, const IntakeSpec *spec, double rpm,
+                                  bool engine_running, double bike_speed_ms) {
+    double area_scale = 1.0, volume_scale = 1.0;
+    supply_head(dt, throttle, drawn_kg_s, spec, rpm, engine_running, bike_speed_ms, area_scale, volume_scale);
+    const double drawn_scaled = drawn_kg_s;
     if (!each.empty() && spec != nullptr) {
-        supply_pa = supply_pressure;
-        step_throttle_bodies(dt, throttle, supply_pressure, area_scale, *spec);
+        step_throttle_bodies(dt, throttle, supply_pa, area_scale, *spec);
         each.clear();
         return;
     }
@@ -123,13 +131,12 @@ void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s,
         inlet_area = kPi * std::pow(r, 2.0) * std::max(spec->throttle_count, 1);
     }
     const double plate_area = inlet_area * area_scale * (1.0 - std::cos(clampd(throttle, 0.0, 1.0) * kPi / 2.0));
-    plate_inflow = orifice(plate_area, supply_pressure);
-    bypass_inflow = orifice(bypass_area, supply_pressure);
-    supply_pa = supply_pressure;
+    plate_inflow = orifice(plate_area, supply_pa);
+    bypass_inflow = orifice(bypass_area, supply_pa);
     const double inflow = plate_inflow + bypass_inflow;
     pressure = clampd(pressure + intake::R_AIR * charge_temp_k / (intake::MANIFOLD_VOLUME * volume_scale) *
                                      (inflow - drawn_scaled) * dt,
-                      intake::MIN_PRESSURE, supply_pressure);
+                      intake::MIN_PRESSURE, supply_pa);
 }
 
 void IntakeModel::individual_update(double dt, double throttle, const std::vector<double> &drawn_each, const IntakeSpec *spec, double rpm,
@@ -139,7 +146,43 @@ void IntakeModel::individual_update(double dt, double throttle, const std::vecto
         total += q;
     }
     each = drawn_each;
+    node_drawn = drawn_each;
+    total_drawn_kg_s = total;
     manifold_update(dt, throttle, total, spec, rpm, engine_running, bike_speed_ms);
+}
+
+void IntakeModel::supply_update(double dt, double throttle, double drawn_kg_s, const IntakeSpec *spec, double rpm,
+                                bool engine_running, double bike_speed_ms) {
+    double area_scale = 1.0, volume_scale = 1.0;
+    supply_head(dt, throttle, drawn_kg_s, spec, rpm, engine_running, bike_speed_ms, area_scale, volume_scale);
+    const double r = std::max(spec->throttle_bore_mm, 1.0) * 0.0005;
+    const double inlet_area = kPi * std::pow(r, 2.0) * std::max(spec->throttle_count, 1);
+    node_plate_area = inlet_area * area_scale * (1.0 - std::cos(clampd(throttle, 0.0, 1.0) * kPi / 2.0));
+    node_bypass_each = std::max(bypass_area, 0.0) / double(std::max(spec->cylinders, 1));
+}
+
+void IntakeModel::individual_book(const std::vector<double> &plate_masses, const std::vector<double> &bypass_masses,
+                                  const std::vector<double> &drawn, const std::vector<double> &node_pressures, double dt, const IntakeSpec *spec) {
+    const size_t n = size_t(std::max(spec->cylinders, 1));
+    const double inv_dt = dt > 1e-9 ? 1.0 / dt : 0.0;
+    double plate_kg = 0.0, bypass_kg = 0.0, sum = 0.0;
+    for (size_t ci = 0; ci < n; ci++) {
+        plate_kg += ci < plate_masses.size() ? plate_masses[ci] : 0.0;
+        bypass_kg += ci < bypass_masses.size() ? bypass_masses[ci] : 0.0;
+        sum += ci < drawn.size() ? drawn[ci] : 0.0;
+    }
+    plate_inflow = plate_kg * inv_dt; // kg/s: the kernel accumulators are kg over the step
+    bypass_inflow = bypass_kg * inv_dt;
+    total_drawn_kg_s = sum; // drawn is already kg/s
+    node_drawn = drawn; // per-cylinder draw, for the conservation gate instrument (t_ca171b48)
+    node_pressure = node_pressures; // the node now lives in the kernel; publish it for diagnostics
+    if (!node_pressures.empty()) {
+        double pmean = 0.0;
+        for (double p : node_pressures) {
+            pmean += p;
+        }
+        pressure = pmean / double(node_pressures.size()); // mean body pressure: the ECU MAP, fuel and sound read this
+    }
 }
 
 namespace {

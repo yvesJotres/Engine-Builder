@@ -108,7 +108,19 @@ struct IntakeModel {
     // solved implicitly. `pressure` becomes the mean of the bodies.
     void individual_update(double dt, double throttle, const std::vector<double> &drawn_each, const IntakeSpec *spec, double rpm = 0.0,
                            bool engine_running = true, double bike_speed_ms = 0.0);
+    // The airbox supply head shared by the manifold and coupled ITB steps (t_ca171b48).
+    void supply_head(double dt, double throttle, double drawn_kg_s, const IntakeSpec *spec, double rpm,
+                     bool engine_running, double bike_speed_ms, double &area_scale, double &volume_scale);
+    // Coupled ITB path (t_ca171b48): supply side before the cylinders, mass booking after. The node lives in the kernel.
+    void supply_update(double dt, double throttle, double drawn_kg_s, const IntakeSpec *spec, double rpm = 0.0,
+                       bool engine_running = true, double bike_speed_ms = 0.0);
+    void individual_book(const std::vector<double> &plate_masses, const std::vector<double> &bypass_masses,
+                         const std::vector<double> &drawn, const std::vector<double> &node_pressures, double dt, const IntakeSpec *spec);
     std::vector<double> node_pressure;     // the pressure after each cylinder's butterfly, Pa (empty for a shared manifold)
+    std::vector<double> node_drawn; // kg/s, the draw the last individual_update booked against each body (diagnostic; the conservation gate reads it)
+    double node_plate_area = 0.0; // m^2, plate opening area published by supply_update for the coupled ITB path (t_ca171b48)
+    double node_bypass_each = 0.0; // m^2, one body's share of the idle bypass, published by supply_update (coupled ITB path)
+    double total_drawn_kg_s = 0.0; // kg/s, total runner draw booked in the last individual_update / individual_book
     std::vector<double> each;              // the air each cylinder drew in the last step, set by individual_update for manifold_update to use
     double flow_between(double area, double upstream, double downstream) const; // signed: negative when the downstream pressure is the higher
     double orifice_between(double area, double up, double down) const;

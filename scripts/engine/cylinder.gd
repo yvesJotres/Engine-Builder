@@ -13,6 +13,7 @@ const CP := G * R / (G - 1.0)
 const CV_BURNT := 960.0 # J/(kg·K), combustion products (gamma about 1.3), estimate; air's CV is 717.5
 const P0 := 101325.0 # atmosphere, Pa
 const T0 := 300.0 # intake and ambient temperature, K
+const IntakeRunnerGas := preload("res://scripts/intake/intake_runner_gas.gd")
 const CD_VALVE := 0.7 # reference discharge coefficient: valve_cd is scaled against it, so the default preset flow is unchanged
 # Discharge coefficient against lift-to-diameter ratio L/D: low at small lift, rising to the knee (SAE 820154; SAE 962527). Values from those sources, not fitted.
 const CD_CURVE_LOW := 0.30 # Cd at L/D 0
@@ -52,15 +53,21 @@ const EXHAUST_PORT_AREA := 2.0 * PI * 0.0105 * 0.0105 # m², estimate
 # That lumped resonance is what makes volumetric efficiency rise to a peak at one engine speed (ram tuning).
 const RUNNER_AREA := 6.6e-4 # m², runner cross-section, 29 mm bore, estimate
 const RUNNER_LENGTH := 0.25 # m, throttle body to valve, estimate
-const PORT_VOLUME := 1.5e-4 # m³, effective port and runner gas volume, estimate, sets the tuned rpm
 const RUNNER_LOSS := 1.5 # dynamic-pressure loss coefficient of the runner, estimate
+const PORT_SOLVE_STEPS := 8 # false-position steps of the port loss and valve flow solve (port_valve_flow)
 const MAX_FLOW_DT := 2.5e-4 # s, longest port step, the port volume is stiff against the valve flow
 const OVERLAP_RETURN_BELOW := 0.9 # fraction of atmosphere: below this the overlap push stays in the port and is drawn back in
 const PORT_THERMAL_TAU := 3.0 # s of exhaust-flow exposure for the port/header wall to follow its gas. The valve is only
 # open part of the cycle, so a few seconds of flow is the tens of seconds a real header takes to heat or cool - which is why
 # a bike still bangs seconds after the throttle shuts, and why a fuel-cut limiter does not cool the pipe in one. Estimate
 # from the wall mass; ExhaustHeat uses the same idea for the glow.
-const AUTO_IGNITE_K := 900.0 # K, port WALL temperature above which unlit fuel leaving the cylinder catches, estimate
+const AUTO_IGNITE_K := 900.0 # K, GAS temp at which a flammable unlit charge lights in the exhaust, ESTIMATE (t_a3336eab G4).
+# The temperature where gasoline-air ignition delay falls to the ~millisecond exhaust residence time at ~1 bar.
+# NASA CR-175064 (Lefebvre, Freeman & Cowell, Purdue, 1986): autoignition when residence time exceeds ignition
+# delay; tau ~ P^-n * exp(E/Ru*T), n ~ 0.5-2.5, so at exhaust pressure the ms-delay temperature sits well above
+# the 650-900 K high-pressure RCM band. Kept identical to ExhaustGas.IGNITION_K so the lumped valve rule and the
+# 1D pipe agree on when a flammable mix lights. A GAS temperature, not the port wall: the EVO gate reads the
+# charge/blowdown mix temperature, not _port_heat (the legacy wall gate watched a cooled wall that never fired).
 const BACKFIRE_BURN := 0.5 # share of the unlit charge that burns in the hot exhaust when it catches, estimate
 const RICH_MISFIRE_LAMBDA := 0.65 # below this the charge is too rich to burn fully: the rest of the fuel leaves unburnt
 const FILM_DEPOSIT := 0.3 # share of the sprayed fuel that lands on the port wall, estimate
@@ -79,7 +86,19 @@ var intake_valve_d := INTAKE_VALVE_D
 var exhaust_valve_d := EXHAUST_VALVE_D
 var runner_length := RUNNER_LENGTH
 var runner_area := RUNNER_AREA
+var port_throat_area := INTAKE_PORT_AREA # m2, total intake port throat of this cylinder; set_cams takes it from the spec
+var port_loss_k := RUNNER_LOSS # dynamic-pressure loss coefficient of the port passage; set_cams takes it from the spec
+# ITB node (t_ca171b48): when node_volume > 0 the runner's upstream boundary is this cylinder's own throttle-body
+# node, coupled implicitly with the runner+port inside the fine substep so the node conserves mass at any throttle.
+var node_volume := 0.0 # m3, butterfly-to-runner gas volume; 0 = shared manifold (no node); set_cams takes it from the spec
+var node_p := P0 # Pa, this body's node pressure, persists across advances
+var node_supply := P0 # Pa, upstream supply set by the lead each advance
+var node_plate_area := 0.0 # m2, effective plate orifice this advance
+var node_bypass_area := 0.0 # m2, bypass orifice this advance
+var node_plate_mass := 0.0 # kg through the plate this advance (out-accumulator)
+var node_bypass_mass := 0.0 # kg through the bypass this advance (out-accumulator)
 var wall_heat_scale := 1.0
+var wall_temp_k := WALL_TEMP # K; supplied by the thermal model when available
 var flow_step_deg := STEP_DEG
 
 # Cam profile parameters (set by set_cams from EngineSpec)
@@ -112,7 +131,7 @@ var burn_energy_left := 0.0 # J still to release in this cycle
 var burn_energy := 0.0 # J released by the charge in this cycle, total
 var port_p := P0 # Pa, gas pressure at the intake valve
 var runner_q := 0.0 # kg/s, flow along the runner toward the cylinder
-var _m_in_prev := 0.0 # kg/s, fresh air through the intake valve last step: sets the port's dynamic loss
+var intake_wave: IntakeRunnerGas = null # opt-in 1D runner (GDScript only, prototype): replaces the lumped runner and port when set
 var exhaust_temp := 300.0 # K, the gas temperature when the exhaust valve last opened: the exhaust temperature sensor
 var peak_temp := 300.0 # K, the hottest gas in the current cycle so far
 var last_peak_temp := 300.0 # K, the hottest gas in the last complete cycle: the chamber temperature sensor reads it
@@ -122,6 +141,8 @@ var film_kg := 0.0 # kg of fuel on the port wall, released into the charge over 
 var fuel_unburnt_kg := 0.0 # kg of fuel injected into this charge but not lit: it leaves unburnt
 var _port_heat := T0 # K, the port/header WALL temperature: an unlit charge catches from it, and it lags the gas by seconds
 var backfire_j := 0.0 # J released by backfires since the engine last read it
+var unlit_charge_kg := 0.0 # unlit fresh charge (fuel and its air) the exhaust valve let into the pipe since the simulator last read it, kg
+var unlit_heat_j := 0.0 # the heat that charge releases burning (the fuel the air can burn, times the heating value and the combustion efficiency), J
 var _residual_kg := 0.0 # kg of burnt gas left in the cylinder when the exhaust valve closed
 var _residual_temp := T0 # K, that gas's temperature when the exhaust valve closed: it is hot, not fresh charge
 var _overlap_out := 0.0 # kg pushed back out the intake while the exhaust valve was still open; it is burnt gas, not fresh air
@@ -172,8 +193,17 @@ func setup(bore_mm: float, stroke_mm: float, compression_ratio: float, recip: fl
 	phi = 0.0
 	port_p = P0
 	runner_q = 0.0
+	node_p = P0
+	if intake_wave != null:
+		intake_wave.reset(P0, T0)
 	_exhaust_flow_cycle.resize(EXHAUST_FLOW_BINS)
 	_exhaust_flow_cycle.fill(0.0)
+
+
+# Intake runner cross-section, m²: the preset's equivalent bore, or the legacy 29 mm tube when it sets none. The physics
+# and the drawn runner and head port (IntakeModel, EngineModel) both read this, so the part on screen is the one simulated.
+static func runner_area_of(spec: EngineSpec) -> float:
+	return PI * pow(spec.runner_bore_mm * 0.001, 2) / 4.0 if spec.runner_bore_mm > 0.0 else RUNNER_AREA
 
 
 # Takes this cylinder's valve events and lifts from the engine spec.
@@ -187,7 +217,7 @@ func set_cams(spec: EngineSpec) -> void:
 	intake_valve_d = spec.intake_valve_mm * 0.001
 	exhaust_valve_d = spec.exhaust_valve_mm * 0.001
 	runner_length = spec.runner_length_m
-	runner_area = PI * pow(spec.runner_bore_mm * 0.001, 2) / 4.0 if spec.runner_bore_mm > 0.0 else RUNNER_AREA
+	runner_area = runner_area_of(spec)
 	wall_heat_scale = spec.wall_heat_scale
 	
 	# Cam profile parameters
@@ -206,6 +236,9 @@ func set_cams(spec: EngineSpec) -> void:
 	_intake_duration_050 = spec.intake_duration_050_deg
 	_exhaust_duration_050 = spec.exhaust_duration_050_deg
 	valve_cd = spec.valve_cd
+	port_throat_area = spec.intake_port_throat_mm2 * 1e-6 if spec.intake_port_throat_mm2 > 0.0 else INTAKE_PORT_AREA
+	port_loss_k = spec.intake_port_loss_k if spec.intake_port_loss_k > 0.0 else RUNNER_LOSS
+	node_volume = PI * pow(maxf(spec.throttle_bore_mm, 1.0) * 0.0005, 2.0) * maxf(spec.throttle_body_length_mm, 1.0) * 0.001 if spec.individual_throttles else 0.0
 	_cfg_dirty = true
 
 
@@ -274,15 +307,25 @@ static func lobe_lift(phi_deg: float, open_deg: float, close_deg: float, peak_m:
 	var check_open := open_deg + ramps.x
 	var check_close := close_deg - ramps.y
 	var check_m := minf(CHECK_LIFT_M, peak_m * 0.5)
-	if ramps.x > 0.05 and p < check_open:
-		return check_m * (p - open_deg) / ramps.x
-	if ramps.y > 0.05 and p > check_close:
-		return check_m * (close_deg - p) / ramps.y
 	var half := maxf((check_close - check_open) * 0.5, 0.5)
 	var centre := (check_open + check_close) * 0.5
 	var cos_arg := clampf(2.0 * check_m / peak_m - 1.0, -1.0, 1.0)
 	var omega := acos(cos_arg) / half
+	var velocity := peak_m * 0.5 * omega * sin(omega * half)
+	var acceleration := -peak_m * 0.5 * omega * omega * cos(omega * half)
+	if ramps.x > 0.05 and p < check_open:
+		return _seat_ramp((p - open_deg) / ramps.x, check_m, velocity * ramps.x, acceleration * ramps.x * ramps.x)
+	if ramps.y > 0.05 and p > check_close:
+		return _seat_ramp((close_deg - p) / ramps.y, check_m, velocity * ramps.y, acceleration * ramps.y * ramps.y)
 	return peak_m * 0.5 * (cos(omega * (p - centre)) + 1.0)
+
+
+# Quintic Hermite segment: zero lift/velocity/acceleration at the seat, matching the cosine at checking lift.
+static func _seat_ramp(t: float, lift: float, velocity: float, acceleration: float) -> float:
+	var a := 10.0 * lift - 4.0 * velocity + 0.5 * acceleration
+	var b := -15.0 * lift + 7.0 * velocity - acceleration
+	var c := 6.0 * lift - 3.0 * velocity + 0.5 * acceleration
+	return t * t * t * (a + t * (b + t * c))
 
 
 static func _curve_lift(curve: Array, deg: float) -> float:
@@ -332,6 +375,51 @@ static func _subsonic(area: float, p_up: float, t_up: float, p_down: float) -> f
 	return k * sqrt(2.0 * G / (G - 1.0) * (pow(pr, 2.0 / G) - pow(pr, (G + 1.0) / G)))
 
 
+# Signed mass flow, kg/s, from the intake port into the cylinder through the port passage and the valve in series.
+# The passage loses K dynamic heads of the gas moving through it: dp = K·½·rho·v² with v = m/(rho·A), so
+# dp = K·m²/(2·rho·A²) (minor-loss relation, docs/engine_physics/06 section 6.6). It opposes the flow in either
+# direction: the valve sees port_p - dp going in and port_p + dp coming back. rho is the gas in the passage, near port
+# pressure: manifold air going in, cylinder gas coming back.
+# Loss and flow are solved together, so nothing is carried from the last step. The unknown is w = m²: the loss is
+# c·w and the valve flow squared falls almost in proportion to the pressure difference left, so
+# g(w) = w - flow(port_p -/+ c·w)² is close to a straight line and false position (Illinois) converges in a few steps.
+# The root lies between zero and the smaller of the loss-free flow and the flow whose loss uses up the whole
+# pressure difference. PORT_SOLVE_STEPS = 8 leaves a residual below 1e-9 of the flow over forward, reverse,
+# near-equal and choked states (tests/unit/engine/intake_port_loss_test.gd).
+static func port_valve_flow(area: float, port_p: float, tm: float, p_cyl: float, t_cyl: float, throat: float = INTAKE_PORT_AREA, loss_k: float = RUNNER_LOSS) -> float:
+	var m0 := mass_flow(area, port_p, tm, p_cyl, t_cyl)
+	if m0 == 0.0:
+		return 0.0
+	var s := 1.0 if m0 > 0.0 else -1.0
+	var c := s * loss_k * R * (tm if m0 > 0.0 else t_cyl) / (2.0 * port_p * throat * throat)
+	var lo := 0.0
+	var glo := -m0 * m0
+	var hi := minf(m0 * m0, (port_p - p_cyl) / c)
+	var f := s * mass_flow(area, port_p - c * hi, tm, p_cyl, t_cyl)
+	var ghi := hi - f * absf(f)
+	var x := hi
+	var side := 0
+	for _i in PORT_SOLVE_STEPS:
+		x = hi - ghi * (hi - lo) / (ghi - glo)
+		f = s * mass_flow(area, port_p - c * x, tm, p_cyl, t_cyl)
+		var gx := x - f * absf(f)
+		if gx == 0.0:
+			break
+		if gx > 0.0:
+			hi = x
+			ghi = gx
+			if side == 1:
+				glo *= 0.5
+			side = 1
+		else:
+			lo = x
+			glo = gx
+			if side == -1:
+				ghi *= 0.5
+			side = -1
+	return s * sqrt(x)
+
+
 # Crank degrees per step stay coarse. A wide-open valve on a small chamber needs a shorter step than that:
 # one long step can empty it, and the next step draws the exhaust back in. That reversal is a whistle.
 func _flow_steps(dphi: float, dt: float, pm: float, tm: float, p_ex: float, t_ex: float) -> int:
@@ -375,19 +463,51 @@ func _intake_area(phase_deg: float) -> float:
 # When that library is loaded, advance() hands the state to it as one array and reads the result back; if it is missing (an old
 # app, a platform without the library) the GDScript loop runs instead. The two must agree: tests/unit/engine/cylinder_native_test.gd.
 # The state order here is CylinderKernel::StateIndex; the config order is CylinderKernel::ConfigIndex.
+# ITB throttle-body node orifice (t_ca171b48): mirrors EngineAir._orifice_between / IntakeModel::orifice_between
+# (CD 0.8, charge temperature t), signed by pressure difference. Couples the node to the runner implicitly.
+const NODE_CD := 0.8
+const NODE_FLOW_PROBE_PA := 50.0 # Pa, finite-difference slope of the orifice law about the node pressure
+
+
+static func _node_orifice(area: float, up: float, down: float, t: float) -> float:
+	var pr := down / up
+	if pr >= 1.0 or area <= 0.0:
+		return 0.0
+	var kk := NODE_CD * area * up / sqrt(R * t)
+	var crit := pow(2.0 / (G + 1.0), G / (G - 1.0))
+	if pr <= crit:
+		return kk * sqrt(G * pow(2.0 / (G + 1.0), (G + 1.0) / (G - 1.0)))
+	return kk * sqrt(2.0 * G / (G - 1.0) * (pow(pr, 2.0 / G) - pow(pr, (G + 1.0) / G)))
+
+
+static func _node_flow(area: float, upstream: float, downstream: float, t: float) -> float:
+	return _node_orifice(area, upstream, downstream, t) if downstream <= upstream else -_node_orifice(area, downstream, upstream, t)
+
+
 static var native_available := ClassDB.class_exists("CylinderKernel")
 static var _native_config_size: int = int(ClassDB.class_call_static("CylinderKernel", "config_size")) if native_available else 0
+static var _native_state_size: int = int(ClassDB.class_call_static("CylinderKernel", "state_size")) if native_available else 0
 static var use_native := true # tests switch this to compare the two paths
 const S_TANK_MASS := 43
 const S_OUT_TORQUE := 44
 const S_OUT_DRAWN := 45
 const S_FILM_KG := 46 # fuel on the port wall, kg (in and out)
-const S_INTAKE_MDOT := 47 # fresh air through the intake valve last step, kg/s (in and out): sets the port's dynamic loss
+# 47 is unused: it held the last step's intake flow, which the port loss no longer reads. Kept so the layout matches built libraries.
 const S_BINS := 48
 const S_IVC_P := 138 # intake-closing pressure, volume and temperature (Woschni reference state)
 const S_IVC_V := 139
 const S_IVC_T := 140
 const S_RESIDUAL_TEMP := 141 # K, temperature of the burnt gas left at exhaust closing
+const S_UNLIT_KG := 142 # unlit fresh charge (fuel and its air) passed into the exhaust since the simulator last read it, kg
+const S_UNLIT_J := 143 # the heat that charge releases if it burns, J
+# ITB node (t_ca171b48): trailing slots, an older kernel stops before them (detected via _native_state_size).
+const S_NODE_P := 144
+const S_NODE_SUPPLY := 145
+const S_NODE_PLATE_AREA := 146
+const S_NODE_BYPASS_AREA := 147
+const S_NODE_PLATE_MASS := 148
+const S_NODE_BYPASS_MASS := 149
+const STATE_SIZE := 150
 var _st := PackedFloat64Array()
 var _cfg := PackedFloat64Array()
 var _icurve := PackedFloat64Array()
@@ -400,7 +520,7 @@ func _build_native_config() -> void:
 	_cfg = PackedFloat64Array([bore, piston_area, stroke, swept, clearance, recip_kg, rod_ratio, intake_open, intake_close,
 		exhaust_open, exhaust_close, intake_lift, exhaust_lift, intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale,
 		valve_cd, float(_intake_profile), float(_exhaust_profile), _intake_open_ramp, _intake_close_ramp, _exhaust_open_ramp,
-		_exhaust_close_ramp, _intake_duration_050, _exhaust_duration_050, runner_area])
+		_exhaust_close_ramp, _intake_duration_050, _exhaust_duration_050, runner_area, wall_temp_k, port_throat_area, port_loss_k, node_volume])
 	_icurve = _flatten_curve(_intake_lift_curve)
 	_ecurve = _flatten_curve(_exhaust_lift_curve)
 	_cfg_dirty = false
@@ -418,8 +538,10 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 		tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool, p_ex: float, t_ex: float) -> Vector2:
 	if _cfg_dirty:
 		_build_native_config()
-	if _st.size() != 142:
-		_st.resize(142)
+	if _cfg.size() > 27: # a library built before the wall temperature was packed has a shorter configuration
+		_cfg[27] = wall_temp_k
+	if _st.size() != STATE_SIZE:
+		_st.resize(STATE_SIZE)
 	if not _native_bins: # first native call, or back from the GDScript path: the bins move into the state array
 		for i in EXHAUST_FLOW_BINS:
 			_st[S_BINS + i] = _exhaust_flow_cycle[i] if i < _exhaust_flow_cycle.size() else 0.0
@@ -440,6 +562,8 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_st[13] = fuel_unburnt_kg
 	_st[14] = _port_heat
 	_st[15] = backfire_j
+	_st[S_UNLIT_KG] = unlit_charge_kg
+	_st[S_UNLIT_J] = unlit_heat_j
 	_st[16] = _residual_kg
 	_st[17] = _overlap_out
 	_st[18] = _burnt
@@ -473,12 +597,14 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_st[42] = last_residual_fraction
 	_st[S_TANK_MASS] = tank.mass_kg
 	_st[S_FILM_KG] = film_kg
-	_st[S_INTAKE_MDOT] = _m_in_prev
+	_st[S_NODE_P] = node_p
+	_st[S_NODE_SUPPLY] = node_supply
+	_st[S_NODE_PLATE_AREA] = node_plate_area
+	_st[S_NODE_BYPASS_AREA] = node_bypass_area
 	_st = CylinderKernel.advance(_st, _cfg, _icurve, _ecurve, dphi, dt, pm, tm, ign_phi, firing, tank.afr, tank.lhv, lambda,
 		spark, limiter_cut, p_ex, t_ex, flow_step_deg)
 	phi = _st[0]
 	film_kg = _st[S_FILM_KG]
-	_m_in_prev = _st[S_INTAKE_MDOT]
 	mass = _st[1]
 	temp = _st[2]
 	pressure = _st[3]
@@ -494,6 +620,8 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	fuel_unburnt_kg = _st[13]
 	_port_heat = _st[14]
 	backfire_j = _st[15]
+	unlit_charge_kg = _st[S_UNLIT_KG]
+	unlit_heat_j = _st[S_UNLIT_J]
 	_residual_kg = _st[16]
 	_overlap_out = _st[17]
 	_burnt = _st[18]
@@ -526,6 +654,9 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_residual_temp = _st[S_RESIDUAL_TEMP]
 	last_residual_fraction = _st[42]
 	tank.mass_kg = _st[S_TANK_MASS]
+	node_p = _st[S_NODE_P]
+	node_plate_mass = _st[S_NODE_PLATE_MASS]
+	node_bypass_mass = _st[S_NODE_BYPASS_MASS]
 	return Vector2(_st[S_OUT_TORQUE], _st[S_OUT_DRAWN])
 
 
@@ -534,7 +665,7 @@ func advance(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firin
 		p_ex: float = P0, t_ex: float = T0) -> Vector2:
 	# Older app libraries ignore the appended runner area. Use the matching script
 	# solver for non-legacy runners until that platform's native library is rebuilt.
-	if native_available and use_native and (runner_area == RUNNER_AREA or _native_config_size >= 27):
+	if native_available and use_native and intake_wave == null and ClassDB.class_has_method("CylinderKernel", "supports_smooth_seat_ramps") and (runner_area == RUNNER_AREA or _native_config_size >= 27) and (wall_temp_k == WALL_TEMP or _native_config_size >= 28) and ((port_throat_area == INTAKE_PORT_AREA and port_loss_k == RUNNER_LOSS) or _native_config_size >= 30) and (node_volume <= 0.0 or (_native_config_size >= 31 and _native_state_size >= 150)):
 		return _advance_native(dphi, dt, pm, tm, ign_phi, firing, tank, lambda, spark, limiter_cut, p_ex, t_ex)
 	if _native_bins: # back from the native path: take the bins out of the state array
 		for i in EXHAUST_FLOW_BINS:
@@ -575,6 +706,8 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 	var work := 0.0
 	var theta := 0.0
 	var drawn := 0.0
+	node_plate_mass = 0.0 # out-accumulators reset each advance (the lead books them against the intake)
+	node_bypass_mass = 0.0
 	var w := deg_to_rad(dphi) / dt if dt > 0.0 else 0.0 # crank speed, rad/s
 	var crank_r := stroke * 0.5
 	var burn_deg := burn_duration_deg(w * 60.0 / TAU)
@@ -595,28 +728,59 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		# runner and port, solved together for their new values: the air column and the port form a resonator (about 400 Hz on this
 		# engine) that an explicit step drives unstable at the finer steps. The implicit solve is stable at any step length.
 		var v_run := runner_q / (runner_area * 1.2)
-		var drag := 0.5 * RUNNER_LOSS * 1.2 * v_run * absf(v_run) # lagged from the last step
-		# fresh air through the intake port loses its dynamic pressure, as the runner does, lagged from the last step
-		var port_v := maxf(_m_in_prev, 0.0) / (1.2 * INTAKE_PORT_AREA)
-		var port_loss := 0.5 * RUNNER_LOSS * 1.2 * port_v * port_v
+		var drag := 0.5 * port_loss_k * 1.2 * v_run * absf(v_run) # lagged from the last step
 		var intake_lift_now := _lift(p0, intake_open, intake_close, intake_lift,
 			_intake_profile, _intake_lift_curve, _intake_flat_frac,
 			_intake_open_ramp, _intake_close_ramp, _intake_duration_050)
-		var m_in := mass_flow(minf(2.0 * PI * intake_valve_d * intake_lift_now, 0.5 * PI * intake_valve_d * intake_valve_d) * valve_cd * discharge_cd(intake_lift_now, intake_valve_d) / (CD_VALVE * CD_VALVE), port_p - port_loss, tm, pressure, temp) * sdt
-		if sdt > 0.0:
-			_m_in_prev = m_in / sdt
+		# gas through the intake port loses its dynamic pressure, in or out, solved together with the valve flow (port_valve_flow)
+		var a_in := minf(2.0 * PI * intake_valve_d * intake_lift_now, 0.5 * PI * intake_valve_d * intake_valve_d) * valve_cd * discharge_cd(intake_lift_now, intake_valve_d) / (CD_VALVE * CD_VALVE)
+		var m_in := 0.0
+		if intake_wave != null:
+			m_in = intake_wave.advance(sdt, pm, tm, func(pp: float, tt: float) -> float: return port_valve_flow(a_in, pp, tt, pressure, temp, port_throat_area, port_loss_k))
+		else:
+			m_in = port_valve_flow(a_in, port_p, tm, pressure, temp, port_throat_area, port_loss_k) * sdt
 		var exhaust_lift_now := _lift(p0, exhaust_open, exhaust_close, exhaust_lift,
 				_exhaust_profile, _exhaust_lift_curve, _exhaust_flat_frac,
 				_exhaust_open_ramp, _exhaust_close_ramp, _exhaust_duration_050)
 		# overlap: gas leaving the cylinder through the intake is burnt gas from this cycle, and the intake stroke draws it back in
 		if m_in < 0.0 and exhaust_lift_now > 0.0:
 			_overlap_out -= m_in
-		var air_a := runner_area / runner_length * sdt
-		var port_c := R * tm / PORT_VOLUME
-		var k := port_c * air_a * sdt
-		var dp := (port_c * sdt * runner_q + k * (pm - port_p - drag) - port_c * m_in) / (1.0 + k)
-		runner_q += air_a * (pm - port_p - drag - dp)
-		port_p = clampf(port_p + dp, 1000.0, 3.0 * P0)
+		if intake_wave != null:
+			port_p = intake_wave.valve_pressure()
+			runner_q = intake_wave.inflow_kg_s
+		else:
+			var air_a := runner_area / runner_length * sdt
+			var port_c := R * tm / (runner_area * runner_length) # the runner's own gas volume A*L: resonance f = a/(2 pi L); valve pocket not included
+			var k := port_c * air_a * sdt
+			# The runner+port solve is linear in the upstream boundary pressure pb: q' = Q0 + Qp*pb. Shared manifold:
+			# pb = pm (bit-identical to before). ITB node: pb is the node's NEW pressure, solved implicitly with the
+			# node filling-emptying equation so the node conserves mass at any throttle (t_ca171b48). Denominator
+			# 1 - Cn*S_in + Cn*Qp > 1 (S_in<=0, Qp>0): unconditionally stable, no pressure floor. Mirrors cylinder_kernel.cpp.
+			# Inflow linearization f(pn_new) = fp0 + S_in*(pn_new - pn): the numerator carries -S_in*pn (t_a23d6af3),
+			# else the fixed point demands fp = Q + |S_in|*pn - a spurious source that choked WOT to ~0.75 supply.
+			var pb := pm
+			if node_volume > 0.0:
+				var m_in_rate := m_in / sdt if sdt > 0.0 else 0.0
+				var Q0 := (runner_q - air_a * (port_p + drag) + k * m_in_rate) / (1.0 + k)
+				var Qp := air_a / (1.0 + k)
+				var pn := node_p
+				var fp0 := _node_flow(node_plate_area, node_supply, pn, tm)
+				var fb0 := _node_flow(node_bypass_area, node_supply, pn, tm)
+				var fp1 := _node_flow(node_plate_area, node_supply, pn + NODE_FLOW_PROBE_PA, tm)
+				var fb1 := _node_flow(node_bypass_area, node_supply, pn + NODE_FLOW_PROBE_PA, tm)
+				var sp := (fp1 - fp0) / NODE_FLOW_PROBE_PA
+				var sb := (fb1 - fb0) / NODE_FLOW_PROBE_PA
+				var S_in := sp + sb
+				var Cn := R * tm / node_volume * sdt
+				var pn_new := (pn + Cn * (fp0 + fb0 - S_in * pn - Q0)) / (1.0 - Cn * S_in + Cn * Qp)
+				var d := pn_new - pn
+				node_plate_mass += (fp0 + sp * d) * sdt
+				node_bypass_mass += (fb0 + sb * d) * sdt
+				node_p = pn_new
+				pb = pn_new
+			var dp := (port_c * sdt * runner_q + k * (pb - port_p - drag) - port_c * m_in) / (1.0 + k)
+			runner_q += air_a * (pb - port_p - drag - dp)
+			port_p = clampf(port_p + dp, 1000.0, 3.0 * P0)
 		var m_out := mass_flow(minf(2.0 * PI * exhaust_valve_d * exhaust_lift_now, 0.5 * PI * exhaust_valve_d * exhaust_valve_d) * valve_cd * discharge_cd(exhaust_lift_now, exhaust_valve_d) / (CD_VALVE * CD_VALVE), pressure, temp, p_ex, t_ex) * sdt
 		if sdt > 0.0:
 			var first_bin := floori(p0 * EXHAUST_FLOW_BINS / 720.0)
@@ -631,8 +795,20 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 				# Only what the charge's air can burn pops: a rich charge passes down the pipe as hydrocarbons. Without
 				# this every hot, rich overrun popped on a metronome.
 				var burnable := minf(fuel_unburnt_kg, last_fresh_kg / tank.afr)
-				if _port_heat > AUTO_IGNITE_K and burnable > 0.0:
-					backfire_j += burnable * tank.lhv * BACKFIRE_BURN
+				# Gas-state ignition (t_a3336eab G4): the unlit charge lights where it meets the previous cycle's hot
+				# blowdown in the port, NOT off the port wall. The ignition site is the flammability-boundary pocket —
+				# charge fraction 0.5 (ExhaustGas.FLAMMABLE_CHARGE_FRACTION; NFPA 69 limiting-oxygen reasoning), the
+				# most-flammable mix that still carries oxygen — whose mass-weighted GAS temperature is
+				# 0.5*(charge temp + hot port gas temp). The charge leaves at the cylinder's EVO gas temp (temp); the
+				# port holds the last fired blowdown at exhaust_temp (held through cut). Mirrors the 1D solver's
+				# gas-temp gate (ExhaustGas.IGNITION_K); replaces the legacy wall-temp placeholder, which watched a
+				# heavily-cooled wall (738-835 K) that never reached the gate even with a flammable charge present.
+				var t_mix := 0.5 * (temp + exhaust_temp)
+				if t_mix >= AUTO_IGNITE_K and burnable > 0.0:
+					backfire_j += burnable * tank.lhv * BACKFIRE_BURN # afterburning pulse
+				# the charge itself goes into the pipe, for the exhaust solver to carry and burn (the energy above is the older rule, used without a pipe solver)
+				unlit_charge_kg += fuel_unburnt_kg + last_fresh_kg
+				unlit_heat_j += burnable * tank.lhv * COMBUSTION_EFFICIENCY
 				fuel_unburnt_kg = 0.0
 		if _fired and _crossed(p0, p1, exhaust_open):
 			exhaust_temp = temp # the exhaust temperature sensor reads burnt gas as the exhaust valve opens, held through a limiter cut
@@ -669,7 +845,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		var wall_area := 2.0 * piston_area + PI * bore * maxf(liner, 0.0)
 		var gas_exchange := _in_window(p0, intake_open, intake_close - intake_open) or _in_window(p0, exhaust_open, exhaust_close - exhaust_open)
 		var h_wall := woschni_h(w, pressure, temp, next_volume, _burnt > 0.0, gas_exchange)
-		var q_loss := h_wall * wall_area * (temp - WALL_TEMP) * sdt * wall_heat_scale
+		var q_loss := h_wall * wall_area * (temp - wall_temp_k) * sdt * wall_heat_scale
 		wall_loss_j += q_loss # running total, for the combustion checks
 
 		# First law for the gas in the cylinder. The specific heats are functions of temperature and of how much of the
@@ -761,20 +937,24 @@ func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool 
 	burn_energy = 0.0
 	burn_energy_left = 0.0
 	last_lambda = 1.0 # neutral when cycle is cut or not fired
-	# Limiter cut: fuel cut to prevent unburnt mixture in exhaust
-	if limiter_cut:
-		return
-	if lambda >= MISFIRE_LAMBDA:
-		return # too lean to light
 	var fresh := last_fresh_kg # the burnt gas left from the last cycle, including what overlap pushed into the port, takes no fuel
-	var wanted := fresh / (tank.afr * lambda)
 	var lit := spark
-	var sprayed := minf(wanted, tank.mass_kg)
-	tank.mass_kg -= sprayed
+	# A fuel cut (deceleration / limiter) stops the INJECTOR, not the port-wall film. Film evaporation is driven
+	# by the port conditions (the Aquino x-tau model), not by the injector pulse, so the film keeps boiling into
+	# the charge through the cut. With the throttle shut there is little fresh air, so that fuel runs far too rich
+	# to light and leaves unlit — the hydrocarbon charge that pops in the hot exhaust on an overrun. Freezing the
+	# film on the cut (the old early-return) left the port dry and made a closed-throttle lift-off silent.
+	var sprayed := 0.0
+	if not limiter_cut and lambda < MISFIRE_LAMBDA:
+		var wanted := fresh / (tank.afr * lambda)
+		sprayed = minf(wanted, tank.mass_kg)
+		tank.mass_kg -= sprayed
 	# port injection: a share of the spray lands on the port wall, and that film evaporates back into the charge over a few cycles
 	var evap := film_kg / FILM_EVAP_CYCLES
 	film_kg += FILM_DEPOSIT * sprayed - evap
 	var supplied := (1.0 - FILM_DEPOSIT) * sprayed + evap
+	if supplied <= 0.0:
+		return # cut with a dry port: nothing to burn or carry, charge stays as it was
 	mass += supplied # the fuel joins the charge, so the gas carries the mass it releases energy from
 	_u += supplied * GasProperties.u(_burnt, temp) # at the gas temperature, so the mix stays at the same temperature
 	# The residual is burnt gas at exhaust temperature, not cold air. Mixing the whole charge at one temperature charges the
@@ -804,7 +984,11 @@ func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool 
 		fuel_unburnt_kg = supplied - burnable
 	burn_energy = burnable * tank.lhv * COMBUSTION_EFFICIENCY
 	burn_energy_left = burn_energy
-	_fired = supplied > 0.0
+	# A fuel-cut cycle burning a trace of film is not a firing event: the exhaust-temp sensor reads the bulk hot gas and is
+	# held through the cut (see the EVO update). Registering the trace burn as _fired would snap exhaust_temp to the cool
+	# pumped-gas temperature and step the temperature-scaled exhaust note into a transient. The trace energy still releases
+	# (Wiebe above), so the speed trace stays smooth; only the firing flag / exhaust-temp hold is preserved.
+	_fired = supplied > 0.0 and not limiter_cut
 
 
 # Crank degrees from spark to the end of the burn at this speed. Shared with the spark timing in EngineAir.
