@@ -36,6 +36,7 @@ add_library(engine_sim SHARED
     src/isentropic_flow.cpp
     src/flame_model.cpp
     src/fuel_model.cpp
+    src/carburettor_model.cpp
     src/firing_orders.cpp
     src/gearbox.cpp
     src/engine_metrics.cpp
@@ -44,6 +45,7 @@ add_library(engine_sim SHARED
     src/exhaust_native.cpp
     src/firing_native.cpp
     src/fuel_native.cpp
+    src/carburettor_native.cpp
     src/gearbox_native.cpp
     src/intake_native.cpp
     src/physics_misc_native.cpp
