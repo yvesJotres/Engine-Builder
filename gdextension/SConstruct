@@ -1,5 +1,7 @@
 import os
 
+# The native fuel model throws for an unknown fuel kind.
+ARGUMENTS.setdefault("disable_exceptions", "no")
 env = SConscript("godot-cpp/SConstruct")
 
 # For Godot 4.3+
@@ -8,8 +10,31 @@ sources = [
     "src/register_types.cpp",
     "src/cylinder_kernel.cpp",
     "src/engine_sim_clock.cpp",
+    "src/exhaust_gas.cpp",
+    "src/intake_model.cpp",
+    "src/turbo_model.cpp",
+    "src/compressor_map.cpp",
+    "src/friction_model.cpp",
+    "src/isentropic_flow.cpp",
+    "src/flame_model.cpp",
+    "src/fuel_model.cpp",
+    "src/carburettor_model.cpp",
+    "src/firing_orders.cpp",
+    "src/gearbox.cpp",
+    "src/engine_metrics.cpp",
+    "src/ecu_model.cpp",
+    "src/exhaust_native.cpp",
+    "src/firing_native.cpp",
+    "src/fuel_native.cpp",
+    "src/carburettor_native.cpp",
+    "src/gearbox_native.cpp",
+    "src/intake_native.cpp",
+    "src/physics_misc_native.cpp",
+    "src/ecu_native.cpp",
+    "src/two_stroke_kernel.cpp",
+    "src/audio_convolver.cpp",
 ]
-# Not built: src/cylinder.cpp and src/exhaust_gas.cpp are an older, unfinished port that no longer matches the GDScript.
+# src/cylinder.cpp is an older, unfinished port and is not built.
 
 library = env.SharedLibrary(
     "bin/libengine_sim" + env["suffix"] + env["SHLIBSUFFIX"],
