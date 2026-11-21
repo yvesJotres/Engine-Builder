@@ -31,6 +31,13 @@ const LAUNCH_HOLD_GAIN := 10.0 # throttle closed per unit of relative rpm error,
 const LAUNCH_HOLD_KI := 30.0 # throttle bias per unit of relative rpm error per second: nulls the proportional term's offset
 const LAUNCH_BIAS_LIMIT := 1.0 # the bias may ask for the whole throttle either way
 const LAUNCH_LOCK := 0.98 # clutch engagement at which the launch has done its job and hands the driveline back
+# KLCM is a rev limiter at the launch rpm, not just a throttle trim. A supercharged engine at closed throttle still
+# breathes enough (runner reversion pressurises the ITB node) to keep accelerating, so throttle-only cannot hold it:
+# measured H2R 13,600 rpm against a 9,000 target with the throttle commanded shut. Above the target the ECU cuts fuel
+# (the same fuel-only cut the decel overrun uses) and resumes below it, so the hold is bounded by the cut band.
+const LAUNCH_CUT := 1.01 # cut fuel above this multiple of the launch target
+const LAUNCH_RESUME := 0.99 # fuel returns below this multiple, inside the 2% hold tolerance
+const LAUNCH_LEARN_BAND := 0.06 # only learn the holding throttle near the target, so the climb cannot wind the bias up
 
 var target_rpm := 1200.0
 var trim := 0.0 # degrees of spark advance added by the ECU right now
@@ -153,6 +160,14 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 			_launch_throttle = 1.0
 			_launch_bias = 0.0
 			_launch_gear = gear
+			# Hand idle authority to launch cleanly. The latched decel cut and the idle-learned spark
+			# retard / air belong to closed-throttle idle, not a fueled WOT hold. Carrying them in cuts
+			# the fuel for the whole hold (measured: H2R held 2,990 rpm against a 9,000 target, burn 0 J).
+			_overrun = false
+			_integral = 0.0
+			trim = 0.0
+			_air_integral = 0.0
+			_air_log = 0.0
 		elif _launch_active and (clutch_engage >= LAUNCH_LOCK or gear != _launch_gear or throttle < spec.launch_throttle * 0.5):
 			# A launch ends when the clutch is home or the rider shifts, not at a speed. Ending it while the clutch is
 			# still slipping dumps the engine onto the wheel: the H2R's first gear at 9,000 rpm is about 115 km/h, so
@@ -165,9 +180,19 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 			# hand-over speed in first gear is already below launch_rpm (30 km/h in the ZX-25R's first is 7,540 rpm), so a
 			# target climbing above the gearing only keeps the clutch slipping past the point the road could take over.
 			var err := (rpm - _launch_target_rpm) / maxf(_launch_target_rpm, 1.0)
-			_launch_bias = clampf(_launch_bias - LAUNCH_HOLD_KI * err * dt, -LAUNCH_BIAS_LIMIT, LAUNCH_BIAS_LIMIT)
+			# Anti-windup: learn the holding throttle only near the target. Integrating through the climb saturates the
+			# bias at +1 (wide open), which is the opposite of the small throttle the hold needs, and unwinding it takes
+			# seconds the hold does not have.
+			if absf(err) < LAUNCH_LEARN_BAND:
+				_launch_bias = clampf(_launch_bias - LAUNCH_HOLD_KI * err * dt, -LAUNCH_BIAS_LIMIT, LAUNCH_BIAS_LIMIT)
 			# the throttle opens while the engine is under the target and closes above it
 			_launch_throttle = clampf(1.0 - LAUNCH_HOLD_GAIN * err + _launch_bias, 0.0, 1.0)
+			# Over-target fuel cut: the limiter authority that bounds the hold on an engine that breathes at closed
+			# throttle. Throttle trim alone cannot stop it (see LAUNCH_CUT). Fuel returns inside the band.
+			if rpm > _launch_target_rpm * LAUNCH_CUT:
+				_overrun = true
+			elif rpm < _launch_target_rpm * LAUNCH_RESUME:
+				_overrun = false
 			return _launch_throttle
 	
 	# the ECU stays out of the way while the engine is starting and climbing, and only holds the idle once it is running
