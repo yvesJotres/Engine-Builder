@@ -22,7 +22,11 @@ func _pop_energy(fuel_kg: float, air_kg: float) -> float:
 	var tank := FuelTank.new()
 	tank.set_kind("ron95")
 	c.start_at(c.exhaust_open - 5.0)
-	c._port_heat = 1100.0 # a glowing port
+	c._port_heat = 1100.0 # hot port wall (legacy precondition; the gate now reads GAS, below)
+	# Gas-state ignition (t_a3336eab G4): the gate lights the unlit charge on the charge/blowdown MIX gas
+	# temp (0.5*(temp + exhaust_temp) >= AUTO_IGNITE_K), not the wall. Provide hot blowdown gas so the
+	# oxygen-limitation behaviour under test is exercised above the ignition threshold.
+	c.exhaust_temp = 1800.0
 	c.fuel_unburnt_kg = fuel_kg
 	c.last_fresh_kg = air_kg
 	for i in 2:
