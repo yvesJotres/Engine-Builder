@@ -138,6 +138,7 @@ func _set_active(on: bool) -> void:
 	active = on
 	_marker.visible = on
 	if on:
+		_show() # mark the selected part where it currently is, before any edit
 		_main._hud.flash(HELP_TEXT)
 	else:
 		_main._hud.flash("PLACEMENT OFF")
