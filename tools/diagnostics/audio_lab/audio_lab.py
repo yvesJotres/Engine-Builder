@@ -63,7 +63,12 @@ def render(args) -> Path:
     cmd = [GODOT, "--headless", "--path", str(ROOT), "-s", "res://tools/diagnostics/audio_lab/render_sound.gd", "--",
            f"preset={args.preset}", f"seconds={args.seconds}", f"profile={args.profile}", f"solver={args.solver}",
            f"intake={args.intake}", f"exhaust={args.exhaust}", f"rasp={args.rasp}", f"muffler={args.muffler}", f"layers={args.layers}", f"gains={args.gains}",
-           f"out={wav}"]
+           f"rpm_from={getattr(args, 'rpm_from', 2000)}", f"rpm_to={getattr(args, 'rpm_to', 15000)}", f"throttle={getattr(args, 'throttle', 1.0)}",
+           f"physics_hz={getattr(args, 'physics_hz', 28800)}", f"out={wav}"]
+    if getattr(args, "spec", ""):
+        cmd.append(f"spec={args.spec}")
+    if getattr(args, "log", False):
+        cmd.append(f"log={OUT / (name + '_rpm.csv')}")
     if args.raw:
         cmd.append(f"raw={OUT / (name + '_raw.f32')}")
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=1500)
@@ -141,14 +146,20 @@ def main() -> None:
 
     r = sub.add_parser("render", help="render one sound to a WAV")
     r.add_argument("--preset", default="yamaha_yzf_r1m")
-    r.add_argument("--profile", default="idle", choices=["idle", "decel", "crank", "crank_dry", "rev"])
+    r.add_argument("--profile", default="idle", choices=["idle", "decel", "crank", "crank_dry", "rev", "sweep", "hold", "cycle"])
+    r.add_argument("--rpm-from", dest="rpm_from", type=float, default=2000.0, help="sweep start, or the held rpm for hold")
+    r.add_argument("--rpm-to", dest="rpm_to", type=float, default=15000.0, help="sweep end")
+    r.add_argument("--throttle", type=float, default=1.0, help="throttle for sweep and hold")
+    r.add_argument("--log", action="store_true", help="also write the rpm of every rendered block to <name>_rpm.csv")
     r.add_argument("--seconds", type=float, default=6.0)
+    r.add_argument("--physics-hz", dest="physics_hz", type=int, default=28800, help="simulator steps per second (the game: 1200 Fast, 2400 Normal)")
     r.add_argument("--solver", default="live", choices=["live", "offline"])
     for opt in ["intake", "exhaust", "rasp", "muffler", "layers"]:
         r.add_argument(f"--{opt}", default="on", choices=["on", "off"])
     r.add_argument("--raw", action="store_true", help="also save the raw exhaust pulses")
     r.add_argument("--gains", default="", help="layer gains: valvetrain,mechanical,driveline,turbo,knock")
     r.add_argument("--name", default="")
+    r.add_argument("--spec", default="", help="spec field overrides, key:value,key:value (for example muffler_style:short)")
 
     s = sub.add_parser("stats", help="measure WAV files and print a table")
     s.add_argument("files", nargs="+")

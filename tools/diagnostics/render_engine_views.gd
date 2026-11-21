@@ -21,13 +21,13 @@ func _init() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.current = true
 	world.add_child(camera)
-	for id in ["honda_cbr150r", "honda_cbr250rr", "ducati_panigale_v4"]:
+	for id in ["honda_cbr150r", "honda_cbr250rr", "ducati_panigale_v4", "kawasaki_zx25r"]:
 		var spec := EngineSpec.new()
 		for key in Presets.PRESETS[id]:
 			spec.set(key, Presets.PRESETS[id][key])
 		var model := EngineModel.new()
 		world.add_child(model)
-		model.build(spec)
+		model.build(spec, id)
 		model.update_crank(60.0)
 		var centre := model.crank_position() + Vector3(0, 1.2, -0.7)
 		camera.size = maxf(8.0, model._span + 7.0)

@@ -68,3 +68,14 @@ python tools/diagnostics/audio_lab/audio_lab.py compare --preset honda_cbr150r -
 
 - A profile is set up in `render_sound.gd`, where the throttle and starter for each step are chosen. Add the name there and to the `--profile` choices in `audio_lab.py`.
 - A variant is a row in the variant table in `audio_lab.py`.
+
+## Fly-by (Doppler)
+
+`doppler.py` turns a rendered sound into what a stationary microphone hears as the bike drives past (moving point monopole: frequency x 1/(1-M), level 1/r and 1/(1-M)^2; see its docstring for the model and what it leaves out). For a pass that accelerates, render a wide-open sweep over the same speeds (`render_sound.gd profile=sweep rpm_from=.. rpm_to=..`) and give the same speed range to the tool. `python doppler.py --selftest` checks the pitch and level against the closed form.
+
+Example (ZX-25R, 3rd gear, 55 to 118 km/h, 6 m from the road):
+`render_sound.gd -- preset=kawasaki_zx25r seconds=6 profile=sweep rpm_from=7700 rpm_to=16500 throttle=1 out=src.wav`, then `python doppler.py src.wav flyby.wav --v0 15.3 --accel 2.92 --distance 6 --height 1.2 --pan`.
+
+## identify_sound.py: what happens in a recording, and what engine it is
+
+`python tools/diagnostics/audio_lab/identify_sound.py REC.wav [--json OUT.json] [--cut DIR] [--refs]` (44.1 kHz mono WAV). Prints a timeline of key-on whine, clicks, start, idle, rev, shut-off and quiet/noise; `--json` writes it as a manifest, `--cut` writes a WAV per segment (5 ms fades). `--add-ref NAME REC.wav T0 T1` stores an idle spectrum in `identify_refs.json`; `--refs` then lists the closest stored spectra. Thresholds (env `ID_PULSE_MIN`, `ID_WHINE_DB`, `ID_CLICK_DB`, `ID_LOW_OVER_HIGH_DB`, `ID_LOUD_BELOW_DB`) were set on the owner's Cbr, Cbr2 and Vario phone recordings and assume the running engine is the loudest thing in the take. Checked on those three: idle runs, one start per take (about 0.5 s later than the owner's times) and the Cbr's rev blips are found; the Vario shut-off at 35 s is labelled a rev; the Cbr2's click bars (29.5 to 39.5 s) are partly labelled key-on whine. The cylinder count cannot be read from the repeat rate, and counting pulses per cycle failed, so the engine guess is the closest stored idle spectrum: a held-out Cbr2 matched the Cbr take at 3.3 dB, against 6.0 dB to the Vario and 12.4 dB to the Ninja 300. With four references it can only say "closest of these", not "none of these".
