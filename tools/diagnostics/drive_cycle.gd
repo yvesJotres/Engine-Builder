@@ -105,9 +105,7 @@ func _step(throttle: float, brake: bool) -> void:
 func _shift(up: bool, release_throttle := 0.0) -> void:
 	_run(0.4, 0.0, true, false, true, false)
 	if up:
-		sim.gear.shift_up()
-		if sim.gear.gear == 0:
-			sim.gear.shift_up() # 1st to 2nd passes through neutral, as one stroke of the lever
+		sim.gear.shift_up() # one click is one gear: the street drum has nothing between first and second
 	else:
 		sim.gear.shift_down()
 	_run(0.2, release_throttle, true, false, false, false)

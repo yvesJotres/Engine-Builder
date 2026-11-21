@@ -94,7 +94,7 @@ const VOICE_TEXT := {
 	"nudge_save_1": "Give your engine a name, and save it.",
 	"nudge_save_2": "A build is yours to keep.",
 	"nudge_first_1": "Pull it in, and shift down once.",
-	"nudge_first_2": "Neutral sits between first and second.",
+	"nudge_first_2": "Neutral sits one click below first.",
 	"nudge_pull_1": "To move off, open the throttle.",
 	"nudge_pull_2": "Open the throttle, and let the clutch out slowly.",
 	"nudge_climb_1": "Pull the clutch in, shift up, and let it out again.",
@@ -408,7 +408,7 @@ func _make_steps() -> Array:
 			"hold": func() -> bool: return roundi(size_cc.call()) >= roundi(BIGGER * float(_scratch["cc"])) and sim.running}, # compared as shown on the card: 745 of 745 counts
 		{"id": "first", "section": "Riding", "voice": ["ride_1", "shift_down"], "needs_engine": true, "cue": ["clutch", "gear"], "target": "cue_gear",
 			"text": "Task: hold Shift (the clutch) and press Q once to find first gear.",
-			"hint": "Neutral sits between first and second, so one press of Q from neutral gives first. Keep Shift held.",
+			"hint": "Neutral sits one click below first, so one press of Q from neutral gives first. Keep Shift held.",
 			"goal": func() -> String: return "Gear: %s" % gear_name.call(),
 			"hold": func() -> bool: return sim.gear.gear == 1 and sim.running},
 		{"id": "pull", "section": "Riding", "voice": ["pull_info"], "praise": true, "nudge_s": 20.0,
@@ -448,17 +448,17 @@ func _make_steps() -> Array:
 					_scratch.erase("note")
 				return bool(_scratch.get("fast", false)) and sim.running and kmh.call() < 2.0 and sim.clutch_pull > 0.5},
 		# The tail of the ride: back into neutral, which is where Yves's clip belongs. The line says "press Q once more", and the gearbox only
-		# obeys that from a gear one click below neutral, so the clip is spoken when that is the true state, not when the card opens. Measured on
-		# the blank engine through main._update_shift_request (clutch held in, standstill): Q from 3rd gives 2nd, and Q from 2nd under 0.5 m/s
-		# clicks into neutral (main.gd's half-click between first and second). Below 1st the drum has a stopper (main.gd's clamp, matching
-		# Gearbox.shift_down): Q from 1st stays in 1st and E is what finds neutral from there. The climb ends in third and the walk down passes
-		# second, so the cue waits for the gear to read 2 — from 1 the clip would be a lie — with the bike stopped and the clutch in, and the
-		# step only completes on gear 0.
+		# obeys that from the gear one click above neutral, so the clip is spoken when that is the true state, not when the card opens. Measured
+		# on the blank engine through main._update_shift_request (clutch held in, standstill): the street drum is N - 1 - 2 - 3, so Q from 3rd
+		# gives 2nd, Q from 2nd gives 1st, and Q from 1st clicks into the neutral detent below it. There is nothing above neutral and nothing
+		# below it: from 1st the way to N is down, never up. The climb ends in third and the walk down passes second and first, so the cue waits
+		# for the gear to read 1 — from 2 or 3 the clip would be a lie — with the bike stopped and the clutch in, and the step only completes on
+		# gear 0.
 		{"id": "neutral", "section": "Riding", "needs_engine": true, "praise": true, "nudge_s": 20.0,
-			"cues": [{"when": func() -> bool: return sim.clutch_pull > 0.5 and sim.speed < 0.5 and sim.gear.gear == 2, "say": ["neutral"]}],
+			"cues": [{"when": func() -> bool: return sim.clutch_pull > 0.5 and sim.speed < 0.5 and sim.gear.gear == 1, "say": ["neutral"]}],
 			"cue": ["clutch", "gear"], "target": "cue_gear", "nudge_id": func() -> String: return "first",
-			"text": "Task: keep Shift held and bring the gear to N. From third that is two presses: Q to second, then Q once more clicks into neutral. Nothing sits below first: if the gear reads 1, one press of E finds neutral.",
-			"hint": "Neutral sits one click below second and one click above first when the bike is stopped: keep Shift held and press Q from second (or E from first) until the gear in the cue reads N.",
+			"text": "Task: keep Shift held and bring the gear to N. From third that is three presses: Q to second, Q to first, and Q once more clicks into the neutral detent below first.",
+			"hint": "Neutral sits one click below first: keep Shift held and press Q until the gear in the cue reads N. From first, Q finds it; nothing is below N.",
 			"goal": func() -> String: return "Gear %s, %d km/h (need N at a stop)" % [gear_name.call(), roundi(kmh.call())],
 			"hold": func() -> bool: return sim.running and sim.gear.gear == 0 and kmh.call() < 2.0},
 		{"id": "save", "section": "Keep it", "voice": ["save_1", "save_2"], "target": "builds",

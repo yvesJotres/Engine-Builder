@@ -44,6 +44,11 @@ One file, one owner. Where a file holds both equations and presentation, it is s
 - `@ui` collaborates with `@davinci` (off-team: no seat, no card, no gate) on creative, visual and voice assets. There is no direct agent-to-agent messaging, so coordination goes through kanban notes, shared artifacts, or an `@steve` relay. Whatever `@davinci` hands over still needs `@ui`'s technical gate and `@steve`'s look gate before it ships.
 - Blocked: specialist to `@steve`. Gate disagreement or unresolvable scope: `@steve` to Yves.
 - A seat may reject its own output before returning it. It may not accept it.
+- REPORT-FIRST: post the evidence comment (criterion → artifact path → rc) the moment a card's final acceptance evidence is on disk, before any further polishing, re-verification or optional work. Filing is part of the work, not a formality after it. A worker that is killed, rate-limited or out of budget must leave a filing complete enough for `@steve` to close the card from disk without re-running anything.
+- RESERVED FINISH BUDGET: when fewer than ~10 minutes of runtime or ~15 iterations remain, stop starting new verifications and file immediately — evidence comment plus `kanban_complete` or `kanban_block` carrying the residual numbers. Chasing the last optional check into the timeout is a protocol violation, not diligence; the bounded partial report is the required shape.
+- GRAPHIFY-FIRST: for any question about repo structure, symbol relationships, or "where is X implemented / what touches Y", query the code graph before opening files: `python -m graphify query "<question>"` (also `path` / `explain`), index at `graphify-out/graph.json`. Direct grep/reads stay fine for targeted lookups whose address is already known.
+- REFRESH-AFTER-COMMIT: after any accepted pass that commits code, the committer runs `python -m graphify update .` once (no LLM cost) so the next seat queries a fresh graph. A graph older than the last commit is stale — update it before it is trusted.
+- COMPILABLE CHECKPOINTS: no card may leave the working tree unparseable at a pause, handoff, or completion checkpoint; a 30-second headless smoke (0 `SCRIPT ERROR`) is part of every checkpoint, because the shared tree is everyone's runtime.
 
 ## 5. Standing rules
 

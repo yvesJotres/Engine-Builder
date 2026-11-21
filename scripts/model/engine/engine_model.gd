@@ -53,7 +53,7 @@ const VALVETRAIN_HARDWARE := {
 		"pivot_valve": 0.22, # b/a = 1.1, upper end of the sourced qualitative range
 		"closer_base": 0.26, # ESTIMATE: "large-diameter closing cam lobes" [14]
 		"closer_pad_lat": 0.24, # ESTIMATE (R4 re-estimate, t_77ec4bec): pad contact 24 mm outboard of the cam
-		# axis on the SAME 0.26 base circle (pad depth 10 mm below the axis instead of 16.1 - further around
+		# axis on the SAME 0.26 base circle (pad depth 10 mm below the axis instead of 16.6 - further around
 		# the lobe's outboard flank, nothing grows: the drawn closing locus keeps its 26 mm max radius).
 		# Why it had to move: the closing lever is a class-1 lever, so its pad arm is (pad line - pivot).
 		# Buying REACH needs the pivot outboard (see closer_pivot), which eats that arm - and with the arm

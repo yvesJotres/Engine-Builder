@@ -48,7 +48,7 @@ func _init() -> void:
 			sim.rpm = 3800.0
 			sim.omega = sim.rpm * TAU / 60.0
 			sim.speed = 12.0
-			sim.gear.gear = gear_index + 1 # set directly: shift_up from neutral skips 1st
+			sim.gear.gear = gear_index + 1 # set directly: walking the drum would visit every gear below this one first
 			# 150 frames of 100 ms at half throttle, the worst case a hitch can produce; the sim caps each step itself
 			for i in 150:
 				sim.step(0.1, spec, 0.5, true, false, false, false, 1.0)
