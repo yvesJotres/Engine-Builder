@@ -18,7 +18,7 @@ Two burn fractions are added together. Most of the charge burns at the normal ra
 - **Slow-burn fraction** w_wall: the paper gives 0.155 for HCCI engines, from a previous study.
 - **Slow-to-standard duration ratio** k_wall: 10 for HCCI engines, from the same study.
 - **Shape exponent** m: the paper says large m makes combustion very slow to start. It is adjusted per engine.
-- **Start of combustion** θ0: treated as an adjustable value, a little later than spark timing. The paper relates θ0 to the 50 % burn angle and the 10–90 % duration through an empirical formula.
+- **Start of combustion** θ0: treated as an adjustable value. The paper presents θ0 = θspark as a simple choice, then says measured pressures can be used to adjust θ0 and describes the start of combustion as slightly later than θ0. Its HCCI discussion does not establish a general spark-to-burn delay for SI engines. It relates θ0 to the 50 % burn angle and the 10–90 % duration through an empirical formula.
 - The paper's optimized fit did not change the double-Wiebe constants much (the paper's conclusion). Its main correction was to the heat-transfer constants.
 
 These HCCI values are not from an SI engine. Do not use them for spark-ignition combustion without a source for that engine.
@@ -40,7 +40,7 @@ S_u = S_u0 · (T_u / T0)^α · (p / p0)^β · (1 − 2.1 f)
 - T0 = 298 K, p0 = 1 atm.
 - S_u in cm/s, p in atm, T_u in K.
 - f = mass fraction of diluent (simulated combustion products, 85 % N₂ and 15 % CO₂ in their tests). It is not the same as the residual-gas fraction of an engine cycle.
-- The paper says the fit holds within about ±10 % over p = 0.4–50 atm, T_u = 298–700 K, and equivalence ratio 0.8–1.5.
+- The experiments covered p = 0.4–50 atm, T_u = 298–700 K and equivalence ratio 0.8–1.5. The authors recommend this power-law fit for 1–50 atm and 350–700 K at approximately ±10% accuracy; below 350 K it underestimates measured velocities and should only be used for rough estimates. Dilution was tested for stoichiometric isooctane–air with f = 0–0.2; applying it elsewhere is an extrapolation.
 
 **Exponents, as functions of equivalence ratio φ** [P]:
 - α = 2.18 − 0.8 · (φ − 1)
@@ -63,7 +63,7 @@ Turbulent flame speed rises with turbulence intensity relative to laminar speed.
 
 ## 7.5 Combustion efficiency and heat release
 
-- Fuel energy released: Q = ṁ_f · LHV · η_c [D, definition], with η_c typically 0.95–0.99 at good mixtures [T].
+- Fuel energy release rate: Q̇ = ṁ_f · LHV · η_c [D, definition], with η_c typically 0.95–0.99 at good mixtures [T]. For energy per cycle, use Q = m_f · LHV · η_c.
 - Heat transfer to the coolant and surroundings is about one-third of fuel energy in one heat-transfer paper, with the exhaust taking about 30 % [S]. Coolant share alone is reported between about 20 % and 35 % across sources, not confirmed for one engine [S]. A recalled 25–35 % figure is not confirmed [T].
 
 ---

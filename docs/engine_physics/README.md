@@ -28,5 +28,9 @@ A value without a tag should be treated as [T].
 - [12. Measurement methods](12_measurement_methods.md)
 - [13. Sources](13_sources.md)
 - [14. What is still unverified](14_what_is_still_unverified.md)
+- [15. Turbo and compressor research](15_turbo_compressor_research.md)
+- [15. Local paper verification](15_local_paper_verification.md)
+- [16. Cam-lobe geometry and valvetrain engineering](16_cam_lobe_geometry.md)
+- [19. Engine envelope — supported input space (S2, approval draft)](19_engine_envelope.md)
 
 Local copies of the papers are in `../papers/`. Section 14 lists what is still unverified.

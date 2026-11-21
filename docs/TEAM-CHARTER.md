@@ -9,6 +9,7 @@ Authority, workscope and relations for the Engine Builder agent team. This file 
 | **Yves** | ship, version bump, publish, OTA, spend, delete, irreversible operations, adding or retiring a seat | nothing is reserved from him |
 | **`@steve`** | the queue, task framing, the single owner per task, the acceptance verdict, escalation | edit code, run a gate as its judge, merge |
 | **`@builder`** | implementation and integration; **technical gate**: it compiles, headless run clean, its own tests green | declare a physics number valid, own the dyno, audio or numerics gates, set a version |
+| **`@ui`** | UI implementation and graphic/creative design; **technical gate**: it compiles, headless run clean, the `ui/` and `controls/` suites green — plus `@steve`'s look gate on the result | declare a physics number valid, own the dyno, audio or numerics gates, set a version, publish, OTA, spend, delete |
 | **`@physics`** | equations and every number they produce; **dyno, audio, numerics gates** | edit UI, scenes, versioning, packaging, installer |
 | **`@researcher`** | external evidence and citations; bibliography docs | accept its own brief, edit verification tables, write production source |
 
@@ -22,11 +23,13 @@ Conflict order: numbers defer to the gate owner; scope defers to `@steve`; ship 
 | `gdextension/src/` | `@physics` content, `@builder` build pipeline | a build failure is builder's; a wrong number is physics's |
 | `scripts/intake/`, `scripts/fuel/`, `scripts/drivetrain/`, `scripts/ecu/` | `@physics` numbers, `@builder` wiring | see the split rule, section 3 |
 | `scripts/model/` | `@builder` meshes, materials, node lifecycle, clip checks; `@physics` mechanical parameters and their equations | 29 files: 12 extend a node type, 17 extend `RefCounted`. Separable, and the split holds |
-| `scripts/ui/`, `scripts/app/`, `scripts/platform/`, `scripts/dyno/`, `scripts/presets/`, `scenes/` | `@builder` | |
+| `scripts/ui/` | `@ui` | UI implementation and graphic/creative design; the technical gate is `@ui`'s, the look gate is `@steve`'s |
+| `scripts/app/`, `scripts/platform/`, `scripts/dyno/`, `scripts/presets/`, `scenes/` | `@builder` | plus the gdextension build pipeline and test infra; tutorial wiring has its own row below |
 | `tests/unit/**`, `tests/integration/**` | the owner of the code under test | a gate harness belongs to the gate owner |
 | `docs/physics-validation.md`, `docs/engine_physics/0*` | `@physics` | authors its own rows |
 | `docs/engine_physics/13_sources.md`, `docs/vehicle_wheel_sources.md`, `docs/competitor_analysis.md`, `THIRD_PARTY.md` | `@researcher` | citation hygiene only |
 | `docs/LAYOUT.md`, `docs/presets.md`, `docs/ecu_binaries.md`, `docs/AGENT_SYNC.md`, this file | `@builder` | |
+| `scripts/tutorial/`, `assets/tutorial/`, `tests/integration/game/tutorial_*`, `tools/diagnostics/*tutorial*`, `tools/diagnostics/*voice*` | `@builder` | ruling (steve): UI/app wiring; voice-over assets are not engine audio, the physics audio gate does not apply |
 | `docs/MULTI_AGENT_PLAN.md`, `docs/TEAM-PLAN.md` | retire, on Yves approval | stale org docs from a retired lineup |
 
 ## 3. Split rule for mixed files
@@ -38,6 +41,7 @@ One file, one owner. Where a file holds both equations and presentation, it is s
 - Work flows Yves to `@steve` to one specialist. A specialist never takes a work order from another specialist; specialists may ask each other for information.
 - Every return carries a path and pasted command output. Prose is not a return.
 - A cross-domain change is filed as a note to `@steve`, never as an edit to another seat's file. `@steve` names the owner.
+- `@ui` collaborates with `@davinci` (off-team: no seat, no card, no gate) on creative, visual and voice assets. There is no direct agent-to-agent messaging, so coordination goes through kanban notes, shared artifacts, or an `@steve` relay. Whatever `@davinci` hands over still needs `@ui`'s technical gate and `@steve`'s look gate before it ships.
 - Blocked: specialist to `@steve`. Gate disagreement or unresolvable scope: `@steve` to Yves.
 - A seat may reject its own output before returning it. It may not accept it.
 

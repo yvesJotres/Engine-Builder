@@ -1,0 +1,26 @@
+--- a/scripts/engine/cylinder.gd
++++ b/scripts/engine/cylinder.gd
+@@ -599,8 +599,8 @@
+ 		var v_run := runner_q / (runner_area * 1.2)
+ 		var drag := 0.5 * RUNNER_LOSS * 1.2 * v_run * absf(v_run) # lagged from the last step
+ 		# fresh air through the intake port loses its dynamic pressure, as the runner does, lagged from the last step
+-		var port_v := maxf(_m_in_prev, 0.0) / (1.2 * INTAKE_PORT_AREA)
+-		var port_loss := 0.5 * RUNNER_LOSS * 1.2 * port_v * port_v
++		var port_v := _m_in_prev / (1.2 * INTAKE_PORT_AREA)
++		var port_loss := 0.5 * RUNNER_LOSS * 1.2 * port_v * absf(port_v)
+ 		var intake_lift_now := _lift(p0, intake_open, intake_close, intake_lift,
+ 			_intake_profile, _intake_lift_curve, _intake_flat_frac,
+ 			_intake_open_ramp, _intake_close_ramp, _intake_duration_050)
+--- a/gdextension/src/cylinder_kernel.cpp
++++ b/gdextension/src/cylinder_kernel.cpp
+@@ -656,8 +656,8 @@
+ 		double v_run = y.runner_q / (c.runner_area * 1.2);
+ 		double drag = 0.5 * RUNNER_LOSS * 1.2 * v_run * std::fabs(v_run);
+ 		// fresh air through the intake port loses its dynamic pressure, as the runner does, lagged from the last step
+-		double port_v = maxf(y.intake_mdot, 0.0) / (1.2 * INTAKE_PORT_AREA);
+-		double port_loss = 0.5 * RUNNER_LOSS * 1.2 * port_v * port_v;
++		double port_v = y.intake_mdot / (1.2 * INTAKE_PORT_AREA);
++		double port_loss = 0.5 * RUNNER_LOSS * 1.2 * port_v * std::fabs(port_v);
+ 		double intake_lift_now = intake_lift_at(c, p0);
+ 		double m_in = mass_flow(minf(2.0 * PI_ * c.intake_valve_d * intake_lift_now, 0.5 * PI_ * c.intake_valve_d * c.intake_valve_d) * c.valve_cd * discharge_cd(intake_lift_now, c.intake_valve_d) / (CD_VALVE * CD_VALVE),
+ 							  y.port_p - port_loss, tm, y.pressure, y.temp) *
