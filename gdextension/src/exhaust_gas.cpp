@@ -109,6 +109,12 @@ void ExhaustGas::build(const ExhaustLayoutData &layout) {
     _rho.assign(total, 0.0f);
     _ru.assign(total, 0.0f);
     _re.assign(total, 0.0f);
+    _rf.assign(total, 0.0f);
+    _rq.assign(total, 0.0f);
+    _d_rf.assign(total, 0.0f);
+    _d_rq.assign(total, 0.0f);
+    burned_j = 0.0;
+    vented_kg = 0.0;
     double rho0 = P0 / (R * T0);
     double e0 = P0 / ((GAMMA - 1.0) * rho0);
     for (int i = 0; i < total; i++) {
@@ -156,6 +162,20 @@ void ExhaustGas::apply_valve(int cylinder_index, double mdot, double power) {
     if (cylinder_index < 0 || cylinder_index >= int(_mdot.size())) return;
     _mdot[cylinder_index] = float(mdot);
     _power[cylinder_index] = float(power);
+}
+
+void ExhaustGas::mark_unlit(int cylinder_index, double charge_kg, double q_per_kg) {
+    int cell = _port_cell(cylinder_index);
+    if (cell < 0 || charge_kg <= 0.0) return;
+    double volume = maxd(double(_area[cell]) * double(_dx[cell]), 1e-8);
+    _rf[cell] += float(charge_kg / volume);
+    _rq[cell] += float(charge_kg * q_per_kg / volume);
+}
+
+double ExhaustGas::unlit_kg() const {
+    double total = 0.0;
+    for (int i = 0; i < _n; i++) total += double(_rf[i]) * double(_area[i]) * double(_dx[i]);
+    return total;
 }
 
 void ExhaustGas::add_energy(int cylinder_index, double joules) {
@@ -285,6 +305,8 @@ void ExhaustGas::_step(double dt) {
     std::fill(_d_rho.begin(), _d_rho.end(), 0.0f);
     std::fill(_d_ru.begin(), _d_ru.end(), 0.0f);
     std::fill(_d_re.begin(), _d_re.end(), 0.0f);
+    std::fill(_d_rf.begin(), _d_rf.end(), 0.0f);
+    std::fill(_d_rq.begin(), _d_rq.end(), 0.0f);
     const double gm1 = GAMMA - 1.0;
 
     for (int f = 0; f < _nf; f++) {
@@ -296,6 +318,8 @@ void ExhaustGas::_step(double dt) {
         double fm;
         double fu;
         double fe;
+        double fs = 0.0; // the unlit-charge fluxes ride on the mass flux, upwind
+        double fq = 0.0;
         if (kind == 1) {
             double c_l = std::sqrt(GAMMA * p_l / rho_l);
             fm = 0.0;
@@ -308,6 +332,11 @@ void ExhaustGas::_step(double dt) {
             fm = rho_face * u_l;
             fu = fm * u_l + P0;
             fe = fm * h_face;
+            if (fm > 0.0) {
+                fs = fm * double(_rf[l]) / rho_l;
+                fq = fm * double(_rq[l]) / rho_l;
+                vented_kg += fs * dt * double(_area[l]);
+            }
         } else {
             int r = _fr[f];
             double rho_r = maxd(double(_rho[r]), 1.0e-6);
@@ -326,12 +355,21 @@ void ExhaustGas::_step(double dt) {
             double s = maxd(std::fabs(u_l) + std::sqrt(GAMMA * p_l / rho_l),
                             std::fabs(u_r) + std::sqrt(GAMMA * p_r / rho_r));
             fm = 0.5 * (fx_l + fx_r) - 0.5 * s * (rho_r - rho_l);
+            if (fm >= 0.0) {
+                fs = fm * double(_rf[l]) / rho_l;
+                fq = fm * double(_rq[l]) / rho_l;
+            } else {
+                fs = fm * double(_rf[r]) / rho_r;
+                fq = fm * double(_rq[r]) / rho_r;
+            }
             fu = 0.5 * (fy_l + fy_r) - 0.5 * s * (rho_r * u_r - rho_l * u_l);
             fe = 0.5 * (fz_l + fz_r) - 0.5 * s * (e_r - e_l);
             double sr = double(_sr[f]) * dt;
             _d_rho[r] += float(fm * sr);
             _d_ru[r] += float(fu * sr);
             _d_re[r] += float(fe * sr);
+            _d_rf[r] += float(fs * sr);
+            _d_rq[r] += float(fq * sr);
             // The flux crosses the narrower pipe. The step wall holds the rest of the wider pipe,
             // so a pipe at rest stays at rest instead of pumping itself up to the pressure clamp.
             double wide_l = _area[l];
@@ -348,6 +386,8 @@ void ExhaustGas::_step(double dt) {
         _d_rho[l] += float(fm * sl);
         _d_ru[l] += float(fu * sl);
         _d_re[l] += float(fe * sl);
+        _d_rf[l] += float(fs * sl);
+        _d_rq[l] += float(fq * sl);
     }
 
     // A collector has one upstream pressure face, not one full-area face for each header.
@@ -363,6 +403,8 @@ void ExhaustGas::_step(double dt) {
         _rho[i] += _d_rho[i];
         _ru[i] += _d_ru[i];
         _re[i] += _d_re[i];
+        _rf[i] = std::max(_rf[i] + _d_rf[i], 0.0f);
+        _rq[i] = std::max(_rq[i] + _d_rq[i], 0.0f);
     }
 
     for (int cyl = 0; cyl < int(_mdot.size()); cyl++) {
@@ -380,6 +422,23 @@ void ExhaustGas::_step(double dt) {
         _re[cell] += float(energy_in * dt / volume);
         double inflow = mdot / maxd(double(_rho[cell]) * double(_area[cell]), 1.0e-8);
         _ru[cell] += float(mdot * inflow * dt / volume);
+    }
+
+    // deflagration: a flammable, hot enough cell burns its charge at the flame speed, the heat going straight into the gas energy (see exhaust_gas.gd)
+    for (int i = 0; i < _n; i++) {
+        if (_rf[i] <= 1.0e-9f) continue;
+        double rho_b = maxd(double(_rho[i]), 1.0e-6);
+        double u_b = double(_ru[i]) / rho_b;
+        double p_b = maxd(gm1 * (double(_re[i]) - 0.5 * rho_b * u_b * u_b), 200.0);
+        if (double(_rf[i]) / rho_b >= FLAMMABLE_CHARGE_FRACTION && p_b / (rho_b * R) >= IGNITION_K) {
+            double share = mind(dt * flame_speed / double(_dx[i]), 1.0);
+            float burnt = float(double(_rf[i]) * share);
+            float heat = float(double(_rq[i]) * share);
+            _re[i] += heat;
+            _rf[i] -= burnt;
+            _rq[i] -= heat;
+            burned_j += double(heat) * double(_area[i]) * double(_dx[i]);
+        }
     }
 
     double fastest = ambient_sound_speed();

@@ -38,6 +38,7 @@ var _flow_scale := BASE_FLOW_SCALE
 var _last_sample := 0.0
 var _peak := 0.2
 var _gain := 1.0
+var level_frozen := false # the leveller holds its gain, so the pulse keeps the loudness the pipe gave it (a backfire is far louder than the note; the leveller would flatten it)
 var _lambda := 1.0
 var _egt_c := 400.0
 var _back_pa := 101325.0
@@ -127,7 +128,16 @@ func air_factor(fresh: bool) -> float:
 
 
 # Soft clip with a leveler: keeps the pulse near LEVEL_TARGET without a hard edge.
+# Holds the leveller's gain where it is (times headroom, under 1, to leave room above the note for the loudest event), for a render that must keep the
+# relative loudness of the pipe's pulses. The live game never calls this.
+func freeze_level(headroom: float) -> void:
+	level_frozen = true
+	_gain *= headroom
+
+
 func shape(sample: float, firing: bool) -> float:
+	if level_frozen:
+		return tanh(sample * _gain)
 	_peak *= LEVEL_DECAY
 	var mag := absf(sample)
 	if mag > _peak:

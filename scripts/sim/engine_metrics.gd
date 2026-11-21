@@ -68,8 +68,9 @@ static func bmep_pa(sim: EngineSim) -> float:
 	var volume := EngineMetrics.swept_m3(sim)
 	if volume <= 0.0:
 		return 0.0
-	var shaft := sim.cycle_brake_torque if sim.cycle_brake_torque != 0.0 else sim.torque
-	return shaft * 4.0 * PI / volume
+	var shaft := sim.cycle_brake_torque if sim.cycle_ready else sim.torque
+	var revolutions := 1.0 if sim.cylinders[0] is TwoStrokeCylinder else 2.0
+	return shaft * revolutions * TAU / volume
 
 
 # Friction mean effective pressure, Pa: what the net indicated pressure loses before it reaches the shaft.
@@ -80,11 +81,12 @@ static func fmep_pa(sim: EngineSim) -> float:
 static func indicated_power_w(sim: EngineSim) -> float:
 	if sim.rpm <= 0.0:
 		return 0.0
-	return EngineMetrics.imep_pa(sim) * EngineMetrics.swept_m3(sim) * sim.rpm / 120.0
+	var revolutions := 1.0 if not sim.cylinders.is_empty() and sim.cylinders[0] is TwoStrokeCylinder else 2.0
+	return EngineMetrics.imep_pa(sim) * EngineMetrics.swept_m3(sim) * sim.rpm / (60.0 * revolutions)
 
 
 static func brake_power_w(sim: EngineSim) -> float:
-	var shaft := sim.cycle_brake_torque if sim.cycle_brake_torque != 0.0 else sim.torque
+	var shaft := sim.cycle_brake_torque if sim.cycle_ready else sim.torque
 	return Units.power_w(shaft, sim.rpm)
 
 

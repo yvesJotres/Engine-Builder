@@ -137,6 +137,14 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 		if chain_hz > 0.0:
 			_hum_bp.set_freq(chain_hz, 1.5)
 
+	# Nothing sounding (neutral, no clunk, no rattle, every level glided to zero): the loop would only write zeros.
+	if whine_target == 0.0 and hum_target == 0.0 and not rattle and _clunk_t < 0.0 \
+			and _whine_level < 1e-6 and _hum_level < 1e-6 and _click_env < 1e-6:
+		_whine_level = 0.0
+		_hum_level = 0.0
+		_click_env = 0.0
+		return out
+
 	var k := 1.0 - exp(-1.0 / (SMOOTH_S * SoundLayer.RATE))
 	var click_decay := exp(-1.0 / (CLICK_DECAY_S * SoundLayer.RATE))
 	var dt := 1.0 / SoundLayer.RATE

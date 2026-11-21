@@ -63,7 +63,7 @@ var pipes: Array[Pipe] = []
 # ports: exhaust port per cylinder in world space, facing forward. crank and axle: world positions of the crank and the
 # rear axle. Without ports the layout is built for a standard engine position, which is enough for the sound alone.
 static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3(0.0, 0.92, 0.0),
-		ground_y := Ground.Y, axle := Vector3.ZERO) -> ExhaustLayout:
+		ground_y := Ground.Y, axle := Vector3.ZERO, port_directions: Array[Vector3] = [], rear_axle_span := 0.0, car: CarModel = null) -> ExhaustLayout:
 	var tyre_r := Drivetrain.tire_outer_radius()
 	if axle == Vector3.ZERO:
 		axle = Vector3(0.0, ground_y + tyre_r, -5.95)
@@ -72,6 +72,9 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		var pitch := spec.bore_mm * Units.MM_TO_SCENE * EngineModel.PITCH_FACTOR
 		for i in n:
 			ports.append(Vector3(-(n - 1) * pitch * 0.5 + i * pitch, crank.y + 1.5, 0.55))
+	# a car runs its own route under the floor (the bike's ends at a muffler beside the rear tyre)
+	if car != null and car.drivetrain != null:
+		return CarExhaust.build(spec, ports, port_directions, car)
 	# a two-stroke has an expansion chamber per cylinder in place of the four-stroke headers, catalyst and muffler
 	if spec.stroke_type == "two_stroke":
 		var chambers := ExhaustLayout.new()
@@ -104,7 +107,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var rear_half := TYRE_HALF_WIDTH
 	if spec.rear_tire_width_mm > 0.0:
 		rear_half = spec.rear_tire_width_mm * 0.005 # mm width -> scene half width: w/2, and 1 mm = 0.01 units
-	var hub_out := rear_half + HUB_PROUD
+	var hub_out := maxf(rear_half + HUB_PROUD, rear_axle_span + 0.1)
 	var muffler_x := -(hub_out + MUFFLER_R + 0.12)
 	var tyre_front_z := axle.z + sqrt(maxf(tyre_r * tyre_r - (low_y - axle.y) * (low_y - axle.y), 0.0))
 	var run_back := (0.7 if n > 1 else 0.0) + 1.55
@@ -145,6 +148,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			# converging on the centreline the moment it leaves the port
 			var out_x := 0.0
 			var banked := absf(p.z - crank.z) >= 0.4
+			var lane_x := INF # set for a rear-bank pipe, see below
 			if banked:
 				out_x = signf(p.x) * 0.18
 			var ctrl := [
@@ -152,19 +156,28 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 				# the pipe leaves the port tucked inboard: a forward bulge here walks into the front brake hose
 				p + Vector3(-signf(p.x) * 0.12, -0.10, face_z * 0.30),
 			]
+			if idx < port_directions.size() and port_directions[idx].length_squared() > 0.5:
+				ctrl[1] = p + port_directions[idx].normalized() * 0.30
 			if banked and face_z < 0.0:
+				# one lane per rear pipe of the group, side by side, so they do not pass through each other
+				lane_x = merge.x + (1.0 if p.x >= merge.x else -1.0) * (CAT_R + radius + 0.1 + 2.2 * radius * g.find(idx))
 				# a rear bank has to thread between the swingarm pivot tube, which runs right across the frame just
 				# behind the engine, and the rear tyre: out behind the head, down past the pivot, then forward under
 				# the engine to the collector
 				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.1) + out_x, p.y - 0.55, p.z - 0.95))
-				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.15) + out_x, 0.55, p.z - 1.0))
-				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.35) + out_x * 0.6, low_y + 0.15, p.z + 0.6))
+				ctrl.append(Vector3(lane_x, 0.55, p.z - 1.0))
+				# the rear pipe has to come forward to a collector that is ahead of its port, so it runs in a lane beside
+				# the collector and catalyst, not through them, and cuts in only once it is ahead of the collector's start
+				ctrl.append(Vector3(lane_x, low_y, p.z + 0.6)) # at the pipe's own low height: higher, the run clips the gearbox case
 			else:
 				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.1) + out_x, p.y - 0.85, p.z + face_z * 0.85))
 				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.35) + out_x * 0.6, low_y + 0.15, p.z + 0.6))
-			ctrl.append(Vector3(lerpf(p.x, merge.x, 0.8), low_y, merge.z + 0.5))
+			ctrl.append(Vector3(lerpf(p.x, merge.x, 0.8) if lane_x == INF else lane_x, low_y, merge.z + 0.5))
 			ctrl.append(merge)
-			var pipe := _pipe("primary %d" % (idx + 1), "primary", _spline(ctrl), radius)
+			var points := _spline(ctrl)
+			if idx < port_directions.size() and port_directions[idx].length_squared() > 0.5:
+				points[1] = p + port_directions[idx].normalized() * points[1].distance_to(p)
+			var pipe := _pipe("primary %d" % (idx + 1), "primary", points, radius)
 			pipe.cyl = idx
 			layout.pipes.append(pipe)
 
@@ -193,25 +206,33 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		feed = [layout.pipes.size() - 1]
 		start += back * 0.7
 
-	# catalytic converter: a short fat canister in the line
-	var cat := _axial("catalyst", "catalyst", start, back, [0.0, 0.25, 0.3, 1.25, 1.3, 1.55],
-			[collector_r, CAT_R, CAT_R, CAT_R, CAT_R, collector_r])
-	cat.loss = CAT_LOSS
-	cat.feeders = feed
-	layout.pipes.append(cat)
+	# catalytic converter: a short fat canister in the line. An aftermarket full system leaves it out (catalytic_converter = false):
+	# the mid pipe then runs straight on from the collector over the same distance, with no canister and none of its loss.
 	var cat_end := start + back * 1.55
+	var mid_feeders: Array[int] = []
+	var mid_start: Array[Vector3] = [cat_end, cat_end + back * 0.3]
+	if spec.catalytic_converter:
+		var cat := _axial("catalyst", "catalyst", start, back, [0.0, 0.25, 0.3, 1.25, 1.3, 1.55],
+				[collector_r, CAT_R, CAT_R, CAT_R, CAT_R, collector_r])
+		cat.loss = CAT_LOSS
+		cat.feeders = feed
+		layout.pipes.append(cat)
+		mid_feeders = [layout.pipes.size() - 1]
+	else:
+		mid_start.push_front(start)
+		mid_feeders.assign(feed)
 
 	# the muffler sits beside the rear tyre, rising a little toward the back
 	var dir := Vector3(0.0, MUFFLER_RISE, -1.0).normalized()
 	var m0 := Vector3(muffler_x, low_y + 0.3, minf(axle.z + tyre_r + 0.1, cat_end.z - 1.2))
-	var mid := _pipe("mid pipe", "mid", _spline([
-		cat_end,
-		cat_end + back * 0.3,
+	var mid_pts: Array[Vector3] = mid_start.duplicate()
+	mid_pts.append_array([
 		Vector3(lerpf(cat_end.x, m0.x, 0.55), low_y + 0.08, lerpf(cat_end.z, m0.z, 0.55)),
 		m0 - dir * 0.5,
 		m0,
-	]), collector_r)
-	mid.feeders = [layout.pipes.size() - 1]
+	])
+	var mid := _pipe("mid pipe", "mid", _spline(mid_pts), collector_r)
+	mid.feeders = mid_feeders
 	layout.pipes.append(mid)
 
 	var muffler := _axial("muffler", "muffler", m0, dir, [0.0, 0.4, 0.42, muffler_len - 0.42, muffler_len - 0.4, muffler_len],

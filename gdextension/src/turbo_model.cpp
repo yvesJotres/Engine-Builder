@@ -14,6 +14,81 @@ double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? h
 
 namespace turbo {
 
+namespace {
+// Exhaust turbine power, capped by the wastegate. Still an estimate (fixed 900 K, stoichiometric exhaust flow, the pipes'
+// pressure at the inlet); port of Turbo._exhaust_turbine_power.
+double exhaust_turbine_power(const IntakeModel &air, const IntakeSpec &spec, double m_flow, double target_pr,
+                             double comp_eff) {
+    const double gamma = intake::GAMMA;
+    double P_turbine = 0.0;
+    const double exh_mass_flow = m_flow * (1.0 + 1.0 / 14.7); // approx with fuel at stoich
+    const double exh_T = 900.0;                                // K, estimated exhaust temp
+    const double turbine_pr = air.exhaust_pa / intake::P0;
+    if (turbine_pr > 1.0) {
+        P_turbine = exh_mass_flow * CP_AIR * exh_T * (1.0 - std::pow(turbine_pr, -(gamma - 1.0) / gamma)) *
+                    spec.turbine_efficiency;
+    }
+    // Wastegate: the surplus exhaust bypasses the turbine, which keeps only the power that holds the wastegate pressure
+    if (spec.wastegate_type != "none" && target_pr > spec.wastegate_pressure_ratio) {
+        const double wg_power = m_flow * CP_AIR * intake::T0 *
+                                (std::pow(spec.wastegate_pressure_ratio, (gamma - 1.0) / gamma) - 1.0) / comp_eff;
+        P_turbine = std::min(P_turbine, wg_power);
+    }
+    return P_turbine;
+}
+} // namespace
+
+GeometryResult compressor_geometry(double omega, double m_total, const IntakeSpec &spec, double T01, double p01) {
+    const double g = intake::GAMMA;
+    double m = std::max(m_total, 0.0) / static_cast<double>(spec.compressor_count);
+    const double d2 = spec.compressor_exducer_mm * 0.001;
+    const double u2 = omega * d2 * 0.5;
+    const double a2 = kPi * d2 * spec.compressor_exit_blade_height_mm * 0.001;
+    const double tan_b = std::tan(spec.compressor_backsweep_deg * kPi / 180.0);
+    const double m_max = spec.compressor_inducer_area_mm2 * 1e-6 * p01 * std::sqrt(g / (R_AIR * T01)) *
+                         std::pow(2.0 / (g + 1.0), (g + 1.0) / (2.0 * (g - 1.0)));
+    GeometryResult r;
+    r.choked = m > m_max;
+    if (r.choked) {
+        m = m_max;
+    }
+    double cm = 0.0;
+    for (int i = 0; i <= GEOMETRY_ITERATIONS; i++) {
+        const double ct = std::max(spec.compressor_slip_factor * (u2 - cm * tan_b), 0.0);
+        r.work = u2 * ct;
+        r.pr = std::pow(1.0 + spec.compressor_efficiency * r.work / (CP_AIR * T01), g / (g - 1.0));
+        if (i == GEOMETRY_ITERATIONS) {
+            break;
+        }
+        const double t02 = T01 + r.work / CP_AIR;
+        const double t2 = std::max(t02 - (cm * cm + ct * ct) / (2.0 * CP_AIR), 1.0); // floor only keeps the arithmetic finite
+        const double rho2 = p01 * r.pr * std::pow(t2 / t02, g / (g - 1.0)) / (R_AIR * t2);
+        cm = m / (rho2 * a2);
+    }
+    r.flow = m * static_cast<double>(spec.compressor_count);
+    return r;
+}
+
+void update_geometry(IntakeModel &air, double dt, const IntakeSpec &spec, double m_dot_engine) {
+    air.flow_avg += (m_dot_engine - air.flow_avg) * (1.0 - std::exp(-dt / FLOW_AVG_TIME));
+    const double m_flow = air.flow_avg;
+    const double omega = air.compressor_speed_rpm * kTau / 60.0;
+    const GeometryResult c = compressor_geometry(omega, m_flow, spec, intake::T0, intake::P0);
+    const double p_comp = c.flow * c.work;
+    const double p_turbine = exhaust_turbine_power(air, spec, m_flow, c.pr, spec.compressor_efficiency);
+    if (spec.compressor_inertia_kgm2 > 0.0) {
+        const double omega2 =
+            std::max(omega * omega + 2.0 * (p_turbine - p_comp) * dt / spec.compressor_inertia_kgm2, 0.0);
+        air.compressor_speed_rpm = std::sqrt(omega2) * 60.0 / kTau;
+    }
+    // the throttle sits after the compressor: it changes the flow the compressor sees, not the pressure ratio at a given flow and speed
+    air.compressor_pr = c.pr;
+    air.compressor_eff = spec.compressor_efficiency;
+    if (c.choked) {
+        air.choke_count += 1;
+    }
+}
+
 void update_map(IntakeModel &air, double dt, const IntakeSpec &spec, double m_dot_engine, double throttle,
                 bool engine_running) {
     if (!air.compressor_map || air.compressor_map->speed_lines.empty()) {
@@ -58,22 +133,7 @@ void update_map(IntakeModel &air, double dt, const IntakeSpec &spec, double m_do
         air.compressor_charge =
             clampd(air.compressor_charge + (charging - P_turbine) * dt / (battery_wh * 3600.0), 0.0, 1.0);
     } else {
-        // Exhaust turbine: simplified, turbine power ~ mass_flow * Cp * T * (1 - PR^(-(g-1)/g)) * eff
-        const double exh_mass_flow = m_flow * (1.0 + 1.0 / 14.7); // approx with fuel at stoich
-        const double exh_T = 900.0;                                // K, estimated exhaust temp
-        const double exh_P = air.exhaust_pa;    // the pipes' pressure upstream of the turbine, from the sim's exhaust model
-        const double turbine_pr = exh_P / P_in;
-        if (turbine_pr > 1.0) {
-            P_turbine = exh_mass_flow * Cp * exh_T * (1.0 - std::pow(turbine_pr, -(gamma - 1.0) / gamma)) *
-                        spec.turbine_efficiency;
-        }
-        // Wastegate
-        if (spec.wastegate_type != "none" && target_pr > spec.wastegate_pressure_ratio) {
-            // the surplus exhaust bypasses the turbine: it keeps only the power that holds the wastegate pressure
-            const double wg_power = m_flow * Cp * T_in *
-                                    (std::pow(spec.wastegate_pressure_ratio, (gamma - 1.0) / gamma) - 1.0) / comp_eff;
-            P_turbine = std::min(P_turbine, wg_power);
-        }
+        P_turbine = exhaust_turbine_power(air, spec, m_flow, target_pr, comp_eff);
     }
 
     // Shaft acceleration

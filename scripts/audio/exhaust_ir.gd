@@ -7,41 +7,72 @@ extends RefCounted
 # still replace this through EngineSpec.exhaust_ir_path.
 
 const RATE := 44100.0
-const SPEED_OF_SOUND := 343.0 # m/s, hot exhaust gas is faster; this is a stable reference
+# Mean gas temperature along each kind of pipe, C. Estimates: the gas leaves the port at 600 to 900 C (Heywood, Internal Combustion Engine
+# Fundamentals, ch. 6) and cools along the system. The sound speed in a pipe is sqrt(gamma R T) at its own temperature, with the
+# exhaust solver's gamma and R, so a hot primary rings higher than a cooler can of the same length.
+const GAS_C := {"primary": 700.0, "secondary": 650.0, "collector": 600.0, "catalyst": 600.0, "mid": 500.0, "muffler": 400.0, "tail": 300.0}
+const PATH_ORDER := ["primary", "secondary", "collector", "catalyst", "mid", "muffler", "tail"] # valve to outlet
 const MAX_TAPS := 16384
 const MOD_GAIN := 0.5
+
+static func sound_speed(kind: String) -> float:
+	return sqrt(ExhaustGas.GAMMA * ExhaustGas.R * (float(GAS_C.get(kind, 500.0)) + 273.15))
+
+
+# The two resonances the body carries, from the layout: the first primary pipe alone and the whole valve-to-outlet path (one pipe of each kind,
+# not every cylinder's pipes added together). The valve end is closed between events and the outlet is open, so it is a quarter-wave
+# tube, f = 1 / (4 t) with t the travel time along it, and it also rings at the odd multiples.
+static func resonances(layout: ExhaustLayout) -> Dictionary:
+	var kinds := _kinds(layout)
+	var t_path := 0.0
+	for kind in PATH_ORDER:
+		if kinds.has(kind):
+			t_path += float(kinds[kind]["length"]) / sound_speed(kind)
+	var out := {"path_hz": 0.0, "primary_hz": 0.0}
+	if t_path > 0.0:
+		out["path_hz"] = 1.0 / (4.0 * t_path)
+	if kinds.has("primary"):
+		out["primary_hz"] = sound_speed("primary") / (4.0 * float(kinds["primary"]["length"]))
+	return out
+
+
+# Mean length, cross-section and amplitude loss of the pipes of each kind: {kind: {length, area, loss, count}}. A kind with several pipes
+# (one primary per cylinder) counts once, at its mean.
+static func _kinds(layout: ExhaustLayout) -> Dictionary:
+	var kinds := {}
+	for pipe in layout.pipes:
+		var length: float = pipe.length_m()
+		if length <= 0.0:
+			continue
+		var e: Dictionary = kinds.get(str(pipe.kind), {"length": 0.0, "area": 0.0, "loss": 0.0, "count": 0})
+		e["length"] += length
+		e["area"] += pipe.area_m2()
+		e["loss"] += pipe.loss * length
+		e["count"] += 1
+		kinds[str(pipe.kind)] = e
+	for kind in kinds:
+		var n := float(kinds[kind]["count"])
+		kinds[kind]["length"] /= n
+		kinds[kind]["area"] /= n
+		kinds[kind]["loss"] /= n
+	return kinds
+
 
 static func modify(base: PackedFloat32Array, spec: EngineSpec, layout: ExhaustLayout) -> PackedFloat32Array:
 	if base.is_empty() or layout == null or layout.pipes.is_empty():
 		return base
 
-	# Mean pipe length/area/loss by kind.
-	var length_sum := {}
-	var area_sum := {}
-	var loss_sum := {}
-	var count := {}
-	var total_length := 0.0
-	for pipe in layout.pipes:
-		var kind := str(pipe.kind)
-		var length := pipe.length_m()
-		if length <= 0.0:
-			continue
-		length_sum[kind] = float(length_sum.get(kind, 0.0)) + length
-		area_sum[kind] = float(area_sum.get(kind, 0.0)) + pipe.area_m2()
-		loss_sum[kind] = float(loss_sum.get(kind, 0.0)) + pipe.loss * length
-		count[kind] = int(count.get(kind, 0)) + 1
-		total_length += length
+	var kinds := _kinds(layout)
+	var total_length := layout.total_length_m()
 	if total_length <= 0.0:
 		return base
 
-	var primary_length := _mean(length_sum, count, "primary")
-	var primary_area := _mean(area_sum, count, "primary")
+	var primary_area: float = float(kinds["primary"]["area"]) if kinds.has("primary") else 0.0
 	if primary_area <= 0.0:
 		primary_area = 1.0
 	var max_delay := 0
-	for kind in length_sum:
-		var length := _mean(length_sum, count, kind)
-		max_delay = maxi(max_delay, int(round(2.0 * length / SPEED_OF_SOUND * RATE)))
+	for kind in kinds:
+		max_delay = maxi(max_delay, int(round(2.0 * float(kinds[kind]["length"]) / sound_speed(str(kind)) * RATE)))
 
 	var out := PackedFloat32Array()
 	out.resize(mini(base.size() + max_delay, MAX_TAPS))
@@ -49,23 +80,21 @@ static func modify(base: PackedFloat32Array, spec: EngineSpec, layout: ExhaustLa
 		out[i] = base[i]
 
 	# Early reflections at the pipe round-trip times, with the first open-end sign inversion.
-	for kind in length_sum:
-		var length := _mean(length_sum, count, kind)
-		var area := _mean(area_sum, count, kind)
-		var loss := float(loss_sum[kind]) / maxf(float(count[kind]), 1.0)
-		var delay := int(round(2.0 * length / SPEED_OF_SOUND * RATE))
-		var area_ratio := clampf(sqrt(area / primary_area), 0.25, 2.0)
-		var amp := exp(-loss) * area_ratio * MOD_GAIN
+	for kind in kinds:
+		var delay := int(round(2.0 * float(kinds[kind]["length"]) / sound_speed(str(kind)) * RATE))
+		var area_ratio := clampf(sqrt(float(kinds[kind]["area"]) / primary_area), 0.25, 2.0)
+		var amp := exp(-float(kinds[kind]["loss"])) * area_ratio * MOD_GAIN
 		_add_tap(out, base, delay, amp)
 		_add_tap(out, base, delay * 2, -amp * 0.6)
 		if kind == "muffler":
 			_add_tap(out, base, delay * 3, amp * 0.35)
 
-	# Quarter-wave pipe resonances. These are the audible "body" of the exhaust, not a fixed filter.
-	var f_primary := SPEED_OF_SOUND / maxf(4.0 * primary_length, 0.05)
-	var f_total := SPEED_OF_SOUND / maxf(2.0 * total_length, 0.1)
-	_add_resonance(out, f_primary, 0.18, 0.03)
-	_add_resonance(out, f_total, 0.12, 0.04)
+	# Quarter-wave resonances of the primary and of the whole path, with their odd harmonics at 1/n strength. The frequencies are
+	# physical (hot-gas sound speed, valve end closed and outlet open); the strengths (0.18, 0.12) and the 30 and 40 ms decays are estimates.
+	var res := resonances(layout)
+	for n in [1, 3, 5]:
+		_add_resonance(out, float(res["primary_hz"]) * n, 0.18 / n, 0.03)
+		_add_resonance(out, float(res["path_hz"]) * n, 0.12 / n, 0.04)
 
 	# A short, deterministic diffuse tail. Larger engines breathe through a larger, darker canister.
 	var displacement := clampf(spec.displacement_cc / 1000.0, 0.0, 1.0)
@@ -98,12 +127,6 @@ static func modify(base: PackedFloat32Array, spec: EngineSpec, layout: ExhaustLa
 	return out
 
 
-static func _mean(sums: Dictionary, counts: Dictionary, kind: String) -> float:
-	if not sums.has(kind):
-		return 0.0
-	return float(sums[kind]) / maxf(float(counts[kind]), 1.0)
-
-
 static func _add_tap(out: PackedFloat32Array, base: PackedFloat32Array, delay: int, amp: float) -> void:
 	if delay <= 0 or delay >= out.size() or absf(amp) <= 1e-6:
 		return
@@ -113,6 +136,8 @@ static func _add_tap(out: PackedFloat32Array, base: PackedFloat32Array, delay: i
 
 
 static func _add_resonance(out: PackedFloat32Array, hz: float, amp: float, decay_s: float) -> void:
+	if hz <= 0.0:
+		return
 	var f := clampf(hz, 40.0, RATE * 0.45)
 	for i in out.size():
 		var env := exp(-float(i) / (decay_s * RATE))

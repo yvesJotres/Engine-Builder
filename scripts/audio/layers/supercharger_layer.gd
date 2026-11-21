@@ -54,6 +54,10 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 	var target := 0.0
 	if c.blower and c.running and c.rpm >= 1.0 and _type != "none":
 		target = WHINE_GAIN * (LOAD_FLOOR + (1.0 - LOAD_FLOOR) * c.load)
+	# Nothing to play: no blower, or the whine has glided down to zero. The per-sample loop would only write zeros.
+	if target <= 0.0 and _level < 1e-6:
+		_level = 0.0
+		return out
 	# A two-speed blower changes ratio at its shift rpm; otherwise one fixed drive ratio.
 	var ratio := _drive_ratio
 	if _high_ratio > 0.0 and _shift_rpm > 0.0 and c.rpm >= _shift_rpm:

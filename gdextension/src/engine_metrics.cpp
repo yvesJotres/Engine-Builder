@@ -35,7 +35,7 @@ double mean_nonneg_angle(const SimMetricsState &sim, double CylinderMetricsState
 }
 
 double shaft_torque(const SimMetricsState &sim) {
-    return sim.cycle_brake_torque != 0.0 ? sim.cycle_brake_torque : sim.torque;
+    return sim.cycle_ready ? sim.cycle_brake_torque : sim.torque;
 }
 
 double thermal_efficiency(const SimMetricsState &sim, double power) {
@@ -124,7 +124,7 @@ double bmep_pa(const SimMetricsState &sim) {
     if (volume <= 0.0) {
         return 0.0;
     }
-    return shaft_torque(sim) * 4.0 * PI_D / volume;
+    return shaft_torque(sim) * (sim.two_stroke ? TAU_D : 2.0 * TAU_D) / volume;
 }
 
 // Friction mean effective pressure, Pa: what the net indicated pressure loses before it reaches the shaft.
@@ -136,7 +136,7 @@ double indicated_power_w(const SimMetricsState &sim) {
     if (sim.rpm <= 0.0) {
         return 0.0;
     }
-    return imep_pa(sim) * swept_m3(sim) * sim.rpm / 120.0;
+    return imep_pa(sim) * swept_m3(sim) * sim.rpm / (sim.two_stroke ? 60.0 : 120.0);
 }
 
 double brake_power_w(const SimMetricsState &sim) {

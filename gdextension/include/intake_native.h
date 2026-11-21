@@ -5,6 +5,7 @@
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
 
 // Godot wrapper around engine_sim::IntakeModel (port of scripts/intake/engine_air.gd).
 // tests/unit/intake/intake_native_test.gd compares it against the GDScript EngineAir.
@@ -27,12 +28,19 @@ public:
 	void set_spec(const Dictionary &spec_dict);
 	// getters for the read-only properties (a property sharing a bound method's name resolves to the method in GDScript)
 	double get_pressure() const { return model.pressure; }
+	double get_plate_inflow() const { return model.plate_inflow; }
+	double get_bypass_inflow() const { return model.bypass_inflow; }
+	double get_supply_pa() const { return model.supply_pa; }
+	double get_charge_temp_k() const { return model.charge_temp_k; }
 	double get_compressor_pr() const { return model.compressor_pr; }
 	double get_compressor_speed_rpm() const { return model.compressor_speed_rpm; }
 	double get_ram_air_boost() const { return model.ram_air_boost; }
 	int get_surge_count() const { return model.surge_count; }
 	int get_choke_count() const { return model.choke_count; }
 	void manifold_update(double dt, double throttle, double drawn_kg_s, double rpm, bool running, double bike_speed_ms);
+	// Individual throttle bodies: drawn_each is the air each cylinder took, kg/s; node_pressure(i) is the pressure after cylinder i's butterfly.
+	void individual_update(double dt, double throttle, const PackedFloat64Array &drawn_each, double rpm, bool running, double bike_speed_ms);
+	double node_pressure(int i) const { return (i >= 0 && size_t(i) < model.node_pressure.size()) ? model.node_pressure[i] : model.pressure; }
 
 	double pressure() const { return model.pressure; }
 	double boost_ratio() const { return model.boost_ratio; }
