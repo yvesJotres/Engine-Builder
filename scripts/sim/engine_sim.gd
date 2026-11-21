@@ -101,6 +101,9 @@ var surface_grip_right := 1.0
 var fuel_flow := 0.0 # g/s, averaged over the last frame and smoothed over about two engine cycles
 var torque := 0.0 # N·m at the crank, shaft torque averaged over the last step
 var gear := Gearbox.new()
+# The spec of the last step(): the dog-ring engagement gate reads it (vehicle/transmission type, final drive,
+# tyre radius) at shift-request time, which lands between steps. Weakly referenced from the gearbox, not owned.
+var last_spec: EngineSpec = null
 var intake := IntakeNative.new() # native C++ intake and turbo (gdextension/src/intake_native.cpp)
 var fuel := FuelTank.new()
 var _carb_air_kg_s := 0.0 # cycle-mean air draw of the cylinders, kg/s
@@ -181,10 +184,28 @@ var _knocking := false
 var knock_excess := 0.0 # degrees the advance is past the knock limit now: 0 when the engine is not knocking
 var backfire_count := 0 # backfires since the engine was made, for the sound to hear each one once
 var last_backfire_j := 0.0 # J released by the latest backfire, for its loudness
+var unlit_kg_total := 0.0 # cumulative unlit fresh charge handed to the exhaust since the engine was made, kg (backfire measurement)
+var unlit_j_total := 0.0 # cumulative heat that charge can release, J (backfire measurement)
+# Backfire trigger instrumentation (t_19310ef6): measurement only — no physics or synthesis change.
+# When enabled, every trigger event is recorded at substep resolution (HC mass available, energy,
+# inter-event interval), plus every unlit handoff even when the gate does not fire.
+var backfire_log_enabled := false
+var backfire_log: Array = [] # event dicts: t, gap_s, path, cyl, rpm, energy_j, hc_charge_kg, hc_heat_j, gate context
+var backfire_hc_log: Array = [] # per-cycle unlit handoffs (HC available at the valve), fired or not
+var backfire_log_t := 0.0 # s, sim clock for the log: advances with every cylinder substep
+var _bf_last_event_t := -1.0 # log clock of the previous recorded event, for the interval
+var _bf_open_episode: Dictionary = {} # the pipe-burn episode still accumulating energy
+const BF_LOG_CAP := 8192 # entries per log; measurement windows are far below this
 var gearbox_load := 0.0 # N·m, cycle-mean torque through the clutch to the gearbox (positive = driving, negative = engine braking)
 var _gearbox_transfer := 0.0 # N·m, the clutch transfer of the last sub-step: it pulses with each firing event
 var _load_deg := 0.0 # crank degrees accumulated toward the next published cycle mean
 var _load_sum := 0.0
+
+
+func _init() -> void:
+	# The dog-ring gate reads live torque/slip/clutch from this sim at shift time; a weak ref avoids a
+	# RefCounted ownership cycle (sim owns gear, gear must not own sim).
+	gear.attach(self)
 
 
 # Advances the bike by delta seconds of real time, in fixed physics steps. The physics is the same at any frame rate: a
@@ -193,6 +214,7 @@ func step(delta: float, spec: EngineSpec, throttle: float, ignition: bool, start
 		clutch_held: bool, brake_held: bool, lambda: float) -> void:
 	if delta <= 0.0:
 		return
+	last_spec = spec # the engagement gate reads vehicle/transmission type and the driveline geometry from this
 	last_starter_held = starter_held # the sound reads this: the starter motor is turning
 	_sync_ecu_calibration(spec)
 	_build_cylinders(spec)
@@ -411,17 +433,40 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		if _audio_layout != null and not pipe_active:
 			_exhaust_mdot_mean += (exhaust_mass_flow() - _exhaust_mdot_mean) * clampf(h / BACKPRESSURE_TAU, 0.0, 1.0)
 			backpressure_gauge_pa = Backpressure.mean_gauge_pa(_audio_layout, _exhaust_mdot_mean, exhaust_temp_c() + 273.15) if backpressure_enabled else 0.0
+			# SC82 end-can butterfly (ExhaustValve, ESTIMATE schedule): a series restriction while closed,
+			# zero once open. Mean path only; the 1D solver path carries its own boundary pressures.
+			if backpressure_enabled:
+				backpressure_gauge_pa += ExhaustValve.delta_p_pa(spec, rpm, throttle, _exhaust_mdot_mean, exhaust_temp_c() + 273.15)
 		# Quickshifter: cut ignition and fuel during upshift
 		var qs_cut := ecu.quickshifter_cut_active()
 		var itb := _individual_throttles_active(spec)
+		# Coupled ITB (t_ca171b48): the per-body node is solved inside the cylinder kernel, implicitly with the runner+port,
+		# so it conserves mass at any throttle. Requires the rebuilt intake (supply_update) and kernel (node state slots).
+		var coupled := itb and intake.has_method("supply_update") and Cylinder._native_state_size >= 150
 		var pipe_burns := pipe_active and exhaust.has_method("mark_unlit") # an older native library has no unlit-charge model: the older backfire rule applies
 		for _j in sub:
+			backfire_log_t += sub_h # instrumentation clock (t_19310ef6): one float add, feeds nothing back
 			var dphi := omega * sub_h * 180.0 / PI
 			step_deg += absf(dphi)
 			var drawn := 0.0
 			if itb:
 				_drawn_each.resize(cylinders.size())
 				_drawn_each.fill(0.0)
+			if coupled:
+				_plate_mass.resize(cylinders.size())
+				_bypass_mass.resize(cylinders.size())
+				_node_p.resize(cylinders.size())
+				_plate_mass.fill(0.0)
+				_bypass_mass.fill(0.0)
+				_node_p.fill(0.0)
+				# Supply head first (boost/cooler/ram), then push each body's supply + orifice areas into its cylinder.
+				intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * ecu.air_factor()
+				intake.supply_update(sub_h, calibrated_throttle, _last_total_drawn, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+				for ci in cylinders.size():
+					var cc: Cylinder = cylinders[ci]
+					cc.node_supply = intake.supply_pa
+					cc.node_plate_area = intake.node_plate_area
+					cc.node_bypass_area = intake.node_bypass_each
 			for ci in cylinders.size():
 				var c: Cylinder = cylinders[ci]
 				c.flow_step_deg = Cylinder.LIVE_HIGH_RPM_STEP_DEG if live_fast_step else Cylinder.STEP_DEG
@@ -461,6 +506,10 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 				drawn += res.y
 				if itb:
 					_drawn_each[ci] = res.y / sub_h
+				if coupled:
+					_plate_mass[ci] = c.node_plate_mass
+					_bypass_mass[ci] = c.node_bypass_mass
+					_node_p[ci] = c.node_p
 				if pipe_active:
 					exhaust.apply_valve(ci, c.exhaust_mdot, c.exhaust_power)
 				if pipe_active and pipe_burns:
@@ -468,11 +517,22 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 					if c.unlit_charge_kg > 0.0:
 						exhaust.mark_unlit(ci, c.unlit_charge_kg, c.unlit_heat_j / c.unlit_charge_kg)
 					c.backfire_j = 0.0
+				# Instrumentation (t_19310ef6): capture the unlit handoff before it is zeroed; measurement only.
+				var bf_hc_kg := c.unlit_charge_kg if backfire_log_enabled else 0.0
+				var bf_hc_j := c.unlit_heat_j if backfire_log_enabled else 0.0
+				unlit_kg_total += c.unlit_charge_kg
+				unlit_j_total += c.unlit_heat_j
 				c.unlit_charge_kg = 0.0
 				c.unlit_heat_j = 0.0
+				if backfire_log_enabled and bf_hc_kg > 0.0:
+					_bf_log_hc(ci, bf_hc_kg, bf_hc_j, c, c.backfire_j > 0.0, overrun, spark_cut, cut)
 				if c.backfire_j > 0.0:
 					backfire_count += 1
 					last_backfire_j = c.backfire_j
+					_bf_log_event("valve", ci, c.backfire_j, bf_hc_kg, bf_hc_j, {
+						"port_heat_k": c._port_heat, "gate_k": Cylinder.AUTO_IGNITE_K,
+						"mix_k": 0.5 * (c.temp + c.exhaust_temp), "charge_temp_k": c.temp, "exhaust_temp_k": c.exhaust_temp,
+						"lambda": c.last_lambda, "overrun": overrun, "spark_cut": spark_cut, "fuel_cut": cut})
 					if pipe_active:
 						exhaust.add_energy(ci, c.backfire_j * 0.05)
 					c.backfire_j = 0.0
@@ -507,7 +567,10 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 			intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * ecu.air_factor() # idle air scales with displacement; the ECU's idle valve sets the rest
 			intake.exhaust_pa = backpressure_pa()
 			_note_air_draw(drawn / sub_h, sub_h, 2.0)
-			if itb:
+			_last_total_drawn = drawn / sub_h
+			if coupled:
+				intake.individual_book(_plate_mass, _bypass_mass, _drawn_each, _node_p, sub_h)
+			elif itb:
 				intake.individual_update(sub_h, calibrated_throttle, _drawn_each, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
 			else:
 				intake.manifold_update(sub_h, calibrated_throttle, drawn / sub_h, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
@@ -597,6 +660,7 @@ func _advance_two_stroke(delta: float, spec: EngineSpec, throttle: float, igniti
 		
 		var drawn: float = 0.0
 		for _j in sub:
+			backfire_log_t += sub_h # instrumentation clock (t_19310ef6)
 			var dphi := omega * sub_h * 180.0 / PI
 			step_deg += absf(dphi)
 			for ci in cylinders.size():
@@ -620,6 +684,10 @@ func _advance_two_stroke(delta: float, spec: EngineSpec, throttle: float, igniti
 				if c.backfire_j > 0.0:
 					backfire_count += 1
 					last_backfire_j = c.backfire_j
+					# Instrumentation (t_19310ef6): the two-stroke rule consumes its unlit fuel inside advance(),
+					# so no handoff mass is exposed here; energy + gate state are recorded.
+					_bf_log_event("two_stroke", ci, c.backfire_j, 0.0, 0.0, {
+						"port_heat_k": c._port_heat, "gate_k": Cylinder.AUTO_IGNITE_K, "lambda": c.last_lambda})
 					if exhaust != null:
 						exhaust.add_energy(ci, c.backfire_j * 0.05)
 					c.backfire_j = 0.0
@@ -1278,6 +1346,9 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 		if gear.gear > 0:
 			gearbox_input_omega = speed / radius * spec.final_drive * gear.ratio()
 	_accel_est = (speed - speed_before) / maxf(dt, 1e-6) # the load transfer reads last step's acceleration
+	# A refused shift latched a fork-pressure attempt: re-press it against this substep's fresh torque/slip. A
+	# quickshifter's cut, a clutch pull or a blip match collapses the force balance and the SAME attempt goes in.
+	gear.tick(dt)
 
 
 # True while the driven axle is running its own wheel speeds. It starts when the drive force the rigid driveline would push into the road
@@ -1516,14 +1587,64 @@ func _note_pipe_burn(burned_total: float, dt: float) -> void:
 		if _burn_quiet > 0.03:
 			backfire_count += 1
 			_burn_episode_j = 0.0
+			# Instrumentation (t_19310ef6): one record per burn episode; energy_j/t_end are updated in place
+			# as the episode accumulates (Dictionary is a reference), gap_s is the inter-episode interval.
+			_bf_open_episode = _bf_log_event("pipe", -1, 0.0, 0.0, 0.0, {"episode": backfire_count})
 		_burn_quiet = 0.0
 		_burn_episode_j += released
 		last_backfire_j = _burn_episode_j
+		if not _bf_open_episode.is_empty():
+			_bf_open_episode["energy_j"] = _burn_episode_j
+			_bf_open_episode["t_end"] = backfire_log_t
 	else:
 		_burn_quiet += dt
 
 
+# Instrumentation (t_19310ef6): measurement-only event record. Returns the dict (empty when not logging
+# or the cap is reached) so the pipe path can keep updating the open episode's energy.
+func _bf_log_event(path: String, ci: int, energy_j: float, hc_kg: float, hc_j: float, extra: Dictionary) -> Dictionary:
+	if not backfire_log_enabled or backfire_log.size() >= BF_LOG_CAP:
+		return {}
+	var gap := -1.0 if _bf_last_event_t < 0.0 else backfire_log_t - _bf_last_event_t
+	_bf_last_event_t = backfire_log_t
+	var e := {
+		"t": backfire_log_t, "gap_s": gap, "path": path, "cyl": ci, "rpm": rpm,
+		"energy_j": energy_j, "hc_charge_kg": hc_kg, "hc_heat_j": hc_j,
+		"unlit_kg_total": unlit_kg_total, "unlit_j_total": unlit_j_total,
+	}
+	e.merge(extra)
+	backfire_log.append(e)
+	return e
+
+
+# Instrumentation (t_19310ef6): every unlit handoff at the exhaust valve, fired or not — the HC mass
+# available to the trigger rule, with the gate state that decided its fate.
+func _bf_log_hc(ci: int, hc_kg: float, hc_j: float, c: Cylinder, ignited: bool, overrun: bool, spark_cut: bool, fuel_cut: bool) -> void:
+	if backfire_hc_log.size() >= BF_LOG_CAP:
+		return
+	backfire_hc_log.append({
+		"t": backfire_log_t, "cyl": ci, "rpm": rpm,
+		"hc_charge_kg": hc_kg, "hc_heat_j": hc_j, "ignited": ignited,
+		"port_heat_k": c._port_heat, "gate_k": Cylinder.AUTO_IGNITE_K,
+		"mix_k": 0.5 * (c.temp + c.exhaust_temp), "charge_temp_k": c.temp, "exhaust_temp_k": c.exhaust_temp,
+		"lambda": c.last_lambda,
+		"overrun": overrun, "spark_cut": spark_cut, "fuel_cut": fuel_cut,
+	})
+
+
+# Instrumentation (t_19310ef6): drop the records (the clock keeps running: absolute sim time).
+func backfire_log_clear() -> void:
+	backfire_log.clear()
+	backfire_hc_log.clear()
+	_bf_last_event_t = -1.0
+	_bf_open_episode = {}
+
+
 var _drawn_each := PackedFloat64Array() # the air each cylinder took in the last substep, kg/s (individual throttle bodies only)
+var _plate_mass := PackedFloat64Array() # kg through each ITB plate this substep (coupled path, t_ca171b48)
+var _bypass_mass := PackedFloat64Array() # kg through each ITB bypass this substep (coupled path)
+var _node_p := PackedFloat64Array() # Pa, each ITB node pressure this substep (coupled path); published as the ECU MAP
+var _last_total_drawn := 0.0 # kg/s, previous substep's total runner draw: the compressor's slow load for the coupled supply head
 
 
 # One throttle body per cylinder is for a four-stroke fuel-injected engine, and needs the native intake that models it (an installed app's older native
