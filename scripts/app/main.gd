@@ -173,6 +173,10 @@ var _fps_enabled := false # the player's setting, remembered across pause and re
 var _pending_shift := 0
 var _shift_time := 0.0
 var _shift_target := -1
+# Exhaust placement editor (t_3342ec92): F7. It owns the mode, the bounds and the preset save; the anchor
+# schema, the routing and the routing verdict stay physics (docs/engine_physics/23_exhaust_anchors.md).
+var _placement: ExhaustPlacement = null
+var _selected_preset_id := "" # what _rebuild_scene resolved from the panel dropdown: the save/load target
 
 
 func _ready() -> void:
@@ -299,6 +303,11 @@ func _ready() -> void:
 
 	_hud = Hud.new()
 	add_child(_hud)
+	# the placement editor needs the hud for its flashes and the model/drivetrain for the frame: created after both
+	_placement = ExhaustPlacement.new()
+	_placement.name = "ExhaustPlacement"
+	add_child(_placement)
+	_placement.setup(self)
 	# A pad plugged in mid-session announces its mapping once, so the rider is not guessing which shoulder is the clutch.
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	_dyno_view = DYNO_VIEW_SCRIPT.new()
@@ -386,6 +395,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		# placement first: F7 works from anywhere, and while the mode is active its keys own everything,
+		# paused or not, including ESC (leaving placement is one press, pausing is then another)
+		if _placement != null and _placement.handle_key(event.keycode, Input.is_physical_key_pressed(KEY_SHIFT)):
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_ESCAPE:
 			_set_paused(not _paused)
 			get_viewport().set_input_as_handled()
@@ -614,7 +628,7 @@ func _process(delta: float) -> void:
 		_trace("frame %d" % _frame)
 	# while paused no gameplay key counts, and neither does one typed into a text field: naming a build must not
 	# open the throttle with W or shift with Q and E
-	var typing := _typing_in_field()
+	var typing := _typing_in_field() or (_placement != null and _placement.active)
 	var open_keys := not _paused and KeyboardControls.throttle_open(typing)
 	var close_keys := not _paused and KeyboardControls.throttle_close(typing)
 	# spring-return throttle: holding W/Up opens it, letting go springs it back to closed
@@ -1186,7 +1200,7 @@ func _on_render_pressed() -> void:
 		_hud.flash("IGNITION IS OFF: SET IT TO RUN FOR THE RENDER")
 		return
 	# Rebuild the current layout now, so the render uses the same pipes as the live engine when the file is chosen
-	_pending_render_layout = ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if spec.vehicle_type == "car" else _drivetrain.rear_axle, _model.exhaust_port_directions(), 0.0 if spec.vehicle_type == "car" else _drivetrain._rear_axle_span, _car if spec.vehicle_type == "car" else null)
+	_pending_render_layout = _build_exhaust_layout()
 	_build_render_settings()
 	_render_settings.popup_centered()
 
@@ -1497,6 +1511,12 @@ func _rebuild_scene() -> void:
 	var selected_index := _panel._preset_button.selected
 	if selected_index >= 0 and selected_index < _panel._preset_ids.size():
 		selected_id = str(_panel._preset_ids[selected_index]).validate_filename()
+	# a new bike on the dropdown means a new set of placed parts: load that preset's stored anchors and drop
+	# any unsaved edits of the previous one (t_3342ec92). Deep copy: the editor mutates what it holds.
+	if selected_id != _selected_preset_id:
+		_selected_preset_id = selected_id
+		if _placement != null:
+			_placement.on_preset_changed(EngineLibrary.get_instance().get_library().get(selected_id, {}))
 	_model.build_yield = has_meta("staged_start")
 	if _model.build_yield:
 		await _model.build(spec, selected_id)
@@ -1547,16 +1567,22 @@ func _rebuild_scene() -> void:
 			_orbit.distance = _bike_camera_distance
 		_car_mode = is_car
 	# only sound inputs reset the stream, so bore/stroke tweaks don't cut the sound
-	var layout := ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if is_car else _drivetrain.rear_axle, _model.exhaust_port_directions(), 0.0 if is_car else _drivetrain._rear_axle_span, _car if is_car else null)
-	_model.place_boost_on_exhaust(layout)
+	_reroute_exhaust()
+	if has_meta("staged_start"):
+		await get_tree().process_frame
+
+
+# The exhaust tail of a rebuild, callable on its own: the placement editor re-routes through here on every
+# keypress, which is what makes the preview live without a restart (t_3342ec92 scope item 2). Same calls,
+# same order as inside _rebuild_scene — one render path, not a second one forked for the editor.
+func _reroute_exhaust() -> ExhaustLayout:
+	var layout := _build_exhaust_layout()
 	var muffler_scene: PackedScene = null
-	if not selected_id.is_empty():
-		var muffler_path := "res://assets/models/%s/muffler_%s.glb" % [selected_id, spec.muffler_style.validate_filename()]
+	if not _selected_preset_id.is_empty():
+		var muffler_path := "res://assets/models/%s/muffler_%s.glb" % [_selected_preset_id, spec.muffler_style.validate_filename()]
 		if ResourceLoader.exists(muffler_path, "PackedScene"):
 			muffler_scene = load(muffler_path) as PackedScene
 	_exhaust.build(layout, muffler_scene)
-	if has_meta("staged_start"):
-		await get_tree().process_frame
 	_tail_tip = _tailpipe_tip(layout)
 	# the pipes set the sound, so a layout change of more than a couple of centimetres rebuilds it
 	var path_key := []
@@ -1569,6 +1595,14 @@ func _rebuild_scene() -> void:
 		_sound.setup(spec, layout) # stops the player, so start it again below
 		_sound.play()
 		_sound.stream_paused = _paused or not _sound_on
+	return layout
+
+
+func _build_exhaust_layout() -> ExhaustLayout:
+	var is_car := spec.vehicle_type == "car"
+	var layout := ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if is_car else _drivetrain.rear_axle, _model.exhaust_port_directions(), 0.0 if is_car else _drivetrain._rear_axle_span, _car if is_car else null)
+	_model.place_boost_on_exhaust(layout)
+	return layout
 
 
 var _audio_key := ""
