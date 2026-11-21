@@ -157,20 +157,26 @@ func _init() -> void:
 	check(absf(Units.kmh_to_ms(36.0) - 10.0) < 0.0001, "36 km/h is 10 m/s")
 	check(absf(Units.km_per_litre(40.0, 0.0, 745.0)) < 0.0001, "no fuel flow gives 0 km/L")
 
-	# gearbox: a drum like a motorcycle's, 1st - neutral - 2nd - ... - 6th
+	# gearbox: a STREET drum, N - 1 - 2 - 3 - 4 - 5 - 6. Neutral sits one click BELOW first and nothing sits above
+	# neutral, so every click out of N finds first whether the pedal is pressed or lifted, and the click down from
+	# first is the detent the rider is looking for. (A racing drum puts N between 1st and 2nd; no shipped preset is
+	# a race bike, and the pedal on a street bike has a detent under first gear, not a stopper.)
 	var gb := Gearbox.new()
 	check(gb.gear == 0 and gb.label() == "N", "the bike starts in neutral")
 	gb.shift_down()
 	check(gb.gear == 1, "down from neutral is 1st")
 	gb.shift_down()
-	check(gb.gear == 1, "nothing below 1st")
+	check(gb.gear == 0, "down from 1st is the neutral detent below first")
 	gb.shift_up()
-	check(gb.gear == 0, "up from 1st is neutral, the half click")
+	check(gb.gear == 1, "up from neutral is 1st, never 2nd")
 	gb.shift_up()
-	check(gb.gear == 2, "up from neutral is 2nd")
+	check(gb.gear == 2, "up from 1st is 2nd")
 	gb.shift_down()
-	check(gb.gear == 0, "down from 2nd is neutral")
-	gb.shift_up()
+	check(gb.gear == 1, "down from 2nd is 1st: a loaded downshift cannot land in neutral")
+	gb.shift_down()
+	check(gb.gear == 0, "and the next click down from 1st is neutral")
+	gb.shift_down()
+	check(gb.gear == 1, "nothing below neutral: the drum comes back to 1st")
 	for i in 8:
 		gb.shift_up()
 	check(gb.gear == 6 and gb.label() == "6", "top gear stops at 6")

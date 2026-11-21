@@ -264,17 +264,22 @@ func _init() -> void:
 		frames += 10
 	_main._touch_brake = false
 	check(_id() == "neutral", "stopping with the clutch in and the engine running passes it to the return-to-neutral cue (%s, %.1f km/h, running %s)" % [_id(), _main._sim.speed * 3.6, _main._sim.running])
-	# the ride's tail: the clutch stays in, the brake holds the stop, and Q walks the box down: third, second, and one more click to neutral.
+	# the ride's tail: the clutch stays in, the brake holds the stop, and Q walks the box down the street drum:
+	# third, second, first, and one more click into the neutral detent below first.
 	_main._touch_brake = true
 	_run(60)
 	check(_main._sim.gear.gear == 3 and _main._sim.speed < 0.5, "the cue opens in third at a standstill, where its line would be a lie (gear %d, %.2f m/s)" % [_main._sim.gear.gear, _main._sim.speed])
 	_main._shift(false) # third -> second
 	_run(30)
 	check(_main._sim.gear.gear == 2 and _id() == "neutral", "one press of Q from third gives second and the step is not done yet (gear %d, %s)" % [_main._sim.gear.gear, _id()])
+	check(_tut._sub_label.text != Tutorial.VOICE_TEXT["neutral"], "second gear does not get the once-more line: from here one Q is first, not N (%s)" % _tut._sub_label.text)
+	_main._shift(false) # second -> first
+	_run(30)
+	check(_main._sim.gear.gear == 1 and _id() == "neutral", "one press of Q from second gives first and the step is still not done (gear %d, %s)" % [_main._sim.gear.gear, _id()])
 	check(_tut._sub_label.text == Tutorial.VOICE_TEXT["neutral"], "the cue speaks the neutral line verbatim once it is true (%s)" % _tut._sub_label.text)
-	_main._shift(false) # second, stopped, clutch in -> the half-click into neutral
+	_main._shift(false) # first, stopped, clutch in -> the detent below first is neutral
 	_run(150)
-	check(_main._sim.gear.gear == 0, "pressing Q once more from second at a standstill puts the box into neutral (gear %d)" % _main._sim.gear.gear)
+	check(_main._sim.gear.gear == 0, "pressing Q once more from first at a standstill puts the box into neutral (gear %d)" % _main._sim.gear.gear)
 	check(_id() == "save", "the gear reading N for a second passes the cue (%s)" % _id())
 	_main._touch_brake = false
 	_main._touch_clutch = 0.0

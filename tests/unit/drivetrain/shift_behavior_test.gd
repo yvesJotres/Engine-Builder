@@ -48,14 +48,31 @@ func _init() -> void:
 	sim.clutch_engage = 0.0
 	main._shift(true)
 	check(sim.gear.gear == 2, "moving upshift goes directly from first to second")
-	# The drum pattern Gearbox.shift_down documents: nothing below first. At a standstill with the clutch in,
-	# Q from first is the stopper, not neutral — neutral sits above first, where E finds it (main.gd:878).
+	# The street drum Gearbox documents: the detent below first gear IS neutral, and there is nothing above neutral.
+	# With the clutch pulled and the bike stopped, one press of Q from first finds it — the defect this closes was a
+	# dead click there, which left a rider unable to find neutral at all.
 	sim.gear.gear = 1
 	sim.speed = 0.0
 	main._shift(false)
-	check(sim.gear.gear == 1 and main._pending_shift == 0, "down from first at a standstill hits the drum stopper and stays in first")
+	check(sim.gear.gear == 0 and main._pending_shift == 0, "down from first at a standstill finds the neutral detent below it")
+	main._shift(false)
+	check(sim.gear.gear == 1 and main._pending_shift == 0, "and one click the other way out of neutral is first gear, never a stopper")
+	sim.gear.gear = 0
 	main._shift(true)
-	check(sim.gear.gear == 0 and main._pending_shift == 0, "up from first at a standstill finds the neutral detent between first and second")
+	check(sim.gear.gear == 1 and main._pending_shift == 0, "up from neutral is first gear too: nothing sits above neutral")
+	sim.gear.gear = 1
+	sim.speed = 0.0
+	main._shift(true)
+	check(sim.gear.gear == 2, "up from first is second: the neutral detent is only below first, never between first and second")
+	# Neutral must stay behind the rider's foot while the wheel is driving the box: a loaded click down from first is
+	# the dead click of a real bike, and the gearbox never passes through neutral on the way down.
+	sim.gear.gear = 1
+	sim.speed = 12.0
+	sim.clutch_engage = 1.0
+	sim.gearbox_load = 40.0
+	main._throttle = 1.0
+	main._shift(false)
+	check(sim.gear.gear == 1 and main._pending_shift == 0, "a driven click down from first is a dead click and never neutral")
 	sim = EngineSim.new()
 	main._sim = sim
 	sim.gear.gear_ratios = main.spec.gear_ratios

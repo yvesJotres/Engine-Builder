@@ -139,7 +139,8 @@ func start(spec: EngineSpec, sim: EngineSim) -> void:
 	# A sweep needs at least the normal rate, but must honour a player's more
 	# accurate setting instead of silently reducing it to 2400 Hz.
 	sim.physics_dt = minf(sim.physics_dt, 1.0 / SWEEP_STEPS_PER_SECOND)
-	# First gear has no lower detent; repeatedly shifting down from it never reaches neutral.
+	# The sweep starts in neutral. The box is put there directly rather than walked down the drum: the harness owns
+	# the clutch through its own phases, and a drum click into neutral is the rider's, not part of a cell run.
 	sim.gear.gear = 0
 	_last_cycle = sim.cycle_index
 	_roller_run = sim.cell_mass_kg > 0.0
@@ -550,27 +551,21 @@ func _fail(message: String) -> void:
 	status = message
 
 
-# One rider upshift. First to second passes the neutral detent in the same lever motion, because a full click does not stop there.
+# One rider upshift on the street drum: one click, because nothing sits between the gears. From neutral a click finds
+# first, from first a click finds second.
 func _shift_up_one_gear(gear: Gearbox) -> void:
 	shift_pedal_requested.emit(true)
-	var before := gear.gear
 	gear.shift_up()
-	if before == 1 and gear.gear == 0:
-		gear.shift_up()
 
 
-# Clicks down toward first while the clutch is open. Second to first also passes neutral in one motion.
+# Clicks down toward first while the clutch is open. On the street drum the detent below first is neutral, so a click
+# from first would open the box and stop driving the rollers: from first there is nothing to do, from second or higher
+# one click is one gear down, and from neutral one click finds first.
 func _step_toward_first(gear: Gearbox) -> void:
-	if gear.gear <= 1:
-		if gear.gear == 0:
-			shift_pedal_requested.emit(false)
-			gear.shift_down()
+	if gear.gear == 1:
 		return
-	var before := gear.gear
 	shift_pedal_requested.emit(false)
 	gear.shift_down()
-	if before == 2 and gear.gear == 0:
-		gear.shift_down()
 
 
 # SAE J1349 spark-ignition correction: 99 kPa dry air and 25 °C. 1.0 means the run already was that day.
