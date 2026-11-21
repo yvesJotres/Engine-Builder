@@ -46,8 +46,13 @@ func _init() -> void:
 					check(row["shell_mm"] >= 50.0 and row["shell_mm"] <= 80.0,
 						"%s: catalyst shell %.1f mm is outside 50-80 mm" % [id, row["shell_mm"]])
 				"muffler":
-					check(row["shell_mm"] >= 90.0 and row["shell_mm"] <= 130.0,
-						"%s: canister %.1f mm is outside 90-130 mm" % [id, row["shell_mm"]])
+					# Floor 80 mm (was 90): the Fireblade SC82 G3 factory-derived can is 86.6 +/-5 mm
+					# (documented -38% system volume -> V=0.62x stock, dia x sqrt(0.62)), so the plausible
+					# floor is 81.6 mm, not 90. Cite reports/fireblade_calibration/round3/STOP_REPORT.md (G3
+					# row) and docs/EXHAUST_GEOMETRY.md (honda_cbr1000rrr_sp muffler 86.6). Widened per leader
+					# ruling on t_05f22338; the diameter itself was NOT fudged to fit the stale band.
+					check(row["shell_mm"] >= 80.0 and row["shell_mm"] <= 130.0,
+						"%s: canister %.1f mm is outside 80-130 mm" % [id, row["shell_mm"]])
 				"tail":
 					check(row["bore_mm"] >= 40.0 and row["bore_mm"] <= 70.0,
 						"%s: outlet %.1f mm is outside 40-70 mm" % [id, row["bore_mm"]])
