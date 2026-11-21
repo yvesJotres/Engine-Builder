@@ -1,0 +1,23 @@
+{
+  "name": "Garrett GTX3076R Gen II (catalogue part)",
+  "note": "A catalogue part a builder may fit. It is NOT the turbo of any car in this project. Values are from retailer listings of Garrett's table, not a Garrett datasheet; fields not published are null and must stay null until a source is found.",
+  "sources": [
+    "https://www.full-race.com/garrett-gtx3076r-gen-ii-turbo",
+    "https://cartoys.com.au/product/garrett-gtx3076r-gen-ii-turbocharger/",
+    "https://www.turbokits.com/garrett-gtx3076r-gen-ii-dual-ball-bearing-turbo.html"
+  ],
+  "compressor_inducer_mm": 58.0,
+  "compressor_exducer_mm": 76.0,
+  "compressor_exducer_mm_outlier": "one retailer (Elite Race Fab) lists 77 mm; 76 mm is agreed by the others",
+  "compressor_trim": 58,
+  "compressor_ar": 0.60,
+  "turbine_inducer_mm": 60.0,
+  "turbine_exducer_mm": 55.0,
+  "turbine_trim": 84,
+  "compressor_exit_blade_height_mm": null,
+  "compressor_backsweep_deg": null,
+  "compressor_slip_factor": null,
+  "compressor_efficiency": null,
+  "compressor_inducer_area_mm2": null,
+  "shaft_inertia_kgm2": null
+}

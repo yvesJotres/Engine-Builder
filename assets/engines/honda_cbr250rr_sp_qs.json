@@ -32,6 +32,7 @@
     "balancer_kg": 0.2,
     "flywheel_kg": 3.6,
     "flywheel_radius_mm": 103.2,
+    "flywheel_draw_diameter_mm": 125.0,
     "wheel_radius_m": 0.3139
   },
   "valvetrain": {

@@ -1,0 +1,66 @@
+{
+  "display_name": "Aalampour NA Flat-Plane DOHC V8 (2026 design)",
+  "geometry": {
+    "cylinders": 8,
+    "displacement_cc": 4980,
+    "bore_mm": 96,
+    "stroke_mm": 86,
+    "rod_ratio": 1.651,
+    "layout": "V",
+    "bank_angle": 90,
+    "compression_ratio": 12.5,
+    "twin_pin_deg": 360,
+    "split_pin_v4": false,
+    "shared_v_crankpins": true,
+    "crossplane": false,
+    "slant_deg": 0,
+    "fire_deg": [
+      90,
+      0,
+      270,
+      180,
+      450,
+      360,
+      630,
+      540
+    ]
+  },
+  "valvetrain": {
+    "header_primary_mm": 42.4,
+    "intake_valve_mm": 36,
+    "exhaust_valve_mm": 30,
+    "intake_lift_mm": 12,
+    "exhaust_lift_mm": 12
+  },
+  "drivetrain": {
+    "redline_rpm": 9000,
+    "vehicle_type": "car",
+    "engine_position": "front",
+    "drive_wheels": "rwd",
+    "gearbox_housing": "manual",
+    "engine_offset_mm": 800,
+    "wheelbase_mm": 2750,
+    "vehicle_length_mm": 4700,
+    "vehicle_width_mm": 1900,
+    "vehicle_height_mm": 1300,
+    "front_track_mm": 1610,
+    "rear_track_mm": 1620,
+    "wheel_radius_m": 0.3425,
+    "front_wheel_radius_m": 0.3433,
+    "front_tire_width_mm": 255,
+    "front_tire_aspect": 0.35,
+    "front_rim_in": 20,
+    "rear_tire_width_mm": 295,
+    "rear_tire_aspect": 0.30,
+    "rear_rim_in": 20
+  },
+  "ecu": {
+    "binary_path": ""
+  },
+  "metadata": {
+    "source": "aalampour.com/engineering/flat-plane-v8 (owner's design study, June 2026). Not built, not dyno-tested.",
+    "year": 2026,
+    "region": "",
+    "notes": "Design study, not a production engine. Published: 96 x 86 mm bore/stroke, 4,980 cc, 90 deg V, flat-plane crank with 4 shared pins, rod 142 mm (rod/stroke 1.651), compression target 12.5:1, rev target 9,000 rpm (used as redline here), 4 valves per cylinder, 36/30 mm valves (page says 'in', assumed mm), 12 mm lift, firing order 1-8-3-6-4-5-2-7 at 90 deg steps. fire_deg is the published order re-indexed so each shared-pin pair (sim indices 0+1, 2+3, 4+5, 6+7) fires 90 deg apart, as shared_v_crankpins requires; the physical firing sequence is unchanged. NOT published, left at simulator defaults: cam timing (centre, duration), runner length, header, mass (piston, rod, flywheel, vehicle), gear ratios, final drive, fuel, idle target. Power and torque are not published and not used. Car layout (drawing only, ASSUMPTIONS, the owner chose a generic front-engine GT; this is not a real car): longitudinal front engine 800 mm behind the front axle, rear-wheel drive, manual case, wheelbase 2750, length 4700, width 1900, height 1300, track 1610/1620 mm, tyres 255/35R20 front and 295/30R20 rear (outer radii 0.3433 and 0.3425 m, which are the wheel radii here). Gear ratios, final drive and vehicle mass above remain simulator defaults. Cylinder lean set to 0. Header primary 42.4 mm is DERIVED, not published: the equivalent diameter of the area of its two 30 mm exhaust valves (30 x sqrt 2), the relation the other shipped presets follow (their primary is 0.94 to 1.13 times that diameter). Without a figure the engine fell back to a 32 mm tube per cylinder, which an 8-cylinder 5 litre engine cannot breathe through."
+  }
+}

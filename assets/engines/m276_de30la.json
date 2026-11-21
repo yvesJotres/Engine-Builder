@@ -24,7 +24,7 @@
     "vehicle_kg": 1750,
     "tyre_kg": 16,
     "rim_kg": 12,
-    "slant_deg": 15,
+    "slant_deg": 0,
     "piston_kg": 0.35,
     "rod_kg": 0.45,
     "rod_big_fraction": 0.4,
@@ -71,9 +71,28 @@
     "compressor_inertia_kgm2": 0.00005,
     "turbine_a_r": 0.63,
     "turbine_efficiency": 0.7,
+    "intercooler_effectiveness": 0.65,
+    "intercooler_pressure_drop": 0.16,
     "wastegate_type": "internal",
     "wastegate_pressure_ratio": 1.8,
     "vehicle_type": "car",
+    "engine_position": "front",
+    "drive_wheels": "awd",
+    "gearbox_housing": "automatic",
+    "engine_offset_mm": 800,
+    "wheelbase_mm": 2865,
+    "vehicle_length_mm": 4751,
+    "vehicle_width_mm": 1820,
+    "vehicle_height_mm": 1437,
+    "front_track_mm": 1572,
+    "rear_track_mm": 1560,
+    "front_wheel_radius_m": 0.3266,
+    "front_tire_width_mm": 245,
+    "front_tire_aspect": 0.4,
+    "front_rim_in": 18,
+    "rear_tire_width_mm": 265,
+    "rear_tire_aspect": 0.4,
+    "rear_rim_in": 18,
     "max_boost_ratio": 2.2
   },
   "ecu": {
@@ -83,6 +102,6 @@
     "source": "Mercedes-AMG M276 DE30LA (C43/S43/GLC43) - Public data from Wikipedia and service manuals",
     "year": 2016,
     "region": "DE",
-    "notes": "3.0L V6 twin-turbo (M276 DE30LA). Bore 88mm x stroke 82.1mm = 2996cc. 60° V6, DOHC 24V with independent VVT. Twin IHI turbochargers ~1.0-1.2 bar boost. Direct injection piezo injectors. Power 328-385 hp @ 5500-6000 rpm, Torque 480-521 Nm @ 2000-4200 rpm. Compression 10.5:1 (turbo DI). Redline 6800 rpm. Firing order 1-4-2-5-3-6 (crank angles 0, 240, 480, 120, 360, 600). Rod ratio ~1.65 (rod ~135mm). Direct injection, piezo multi-spray. Vehicle mass 1750kg (typical C43/S43). Drag area ~0.65 m². 9-speed automatic transmission ratios approximated."
+    "notes": "3.0L V6 twin-turbo (M276 DE30LA). Bore 88mm x stroke 82.1mm = 2996cc. 60° V6, DOHC 24V with independent VVT. Twin IHI turbochargers ~1.0-1.2 bar boost. Direct injection piezo injectors. Power 328-385 hp @ 5500-6000 rpm, Torque 480-521 Nm @ 2000-4200 rpm. Compression 10.5:1 (turbo DI). Redline 6800 rpm. Firing order 1-4-2-5-3-6 (crank angles 0, 240, 480, 120, 360, 600). Rod ratio ~1.65 (rod ~135mm). Direct injection, piezo multi-spray. Vehicle mass 1750kg (typical C43/S43). Drag area ~0.65 m². 9-speed automatic transmission ratios approximated. Car layout (drawing only): longitudinal front engine, all-wheel drive (4MATIC), automatic case, engine centre 800 mm behind the front axle (assumption); chassis dimensions and track copied from the amg_m276_v6 preset (same family, themselves estimates); tyres 245/40R18 front, 265/40R18 rear (the rear outer radius 0.3346 m matches wheel_radius_m 0.335); cylinder lean set to 0 as in amg_m276_v6."
   }
 }

@@ -30,6 +30,7 @@
     "rod_big_fraction": 0.4,
     "balancer_kg": 0.2,
     "flywheel_kg": 2.5,
+    "flywheel_draw_diameter_mm": 105.0,
     "flywheel_radius_mm": 75.0,
     "wheel_radius_m": 0.3069
   },

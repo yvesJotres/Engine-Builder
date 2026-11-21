@@ -24,7 +24,7 @@
     "vehicle_kg": 733,
     "tyre_kg": 16,
     "rim_kg": 12,
-    "slant_deg": 15,
+    "slant_deg": 0,
     "piston_kg": 0.25,
     "rod_kg": 0.35,
     "rod_big_fraction": 0.4,
@@ -71,9 +71,28 @@
     "compressor_inertia_kgm2": 0.00003,
     "turbine_a_r": 0.55,
     "turbine_efficiency": 0.75,
+    "intercooler_effectiveness": 0.65,
+    "intercooler_pressure_drop": 0.16,
     "wastegate_type": "internal",
     "wastegate_pressure_ratio": 3.5,
     "vehicle_type": "car",
+    "engine_position": "mid",
+    "drive_wheels": "rwd",
+    "gearbox_housing": "sequential",
+    "engine_offset_mm": 900,
+    "wheelbase_mm": 3600,
+    "vehicle_length_mm": 5500,
+    "vehicle_width_mm": 1900,
+    "vehicle_height_mm": 950,
+    "front_track_mm": 1600,
+    "rear_track_mm": 1550,
+    "front_wheel_radius_m": 0.335,
+    "front_tire_width_mm": 245,
+    "front_tire_aspect": 0.693,
+    "front_rim_in": 13,
+    "rear_tire_width_mm": 325,
+    "rear_tire_aspect": 0.523,
+    "rear_rim_in": 13,
     "max_boost_ratio": 3
   },
   "ecu": {
@@ -83,6 +102,6 @@
     "source": "Mercedes-AMG F1 W17 (2016 F1 Season) - Public data approximations",
     "year": 2016,
     "region": "DE",
-    "notes": "1.6L V6 turbo hybrid (ICE ~500hp + ERS ~500hp). 90° V6 with 120° split-pin crank. Bore 80mm x stroke 53mm = 1600cc. Compression ~14:1. Redline 15,000 rpm (F1 limit). Turbocharged with MGU-H/MGU-K. F1 spec fuel ~RON 100. Fire angles for 90° V6 with 120° split-pin crank (uneven firing: 90°/150° intervals). Vehicle mass 733kg (car+driver minimum 2016). Drag area ~1.2 m² for F1 car. 8-speed sequential gearbox. Idle target 5000 rpm (F1 engines don't idle low). VE scale 1.15 for turbo charging efficiency."
+    "notes": "1.6L V6 turbo hybrid (ICE ~500hp + ERS ~500hp). 90° V6 with 120° split-pin crank. Bore 80mm x stroke 53mm = 1600cc. Compression ~14:1. Redline 15,000 rpm (F1 limit). Turbocharged with MGU-H/MGU-K. F1 spec fuel ~RON 100. Fire angles for 90° V6 with 120° split-pin crank (uneven firing: 90°/150° intervals). Vehicle mass 733kg (car+driver minimum 2016). Drag area ~1.2 m² for F1 car. 8-speed sequential gearbox. Idle target 5000 rpm (F1 engines don't idle low). VE scale 1.15 for turbo charging efficiency. Car layout (drawing only): longitudinal mid engine behind the driver, rear-wheel drive, sequential case, engine centre 900 mm ahead of the rear axle (assumption). Chassis: wheelbase 3600 mm is the FIA maximum; body length 5500, width 1900, height 950 and track 1600/1550 mm are approximate (assumptions). Tyres: 2016 Pirelli widths 245 mm front and 325 mm rear on 13-inch rims; the aspect ratios (0.693, 0.523) are derived so that the outer radius equals wheel_radius_m 0.335. Cylinder lean set to 0 (a bike convention)."
   }
 }

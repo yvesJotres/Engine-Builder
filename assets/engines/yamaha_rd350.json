@@ -31,6 +31,7 @@
     "rod_big_fraction": 0.35,
     "balancer_kg": 0.1,
     "flywheel_kg": 1.2,
+    "flywheel_draw_diameter_mm": 120.0,
     "flywheel_radius_mm": 60.0,
     "wheel_radius_m": 0.305,
     "stroke_type": "two_stroke",

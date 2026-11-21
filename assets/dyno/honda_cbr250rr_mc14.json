@@ -1,0 +1,19 @@
+{
+  "preset_id": "honda_cbr250rr_mc14",
+  "title": "Honda CBR250R/RR (MC14) manufacturer figures, crank basis",
+  "source_url": "docs/manuals/Honda-CBR250RR-Service-Manual-EN.pdf p.4 (Honda service manual)",
+  "source_note": "Maximum output 45 PS at 14,500 rpm (33.1 kW, 44.4 hp) and maximum torque 2.5 kg-m (24.5 N.m) at 10,500 rpm, as printed in the service manual's specification table (the scan reads the rpm figures slightly garbled; 14,500 and 10,500 were taken). No dyno curve.",
+  "year": 1987,
+  "market": "JP",
+  "basis": "crank",
+  "power_unit": "ps",
+  "correction": "manufacturer figure",
+  "peak_power_hp": 44.4,
+  "peak_power_rpm": 14500.0,
+  "peak_torque_nm": 24.5,
+  "peak_torque_rpm": 10500.0,
+  "curve_method": "none: peaks only",
+  "curve_uncertainty_hp": 0.0,
+  "power_samples": [],
+  "notes": "Manufacturer crank figures, not a rear-wheel dyno. 1 PS = 0.98632 hp. No top speeds sourced."
+}
