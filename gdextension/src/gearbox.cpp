@@ -22,23 +22,12 @@ double Gearbox::ratio() const {
 
 void Gearbox::shift_up() {
     const int n = static_cast<int>(gear_ratios.size());
-    if (gear == 0) {
-        gear = std::min(2, n);
-    } else if (gear == 1) {
-        gear = 0;
-    } else {
-        gear = std::min(gear + 1, n);
-    }
+    gear = (gear == 0) ? std::min(1, n) : std::min(gear + 1, n);
 }
 
 void Gearbox::shift_down() {
-    if (gear == 0) {
-        gear = 1;
-    } else if (gear == 2) {
-        gear = 0;
-    } else {
-        gear = std::max(gear - 1, 1);
-    }
+    const int n = static_cast<int>(gear_ratios.size());
+    gear = (gear == 0) ? std::min(1, n) : gear - 1;
 }
 
 std::string Gearbox::label() const {

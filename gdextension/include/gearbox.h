@@ -28,8 +28,10 @@ public:
     // Gearbox ratio for the selected gear, 0 in neutral.
     double ratio() const;
 
-    // Like a real motorcycle drum: 1st, neutral, 2nd, 3rd, ... so neutral is the half click between 1st and 2nd, and there is
-    // nothing below 1st. Starting in neutral, down gives 1st and up gives 2nd.
+    // Like a real street motorcycle drum: N - 1st - 2nd - 3rd - ... Neutral sits one click BELOW first and there is
+    // nothing above neutral, so one click down from first finds N, and either click out of N — pedal down or pedal up —
+    // finds first again. Mirrors scripts/drivetrain/gearbox.gd; rider-side limits (clutch pulled or stopped) live in
+    // main.gd, not in this pure pattern.
     void shift_up();
     void shift_down();
 
