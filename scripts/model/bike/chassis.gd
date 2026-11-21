@@ -8,7 +8,9 @@ const FORK_LEG_OFFSET := 0.30 # fork legs this far out from the tyre's half widt
 const SWINGARM_AXLE_OFFSET := 0.18 # where the swingarm arms clamp the rear axle
 
 
-static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Vector3, tank_bottom: Vector3, frame_half_width: float, steel: Material, dark: Material, engine_bounds: AABB) -> void:
+# body_scene: optional authored seat and tail, origin at the tank outlet. headlight_scene: optional, origin at the headstock.
+# Missing scenes fall back to the generated seat and no headlight.
+static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Vector3, tank_bottom: Vector3, frame_half_width: float, steel: Material, dark: Material, engine_bounds: AABB, body_scene: PackedScene = null, headlight_scene: PackedScene = null) -> void:
 	var chassis := Node3D.new()
 	chassis.name = "Chassis"
 	host.add_child(chassis)
@@ -32,8 +34,8 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		var frame_head := head + Vector3(side * 0.65, 0.0, 0.0)
 		var frame_upper := upper + Vector3(side * frame_half_width, 0.0, 0.0)
 		var frame_pivot := pivot + Vector3(side * frame_half_width, 0.0, 0.0)
-		BikeChassis.add_member(chassis, "FrameTop%d" % side, frame_head, frame_upper, 0.11, dark)
-		BikeChassis.add_member(chassis, "FrameDown%d" % side, frame_upper, frame_pivot, 0.12, dark)
+		BikeChassis.add_member(chassis, "FrameTop%d" % side, frame_head, frame_upper, 0.13, dark, 0.09)
+		BikeChassis.add_member(chassis, "FrameDown%d" % side, frame_upper, frame_pivot, 0.13, dark, 0.10)
 		var axle_end: Vector3 = rear + Vector3(side * (host._rear_half + 0.18), 0.0, 0.0)
 		# the swingarm itself is built after the loop, in one piece: see BikeSwingarm.build
 		if tank_bottom.is_finite():
@@ -45,15 +47,31 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 			BikeChassis.add_member(chassis, "TankFront%d" % side, tank_front, frame_head, 0.09, dark)
 			BikeChassis.add_member(chassis, "SeatRail%d" % side, tank_rear, seat_rear, 0.08, dark)
 			BikeChassis.add_member(chassis, "Subframe%d" % side, frame_pivot, seat_rear, 0.08, dark)
+	add_front_fender(chassis, front, host._front_tire_radius, host._front_half, dark)
 	# one casting: tapered arms, top ribs, pivot tube, cross-brace, axle blocks, chain slider
-	BikeSwingarm.build(chassis, pivot, rear, host._rear_half, frame_half_width, steel, dark)
+	# the drive side has to clear the chain, then the sprocket, by a wheelbuilder's air gap: the arm is outboard of both
+	var drive_half_width: float = 0.12 if host._belt_drive else Drivetrain.CHAIN_OUTER_FACE
+	var drive_clear: float = signf(host._chain_x) * (absf(host._chain_x) + drive_half_width + 0.035 + BikeSwingarm.AXLE_W * 0.5)
+	BikeSwingarm.build(chassis, pivot, rear, host._rear_half, frame_half_width, steel, dark, drive_clear)
 	# Stationary rear axle spans both swingarm ends; the wheel rotates around it.
-	BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(-host._rear_half - 0.3, 0, 0), rear + Vector3(host._rear_half + 0.3, 0, 0), 0.09, steel)
+	var rear_span: float = host._rear_axle_span if host._single_front_disc else host._rear_half + 0.3
+	BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(-rear_span, 0, 0), rear + Vector3(rear_span, 0, 0), 0.09, steel)
 	for side in [-1.0, 1.0]:
-		BikeChassis.add_member(chassis, "AxleNut%s" % str(int(side)), rear + Vector3(side * (host._rear_half + 0.24), 0, 0), rear + Vector3(side * (host._rear_half + 0.34), 0, 0), 0.14, steel)
+		var nut_at: float = rear_span if host._single_front_disc else host._rear_half + 0.24
+		BikeChassis.add_member(chassis, "AxleNut%s" % str(int(side)), rear + Vector3(side * nut_at, 0, 0), rear + Vector3(side * (nut_at + 0.10), 0, 0), 0.14, steel)
 	BikeChassis.add_member(chassis, "SteeringStem", head + Vector3(0.0, -0.45, 0.12), head + Vector3(0.0, 0.5, -0.14), 0.18, dark)
 	BikeChassis.add_member(chassis, "Handlebar", head + Vector3(-1.3, 0.62, -0.16), head + Vector3(1.3, 0.62, -0.16), 0.055, steel)
-	if tank_bottom.is_finite():
+	if headlight_scene != null:
+		var headlight := headlight_scene.instantiate() as Node3D
+		headlight.name = "AuthoredHeadlight"
+		headlight.position = head
+		chassis.add_child(headlight)
+	if tank_bottom.is_finite() and body_scene != null:
+		var body := body_scene.instantiate() as Node3D
+		body.name = "AuthoredBody"
+		body.position = tank_bottom
+		chassis.add_child(body)
+	elif tank_bottom.is_finite():
 		var seat := MeshInstance3D.new()
 		seat.name = "Seat"
 		var seat_mesh := CapsuleMesh.new()
@@ -65,6 +83,7 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		seat.rotation.x = PI / 2.0
 		seat.scale.z = 0.25
 		chassis.add_child(seat)
+	if tank_bottom.is_finite():
 		var shock_top := tank_bottom + Vector3(0.0, -0.3, -3.1)
 		var shock_bottom := pivot.lerp(rear, 0.42)
 		var shock_mid := shock_bottom.lerp(shock_top, 0.48)
@@ -72,12 +91,36 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		BikeChassis.add_member(chassis, "ShockRod", shock_mid, shock_top, 0.07, steel)
 
 
-static func add_member(parent: Node3D, member_name: String, start: Vector3, end: Vector3, radius: float, material: Material) -> void:
+static func add_front_fender(parent: Node3D, axle: Vector3, tire_radius: float, half_width: float, material: Material) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var radius := tire_radius + 0.12
+	var width := half_width + 0.12
+	for i in 16:
+		var a := lerpf(-0.85, 0.85, float(i) / 16.0)
+		var b := lerpf(-0.85, 0.85, float(i + 1) / 16.0)
+		var left_a := axle + Vector3(-width, radius * cos(a), radius * sin(a))
+		var right_a := axle + Vector3(width, radius * cos(a), radius * sin(a))
+		var left_b := axle + Vector3(-width, radius * cos(b), radius * sin(b))
+		var right_b := axle + Vector3(width, radius * cos(b), radius * sin(b))
+		for point in [left_a, left_b, right_a, right_a, left_b, right_b]:
+			surface.add_vertex(point)
+	surface.generate_normals()
+	var fender := MeshInstance3D.new()
+	fender.name = "FrontFender"
+	fender.mesh = surface.commit()
+	fender.material_override = material
+	parent.add_child(fender)
+
+
+# radius is at start; radius_end, when given, tapers the tube to that radius at end.
+static func add_member(parent: Node3D, member_name: String, start: Vector3, end: Vector3, radius: float, material: Material, radius_end: float = -1.0) -> void:
 	var member := MeshInstance3D.new()
 	member.name = member_name
 	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
+	# the cylinder's top is at end (the quaternion below turns +Y toward end), its bottom at start
 	mesh.bottom_radius = radius
+	mesh.top_radius = radius if radius_end < 0.0 else radius_end
 	mesh.height = start.distance_to(end)
 	mesh.radial_segments = 16
 	member.mesh = mesh
@@ -105,13 +148,14 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 		BikeChassis.add_member(controls, "Footpeg%d" % side, peg_base, peg_end, 0.11, rubber)
 		BikeChassis.add_member(controls, "PegEnd%d" % side, peg_end, peg_end + Vector3(side * 0.06, 0, 0), 0.12, steel)
 		var pedal := Node3D.new()
-		pedal.name = "ShiftPedal" if side == 1 else "RearBrakePedal"
+		var is_brake: bool = side == int(host._rear_brake_side)
+		pedal.name = "RearBrakePedal" if is_brake else "ShiftPedal"
 		pedal.position = peg_base + Vector3(side * 0.2, -0.08, 0.0)
 		controls.add_child(pedal)
 		BikeChassis.add_member(pedal, "Lever", Vector3.ZERO, Vector3(0, -0.04, 0.92), 0.055, steel)
 		BikeChassis.add_member(pedal, "ToePad", Vector3(0, -0.04, 0.92), Vector3(side * 0.3, -0.04, 0.92), 0.09, rubber)
 		BikeChassis.add_member(pedal, "Pivot", Vector3(-0.08, 0, 0), Vector3(0.08, 0, 0), 0.10, steel)
-		if side == -1:
+		if is_brake:
 			host._brake_pedal = pedal
 		else:
 			host._shift_pedal = pedal

@@ -36,7 +36,7 @@ if /I "%~1"=="--physics" (
 	goto :run
 )
 if /I "%~1"=="--ui" (
-	set "GROUPS=controls/ structure/ visual/"
+	set "GROUPS=controls/ structure/ visual/ui/"
 	goto :run
 )
 if /I "%~1"=="--drivetrain" (

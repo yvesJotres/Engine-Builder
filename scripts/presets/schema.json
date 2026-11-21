@@ -43,6 +43,11 @@
         "balancer_kg": { "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
         "flywheel_radius_mm": { "type": "number", "exclusiveMinimum": 0 },
         "flywheel_kg": { "type": "number", "exclusiveMinimum": 0 },
+        "flywheel_width_mm": { "type": "number", "minimum": 5, "maximum": 120 },
+        "flywheel_rim_percent": { "type": "number", "minimum": 5, "maximum": 20 },
+        "flywheel_holes": { "type": "integer", "minimum": 3, "maximum": 8 },
+        "flywheel_hole_percent": { "type": "number", "minimum": 10, "maximum": 28 },
+        "flywheel_bore_percent": { "type": "number", "minimum": 5, "maximum": 30 },
         "wheel_radius_m": { "type": "number", "exclusiveMinimum": 0 }
         ,"wheelbase_mm": { "type": "number", "exclusiveMinimum": 0 }
         ,"front_tire_width_mm": { "type": "number", "exclusiveMinimum": 0 }
@@ -51,6 +56,12 @@
         ,"rear_tire_aspect": { "type": "number", "exclusiveMinimum": 0 }
         ,"front_rim_in": { "type": "number", "exclusiveMinimum": 0 }
         ,"rear_rim_in": { "type": "number", "exclusiveMinimum": 0 }
+        ,"stroke_type": { "type": "string", "enum": ["four_stroke", "two_stroke"], "default": "four_stroke" }
+        ,"intake_port_type": { "type": "string", "enum": ["reed", "rotary", "piston"], "default": "reed" }
+        ,"expansion_chamber": { "type": "boolean", "default": false }
+        ,"transfer_port_area_mm2": { "type": "number", "minimum": 0 }
+        ,"exhaust_port_area_mm2": { "type": "number", "minimum": 0 }
+        ,"intake_port_area_mm2": { "type": "number", "minimum": 0 }
       }
     },
     "valvetrain": {
@@ -75,16 +86,37 @@
       "properties": {
         "redline_rpm": { "type": "number", "minimum": 2000, "maximum": 20000 },
         "idle_air_scale": { "type": "number", "minimum": 0.05, "maximum": 2.0 },
+        "carb_float_level_mm": { "type": "number", "minimum": 0, "maximum": 20 },
+        "carb_pump_ml": { "type": "number", "minimum": 0, "maximum": 2 },
         "vehicle_type": { "type": "string", "enum": ["motorcycle", "car"] },
+        "engine_position": { "type": "string", "enum": ["front", "mid", "rear"] },
+        "drive_wheels": { "type": "string", "enum": ["rwd", "awd", "fwd"] },
+        "gearbox_housing": { "type": "string", "enum": ["automatic", "dual_clutch", "manual", "sequential"] },
+        "engine_offset_mm": { "type": "number", "minimum": 0, "maximum": 3000 },
         "transmission_type": { "type": "string", "enum": ["manual", "dual_clutch"] },
         "speed_limit_enabled": { "type": "boolean" },
         "speed_limit_kmh": { "type": "number", "minimum": 100, "maximum": 400 },
         "primary_ratio": { "type": "number", "exclusiveMinimum": 0 },
         "final_drive": { "type": "number", "exclusiveMinimum": 0 },
         "gear_ratios": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 1 },
-        "header": { "type": "string", "enum": ["stock", "4-1", "4-2-1"] },
+        "header": { "type": "string", "enum": ["stock", "4-1", "4-2-1", "expansion"] },
         "fuel": { "type": "string", "enum": ["ron90", "ron92", "ron95", "ron98", "ron100", "e85"] },
+        "induction": { "type": "string", "enum": ["injection", "carburettor"], "default": "injection" },
         "idle_target_rpm": { "type": "number", "minimum": 400, "maximum": 4000 },
+        "exhaust_ir_path": { "type": "string", "pattern": "^res://assets/ir/.+\\.wav$" },
+        "snd_valvetrain": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_mechanical": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_gear_whine": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_driveline": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_turbo": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_knock": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_rasp": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_intake": { "type": "number", "minimum": 0, "maximum": 2 },
+        "snd_mic_exhaust_m": { "type": "number", "minimum": 0, "maximum": 3 },
+        "snd_mic_engine_m": { "type": "number", "minimum": 0, "maximum": 3 },
+        "snd_ir_amount": { "type": "number", "minimum": 0, "maximum": 1 },
+        "snd_tone_low_db": { "type": "number", "minimum": -12, "maximum": 12 },
+        "snd_tone_high_db": { "type": "number", "minimum": -12, "maximum": 12 },
         "fuel_capacity_l": { "type": "number", "exclusiveMinimum": 0 },
         "quickshifter_cut_time": { "type": "number", "exclusiveMinimum": 0 },
         "quickshifter_min_rpm": { "type": "number", "minimum": 0 },

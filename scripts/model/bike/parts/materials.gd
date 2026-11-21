@@ -5,8 +5,6 @@ extends RefCounted
 # do not each grow their own copy.
 
 
+# Kept as the bike modules' entry point, but there is only one material factory in the project now.
 static func make(colour: Color, roughness: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = colour
-	material.roughness = roughness
-	return material
+	return Materials.custom(colour, roughness)

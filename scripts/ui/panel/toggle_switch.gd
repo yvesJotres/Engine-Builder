@@ -1,6 +1,8 @@
 class_name ToggleSwitch
 extends Control
 
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+
 # An on/off switch for the control panel: a pill with a sliding knob and its state written beside it. It keeps the dropdown's
 # interface, so the panel's code does not change: selected is 0 (Off) or 1 (On), select() changes it without a signal, and
 # item_selected fires when the rider taps it.
@@ -10,11 +12,11 @@ signal item_selected(index: int)
 const TRACK_W := 46.0
 const TRACK_H := 24.0
 const KNOB_INSET := 3.0
-const TRACK_OFF := Color(0.24, 0.26, 0.31)
-const TRACK_ON := Color(0.25, 0.55, 0.9)
-const KNOB := Color(0.95, 0.96, 0.98)
-const TEXT_ON := Color(0.92, 0.94, 0.97)
-const TEXT_OFF := Color(0.6, 0.63, 0.7)
+const TRACK_OFF := UiTheme.INK_4
+const TRACK_ON := UiTheme.HOT
+const KNOB := UiTheme.TEXT
+const TEXT_ON := UiTheme.TEXT
+const TEXT_OFF := UiTheme.MUTED
 const TEXT_SIZE := 16
 
 var _items: Array[String] = []
@@ -46,7 +48,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	focus_mode = Control.FOCUS_ALL
-	custom_minimum_size = Vector2(TRACK_W + 80.0, TRACK_H + 12.0)
+	# Rule 2: the hit box is the touch floor, not the visual track — the 24 px pill stays 24 px and centres in 44.
+	custom_minimum_size = Vector2(TRACK_W + 80.0, maxf(TRACK_H + 12.0, float(UiTheme.TOUCH_MIN)))
 
 
 func add_item(text: String) -> void:
@@ -91,6 +94,6 @@ func _draw() -> void:
 	draw_circle(Vector2(knob_x, size.y * 0.5), knob_r, KNOB)
 	var text := get_item_text(_selected)
 	var colour := TEXT_ON if on else TEXT_OFF
-	draw_string(get_theme_default_font(), Vector2(TRACK_W + 10.0, size.y * 0.5 + TEXT_SIZE * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, colour)
+	draw_string(UiTheme.font(UiTheme.Face.UI, 500), Vector2(TRACK_W + 10.0, size.y * 0.5 + TEXT_SIZE * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, colour)
 	if has_focus():
-		draw_rect(Rect2(Vector2.ZERO, size), TRACK_ON, false, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), UiTheme.FLASH, false, 2.0) # the shared focus grammar: a white ring (rule 5)

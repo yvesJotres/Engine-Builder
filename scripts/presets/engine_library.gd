@@ -111,7 +111,7 @@ func _merge_extras(extra: Dictionary) -> Dictionary:
 			# Older server library entries may predate the bundled tyre dimensions.
 			# Keep explicit server values, while retaining missing bundled dimensions.
 			var combined: Dictionary = entry.duplicate(true)
-			for field in ["throttle_bore_mm", "throttle_count", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider"]:
+			for field in ["throttle_bore_mm", "throttle_count", "individual_throttles", "throttle_body_length_mm", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider"]:
 				if not combined.has(field) and merged[key].has(field):
 					combined[field] = merged[key][field]
 			for field in ["wheelbase_mm", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in"]:

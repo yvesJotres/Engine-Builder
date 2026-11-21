@@ -4,15 +4,18 @@ extends Node3D
 # between the parts. Physics lives in EngineSim; the drawing in EngineModel and friends;
 # the screen in scripts/ui; the floor in scripts/world.
 
+const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 const THROTTLE_SPEED := 1.0 / 0.3 # full travel per second while held open: 0.3 s closed to wide open, a wrist roll. The
 # plate is mechanically 1:1 with the twist (cable, no servo), so this number models the hand and nothing else. Written as
 # 1/0.3 rather than 3.333 so the 0.3 s is exact. It also sets how fast S closes the throttle (0.3 s), still under the
 # clank's CLANK_MIN_RATE (6.0), so an eased close stays silent.
 const CAR_MODEL := preload("res://scripts/model/bike/car_model.gd")
 const DYNO_TEST_SCRIPT := preload("res://scripts/dyno/dyno_test.gd")
+const TUTORIAL_SCRIPT := preload("res://scripts/tutorial/tutorial.gd")
 const DYNO_VIEW_SCRIPT := preload("res://scripts/dyno/dyno_view.gd")
 const DYNO_CELL_SCRIPT := preload("res://scripts/model/props/dyno_cell.gd")
 const SPL_RIG_SCRIPT := preload("res://scripts/model/props/spl_meter_rig.gd")
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
 const AUDIO_RENDERER_SCRIPT := preload("res://scripts/audio/audio_renderer.gd")
 const ENGINE_STATS_SCRIPT := preload("res://scripts/ui/engine_stats.gd")
 const SHIFT_SENSOR := preload("res://scripts/ecu/shift_sensor.gd")
@@ -72,6 +75,7 @@ var _frame := 0 # debug trace: frames since start
 var _crank := 0.0 # crank angle for the drawing, 0..720
 var _throttle := 0.0
 var _ignition := true # the engine kill switch is on RUN; the panel flips it
+var _stall_armed := false # the engine has sustained itself above idle; the next unexplained death is a stall
 # Phones: the app closes when it has been in the background for this long
 const BACKGROUND_LIMIT_MS := 30000
 const SLOW_MOTION_SCALE := 0.1 # Tab: a tenth of real time, slow enough to watch a valve open and close
@@ -125,7 +129,10 @@ var _cell_on := false
 var _cell: Node3D
 var _cell_status: Label
 var _cell_load := 0.5
+var _cell_slider: HSlider
 var _dyno_view
+var _tutorial: Node = null
+var launch_assist := false # the tutorial's ride step: while the clutch comes out in a gear below 20 km/h and the revs sag, holds a small throttle so the first pull-away cannot stall
 var _audio_renderer
 var _render_dialog: FileDialog = null # the Save As window for the render, built on first use
 var _render_folder := "" # the folder the last render was saved to, so the next dialog opens there
@@ -137,6 +144,13 @@ var _render_bits_box: OptionButton = null
 var _render_progress_popup: PopupPanel = null # shown while a render runs
 var _render_progress_bar: ProgressBar = null
 var _render_progress_label: Label = null
+var _render_scrim: CanvasLayer = null # F65: a real scrim behind the render card; background input is blocked
+var _render_heading: Label = null
+var _render_pct: Label = null
+var _render_note: Label = null
+var _render_close: Button = null
+var _fps = null # the dev perf strip (scripts/ui/fps_overlay.gd); F22 hides it while the pause menu is up
+var _fps_enabled := false # the player's setting, remembered across pause and resume
 var _pending_shift := 0
 var _shift_time := 0.0
 var _shift_target := -1
@@ -144,6 +158,11 @@ var _shift_target := -1
 
 func _ready() -> void:
 	_trace("ready start")
+	# Started by the loading screen (meta "staged_start"): the start-up is cut into steps with a frame between them, so the loading animation keeps
+	# turning, and nothing runs until it is done. Started any other way it runs straight through.
+	var staged := has_meta("staged_start")
+	if staged:
+		process_mode = Node.PROCESS_MODE_DISABLED
 	Gamepad.load_config()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -225,11 +244,14 @@ func _ready() -> void:
 	add_child(_rebuild_timer)
 	_panel.refuel_pressed.connect(func() -> void:
 		_sim.fuel.refill()
+		_hud.reset_trip() # a new tank is a new trip: the average and the range start again
 		_hud.flash("TANK FILLED"))
 	_panel.kill_switch_changed.connect(func(killed: bool) -> void: _ignition = not killed)
 	_panel.starter_changed.connect(func(held: bool) -> void: _panel_starter = held)
 	_panel.camera_requested.connect(_on_camera_requested)
-	_panel.engine_cover_changed.connect(func(assembled: bool) -> void: _model.set_assembled_view(assembled))
+	_panel.engine_cover_changed.connect(func(assembled: bool) -> void:
+		_model.set_assembled_view(assembled)
+		_clutch.set_cover_assembled(assembled))
 	_panel.dyno_pressed.connect(_on_dyno_pressed)
 	_panel.render_pressed.connect(_on_render_pressed)
 	_stats = ENGINE_STATS_SCRIPT.new()
@@ -237,15 +259,10 @@ func _ready() -> void:
 
 	_audio_renderer = AUDIO_RENDERER_SCRIPT.new()
 	add_child(_audio_renderer)
-	_audio_renderer.render_completed.connect(func(path: String) -> void:
-		_show_render_progress(false)
-		_hud.flash("RENDER SAVED: %s" % [path.get_file()]))
-	_audio_renderer.render_failed.connect(func(msg: String) -> void:
-		_show_render_progress(false)
-		_hud.flash("RENDER FAILED: %s" % [msg]))
+	# F67/F69: the render reports to its own modal card, once. No duplicate toasts every progress tick.
+	_audio_renderer.render_completed.connect(_on_render_finished.bind(true))
+	_audio_renderer.render_failed.connect(_on_render_finished.bind(false))
 	_audio_renderer.render_progress.connect(_on_render_progress)
-	_audio_renderer.render_progress.connect(func(p: float) -> void:
-		_hud.flash("RENDERING: %d%%" % [roundi(p * 100)]))
 
 	_hud = Hud.new()
 	add_child(_hud)
@@ -259,6 +276,10 @@ func _ready() -> void:
 	_pause = preload("res://scenes/pause_menu.tscn").instantiate()
 	add_child(_pause)
 	_pause.probe_requested.connect(_run_frame_probe)
+	_pause.lesson_requested.connect(start_tutorial)
+	_pause.menu_requested.connect(_return_to_menu)
+	_pause.has_unsaved = _panel.has_unsaved_edits
+	_pause.tutorial_running = func() -> bool: return _tutorial != null and is_instance_valid(_tutorial)
 	_pause.resume_requested.connect(func() -> void: _set_paused(false))
 	_pause.quality_changed.connect(_on_quality_changed)
 	_pause.accuracy_changed.connect(_on_accuracy_changed)
@@ -267,10 +288,16 @@ func _ready() -> void:
 	_blur.setup(get_viewport(), _orbit.camera)
 	_pause.blur_toggled.connect(_blur.set_enabled) # off by default
 	_pause.sound_toggled.connect(_on_sound_toggled) # the sound switch lives in Options only
-	var fps := preload("res://scripts/ui/fps_overlay.gd").new()
-	add_child(fps)
-	_pause.fps_toggled.connect(func(on: bool) -> void: fps.shown = on)
+	_fps = preload("res://scripts/ui/fps_overlay.gd").new()
+	add_child(_fps)
+	_pause.fps_toggled.connect(func(on: bool) -> void:
+		_fps_enabled = on
+		_fps.shown = on and not _paused) # F22: the dev strip does not sit live over the pause menu
 	_pause.hud_changed.connect(_hud.set_mode)
+	_pause.hud_style_changed.connect(_hud.set_style)
+	_hud.reserve_changed.connect(_stats.set_bottom_reserve)
+	_hud.reserve_changed.connect(_dyno_view.set_bottom_reserve)
+	_dyno_view.brake_load_changed.connect(func(f: float) -> void: _cell_slider.value = f * 100.0) # the slider's own handler sets the load
 	_pause.fps_cap_changed.connect(_apply_fps_cap)
 	_pause.apply_settings()
 	_touch = TouchControls.new()
@@ -292,17 +319,26 @@ func _ready() -> void:
 	if OS.has_feature("mobile"):
 		_set_setup_open(false)
 	_trace("scene built")
+	if staged:
+		await get_tree().process_frame
 
 	_on_panel_changed()
-	flush_rebuild() # startup wants the bike now, not in 120 ms
+	# The last engine goes on the panel BEFORE the first build, so the bike is built once (the library is ready now, not a frame later). Building
+	# the default engine first and the remembered one after it was two builds, the second inside the first frames.
+	_panel.restore_last_engine()
+	_apply_start_mode()
+	if staged:
+		await flush_rebuild()
+	else:
+		flush_rebuild() # startup wants the bike now, not in 120 ms
 	# A marker file in the app's data folder runs the frame cost probe at start-up, so a measurement
 	# can be taken over USB without tapping through the menu. Nothing creates this file by itself.
 	if FileAccess.file_exists("user://run_probe"):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://run_probe"))
 		_run_frame_probe()
-	# Open with the engine from the previous session: the dropdown already shows that name, so the engine inside
-	# has to be the same one. It waits for the library to load, which lands a frame or two after this.
-	_panel.restore_last_engine()
+	if staged:
+		process_mode = Node.PROCESS_MODE_INHERIT
+		remove_meta("staged_start")
 	_trace("ready done")
 
 
@@ -326,6 +362,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif _paused:
 			pass # the game keys below do nothing while the pause menu is up
+		elif event.keycode == KEY_I: # next page of the dash's info row
+			_hud.cycle_page()
+			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_K:
 			_panel.toggle_kill()
 			get_viewport().set_input_as_handled()
@@ -572,6 +611,10 @@ func _process(delta: float) -> void:
 	# keyboard and the lever's own end can ask for that. The trigger writes clutch_pull and nothing else - handing its
 	# threshold to the sim as clutch_held is what made the clutch stay fully open until the pull came back under it, so
 	# the bite only arrived in the last 30 % of the release.
+	# only when the revs sag below 1.3x idle, so a rider who holds W is not touched and a bike does not creep with the throttle shut:
+	# it is the stall the tutorial's first pull-away must not end in (0.3 open, measured on the Ninja, pulls away from a 1.5 s release)
+	if launch_assist and _sim.gear.gear > 0 and _sim.clutch_pull < 0.95 and _sim.speed < 5.0 and _sim.rpm < 1.3 * spec.idle_target_rpm:
+		_throttle = maxf(_throttle, 0.3)
 	_digital_clutch = key_clutch or _touch_clutch > 0.5
 	_clutch_held = _digital_clutch or Gamepad.clutch_full(pad)
 	_brake_held = KeyboardControls.brake(typing) or _touch_brake or Gamepad.braking(pad)
@@ -612,12 +655,26 @@ func _process(delta: float) -> void:
 		if wants_start and not in_neutral_or_pulled:
 			_hud.flash("PULL CLUTCH OR SHIFT TO NEUTRAL TO START")
 		if wants_start and not _ignition:
-			_hud.flash("KILL SWITCH IS ON: SET IT TO RUN TO START")
+			_hud.flash("IGNITION IS OFF: SET IT TO RUN TO START")
 		# only the Shift key pulls the clutch fully apart; the lever's own pull sets the friction zone through clutch_pull
 		# Get throttle override from ECU (quickshifter cut/blip)
 		# ECU timers advance only in the fixed physics loop.
 		
 		_sim.step(delta, spec, _throttle, _ignition, wants_start and in_neutral_or_pulled, _digital_clutch, _brake_held, _panel.lambda())
+		# State guidance for a dead start. A stall is a self-sustaining engine that then goes out on its own, so
+		# arming reads the same idle-target reference the dyno's idle window and the bike tests use (idle_target_rpm
+		# * 0.8): a start that never caught is never armed, and its death stays silent. One flash per event,
+		# re-armed only once the engine sustains again. Ignition off is the panel hint's job, and cranking means
+		# the player is already doing the recovery, so both disarm instead of nagging.
+		if not _ignition:
+			_stall_armed = false
+		elif wants_start and not _sim.running:
+			_stall_armed = false
+		elif _stall_armed and not _sim.running:
+			_stall_armed = false
+			_hud.flash("ENGINE STALLED: HOLD START TO RESTART")
+		elif _sim.running and _sim.rpm >= spec.idle_target_rpm * 0.8:
+			_stall_armed = true
 		_update_shift_request(delta)
 		if _frame <= 3: _trace("sim stepped")
 		_crank = fmod(_crank + _sim.rpm * 6.0 * delta, 720.0)
@@ -625,10 +682,15 @@ func _process(delta: float) -> void:
 		if _frame <= 3: _trace("drivetrain updated")
 	_model.set_throttle(_throttle)
 	_model.update_crank(_crank)
+	_model.update_boost(_sim.intake.compressor_speed_rpm, _sim.rpm, delta)
 	# the flame and the spark come from the sim's own burn state, after the crank has placed the pistons
 	_model.update_combustion(_sim.cylinders, delta)
 	if _frame <= 3: _trace("engine model updated")
-	_clutch.update(-_crank / spec.primary_ratio, _sim.clutch_engage) # basket turns at primary-reduced speed, with the crank
+	var basket_angle := _gearbox.advance_primary(_sim.rpm, 0.0 if _paused else delta, spec.primary_ratio, _model._rotation_direction)
+	if spec.vehicle_type != "car":
+		var output_wheel_rpm := _sim.speed / EngineSim.tire_radius_m(spec) * 60.0 / TAU
+		_gearbox.advance_transmission(output_wheel_rpm, 0.0 if _paused else delta, _sim.gear.gear, float(_drivetrain._rear_teeth) / _drivetrain._front_teeth, _sim.gearbox_input_omega * 60.0 / TAU, -_model._rotation_direction)
+	_clutch.update(basket_angle, _sim.clutch_engage, _gearbox._mainshaft_angle)
 	_tank.update(_sim.fuel.fraction(), Color(0.2, 0.55, 0.3) if _sim.fuel.kind == "e85" else Color(0.2, 0.4, 0.9))
 	if _frame <= 3: _trace("clutch and tank updated")
 	_sound.rpm = _sim.rpm
@@ -780,7 +842,11 @@ func _shift(up: bool) -> void:
 func _update_vehicle_wheels(delta: float) -> void:
 	var wheel_rpm := _sim.speed / EngineSim.tire_radius_m(spec) * 60.0 / TAU
 	if spec.vehicle_type == "car":
-		_car.update(wheel_rpm, delta)
+		# a driven axle with slipping tyres turns its wheels at their own speeds, not the road's
+		var rear_rpm := Vector2(-1.0, -1.0)
+		if spec.driven_axle_given() and not _sim.axle.all_stuck():
+			rear_rpm = Vector2(_sim.axle.omega[0], _sim.axle.omega[1]) * 60.0 / TAU
+		_car.update(wheel_rpm, delta, rear_rpm)
 	else:
 		# the bars move with the rider's inputs: lever in, twist grip round, clutch lever pulled
 		_drivetrain.update(_crank, wheel_rpm, delta, _sim.brake, _throttle, 1.0 - _sim.clutch_engage)
@@ -832,6 +898,10 @@ func _update_shift_request(delta: float) -> void:
 			target = 0
 		elif before == 2 and not up and _sim.speed < 0.5:
 			target = 0
+		elif before == 1 and not up:
+			# The drum stops below first, exactly as Gearbox.shift_down documents it: neutral sits between first and
+			# second, so one Q from first is the stopper, not neutral. From a stop, E finds neutral above first.
+			target = 1
 	if target < 0 or target > _sim.gear.gear_ratios.size() or target == before:
 		_pending_shift = 0
 		_hud.flash("TOP GEAR" if up else "BOTTOM GEAR")
@@ -854,18 +924,27 @@ func _update_shift_request(delta: float) -> void:
 			_hud.flash("QUICKSHIFT UP" if quick_up else "QUICKSHIFT DOWN")
 			return
 	var clutch_open := _sim.clutch_engage <= 0.1
-	var unloaded := absf(_sim.gearbox_load) <= maxf(0.5, _sim.clutch_capacity(spec) * 0.08)
+	var load_limit := maxf(0.5, _sim.clutch_capacity(spec) * 0.08)
+	var unloaded := absf(_sim.gearbox_load) <= load_limit
+	# Closed-throttle downshift: engine braking (negative load) is the normal state of a decelerating bike, and a clutch-less drop on
+	# the coast side is how the rider shifts, so only a driven (positive) load blocks it. Labelled assumption, not a measured figure.
+	if not up and _throttle <= 0.12 and _sim.gearbox_load <= load_limit:
+		unloaded = true
 	var speed_matched := true
+	var target_rpm := 0.0
 	if target > 0 and (before == 0 or target < before):
 		var target_ratio: float = spec.primary_ratio * float(_sim.gear.gear_ratios[target - 1]) * spec.final_drive
-		var target_rpm := _sim.speed / EngineSim.tire_radius_m(spec) * target_ratio * 60.0 / TAU
+		target_rpm = _sim.speed / EngineSim.tire_radius_m(spec) * target_ratio * 60.0 / TAU
 		speed_matched = absf(_sim.rpm - target_rpm) <= SHIFT_MATCH_RPM
 	var throttle_unloaded := _throttle <= 0.12 or not up
-	if not clutch_open and not up and before > 0 and target > 0 and unloaded and not speed_matched:
-		_shift_target = target
-		_sim.gear.gear = 0
-		_hud.flash("MATCH RPM")
-		return
+	if not clutch_open and not up and before > 0 and target > 0 and not speed_matched:
+		# Never drop to neutral to wait for a blip: with the clutch engaged a downshift slips the clutch while the engine comes up
+		# to speed. Only a shift that would over-rev the engine is refused, and the gear is kept.
+		if target_rpm > spec.redline_rpm * 1.03:
+			_pending_shift = 0
+			_hud.flash("TOO FAST FOR LOWER GEAR")
+			return
+		speed_matched = true
 	if not clutch_open and not (unloaded and speed_matched and throttle_unloaded):
 		return
 	_sim.gear.gear = target
@@ -888,6 +967,9 @@ func _update_shift_request(delta: float) -> void:
 # Phones only: after BACKGROUND_LIMIT_MS in the background the app closes. Android can freeze a backgrounded app, so the time
 # is also checked when it comes back, and the app closes then if the limit has passed.
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST: # Android's Back: pause, and Back again resumes
+		_set_paused(not _paused)
+		return
 	if not OS.has_feature("mobile"):
 		return
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -916,6 +998,7 @@ func _build_cell_panel() -> void:
 	box.add_child(title)
 	var drum := CheckButton.new()
 	drum.text = "Drum on"
+	drum.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # R7/ruling 2: the cell card is outside the panel's own sweep
 	drum.toggled.connect(_set_cell)
 	box.add_child(drum)
 	var load_label := Label.new()
@@ -924,14 +1007,16 @@ func _build_cell_panel() -> void:
 	slider.min_value = 0.0
 	slider.max_value = 100.0
 	slider.value = _cell_load * 100.0
-	slider.custom_minimum_size = Vector2(0, 40)
+	slider.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # R7/ruling 2: 40 was under the 44 px floor
 	box.add_child(slider)
+	_cell_slider = slider
 	var show_load := func(percent: float) -> void:
 		load_label.text = "Brake load %d%%" % int(percent)
 	show_load.call(slider.value)
 	slider.value_changed.connect(func(percent: float) -> void:
 		_cell_load = percent / 100.0
 		show_load.call(percent)
+		_dyno_view.set_brake_load(_cell_load)
 		_apply_cell())
 	var run := Button.new()
 	run.text = "Run dyno sweep"
@@ -981,12 +1066,22 @@ func _apply_cell() -> void:
 
 
 # The dyno test button: starts the automatic test, or stops it when it is already running.
+# The guided first run, and any lesson the pause menu's Lessons list picked (the id keys scripts/tutorial/tutorial.gd LESSONS).
+func start_tutorial(lesson_id := "intro") -> void:
+	if _tutorial != null and is_instance_valid(_tutorial):
+		_tutorial.queue_free()
+	_set_paused(false)
+	_tutorial = TUTORIAL_SCRIPT.new()
+	add_child(_tutorial)
+	_tutorial.start(self, lesson_id)
+
+
 func _on_dyno_pressed() -> void:
 	if _dyno.active():
 		_dyno.cancel()
 		return
 	if not _ignition:
-		_hud.flash("KILL SWITCH IS ON: SET IT TO RUN FOR THE DYNO TEST")
+		_hud.flash("IGNITION IS OFF: SET IT TO RUN FOR THE DYNO TEST")
 		return
 	_pending_shift = 0
 	var selected_preset: int = _panel._preset_button.selected
@@ -1001,10 +1096,10 @@ func _on_dyno_pressed() -> void:
 # engine spec and exhaust layout, so the exported sound matches the live engine.
 func _on_render_pressed() -> void:
 	if not _ignition:
-		_hud.flash("KILL SWITCH IS ON: SET IT TO RUN FOR THE RENDER")
+		_hud.flash("IGNITION IS OFF: SET IT TO RUN FOR THE RENDER")
 		return
 	# Rebuild the current layout now, so the render uses the same pipes as the live engine when the file is chosen
-	_pending_render_layout = ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if spec.vehicle_type == "car" else _drivetrain.rear_axle)
+	_pending_render_layout = ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if spec.vehicle_type == "car" else _drivetrain.rear_axle, _model.exhaust_port_directions(), 0.0 if spec.vehicle_type == "car" else _drivetrain._rear_axle_span, _car if spec.vehicle_type == "car" else null)
 	_build_render_settings()
 	_render_settings.popup_centered()
 
@@ -1015,6 +1110,7 @@ func _build_render_settings() -> void:
 		return
 	_render_settings = ConfirmationDialog.new()
 	_render_settings.title = "Render settings"
+	_render_settings.theme = UiTheme.build()
 	_render_settings.ok_button_text = "Next: choose file"
 	var box := VBoxContainer.new()
 	_render_settings.add_child(box)
@@ -1079,32 +1175,116 @@ func _on_render_file_chosen(path: String) -> void:
 	_audio_renderer.render(spec, _pending_render_layout, _render_duration_box.value, 44100, bit_depth, throttle, "", path)
 
 
-# A small window with a progress bar, shown while the render runs and hidden when it finishes or fails.
+# A small modal card for the render: one title, the bar with the percentage on its row, real padding, and terminal
+# states that stay up until the player closes them (F65-F69). While it is up a scrim dims everything behind it and
+# the popup is exclusive, so no control beneath can change state mid-export.
 func _show_render_progress(on: bool) -> void:
 	if _render_progress_popup == null:
 		_render_progress_popup = PopupPanel.new()
+		_render_progress_popup.theme = UiTheme.build()
+		_render_progress_popup.exclusive = true # F65: background input is blocked for the whole render
+		var margin := MarginContainer.new()
+		margin.add_theme_constant_override("margin_left", UiTheme.SP_4)
+		margin.add_theme_constant_override("margin_right", UiTheme.SP_4)
+		margin.add_theme_constant_override("margin_top", UiTheme.SP_4)
+		margin.add_theme_constant_override("margin_bottom", UiTheme.SP_4) # F68: real card padding
+		_render_progress_popup.add_child(margin)
 		var box := VBoxContainer.new()
-		_render_progress_popup.add_child(box)
-		_render_progress_label = Label.new()
-		_render_progress_label.text = "Rendering engine sound..."
-		box.add_child(_render_progress_label)
+		box.add_theme_constant_override("separation", UiTheme.SP_3)
+		margin.add_child(box)
+		_render_heading = Label.new()
+		_render_heading.theme_type_variation = "Heading"
+		box.add_child(_render_heading)
+		var bar_row := HBoxContainer.new()
+		bar_row.add_theme_constant_override("separation", UiTheme.SP_3)
+		box.add_child(bar_row)
 		_render_progress_bar = ProgressBar.new()
 		_render_progress_bar.min_value = 0.0
 		_render_progress_bar.max_value = 100.0
-		_render_progress_bar.custom_minimum_size = Vector2(360, 24)
-		box.add_child(_render_progress_bar)
+		_render_progress_bar.show_percentage = false
+		_render_progress_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_render_progress_bar.custom_minimum_size = Vector2(420, 12) # F68: a bar that reads as a bar
+		bar_row.add_child(_render_progress_bar)
+		_render_pct = Label.new() # F67: the percent sits right-aligned on the bar row
+		_render_pct.add_theme_font_override("font", UiTheme.font(UiTheme.Face.MONO, 500))
+		_render_pct.add_theme_font_size_override("font_size", 16)
+		bar_row.add_child(_render_pct)
+		_render_note = Label.new()
+		_render_note.theme_type_variation = "Muted"
+		# R9/nit 7: ARBITRARY, not WORD: a long Windows path must wrap anywhere it has to. Word-wrap left
+		# the path clipped at the card edge in the render_done shot.
+		_render_note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		_render_note.custom_minimum_size.x = 380.0
+		box.add_child(_render_note)
+		_render_close = Button.new()
+		_render_close.text = "Close"
+		_render_close.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN)
+		_render_close.visible = false
+		_render_close.pressed.connect(_close_render_progress)
+		box.add_child(_render_close)
+		_render_progress_label = _render_note # kept as the alias older paths and the capture rig set
 		add_child(_render_progress_popup)
+	_set_render_scrim(on)
 	if on:
+		_render_heading.text = "Rendering engine sound"
+		_render_heading.remove_theme_color_override("font_color")
+		_render_note.text = ""
+		_render_close.visible = false
+		_render_progress_bar.visible = true # R9: a fresh run gets its bar back
 		_render_progress_bar.value = 0.0
+		_render_pct.text = "0%"
 		_render_progress_popup.popup_centered()
 	else:
 		_render_progress_popup.hide()
 
 
+func _close_render_progress() -> void:
+	_show_render_progress(false)
+
+
+# F66: the render path (audio_renderer.gd, @physics' file) exposes no cancel hook, so there is no Cancel button here.
+# It will be wired the day the renderer can stop mid-export; a dead button would be worse than none.
+func _on_render_finished(ok: bool, text: String) -> void:
+	if _render_progress_popup == null:
+		return
+	# R9: both terminal states are modal and scrimmed. The failed path used to drop the scrim, so the card
+	# floated on a full-brightness scene while the done path dimmed it — one grammar for one dialog.
+	_render_progress_popup.popup_centered()
+	_set_render_scrim(true)
+	if ok:
+		_render_heading.text = "Sound ready"
+		_render_note.text = "Saved: %s" % text
+		_render_progress_bar.visible = true
+		_render_progress_bar.value = 100.0
+		_render_pct.text = "100%"
+	else:
+		_render_heading.text = "Could not render sound"
+		_render_heading.add_theme_color_override("font_color", UiTheme.KILL_TEXT)
+		_render_note.text = "%s\nPress Render to try again." % text
+		# R9: never a full success bar on a failure. The export stopped; the bar stops existing.
+		_render_progress_bar.visible = false
+		_render_pct.text = ""
+	_render_close.visible = true
+
+
+func _set_render_scrim(on: bool) -> void:
+	if _render_scrim == null:
+		_render_scrim = CanvasLayer.new()
+		_render_scrim.layer = 25
+		var dim := ColorRect.new()
+		dim.color = UiTheme.SCRIM
+		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		_render_scrim.add_child(dim)
+		add_child(_render_scrim)
+	_render_scrim.visible = on
+
+
 func _on_render_progress(progress: float) -> void:
-	if _render_progress_bar != null:
-		_render_progress_bar.value = progress * 100.0
-		_render_progress_label.text = "Rendering engine sound... %d%%" % [int(progress * 100.0)]
+	if _render_progress_bar == null or _render_progress_popup == null or not _render_progress_popup.visible:
+		return
+	_render_progress_bar.value = progress * 100.0
+	_render_pct.text = "%d%%" % roundi(progress * 100.0) # F67: one line of live copy, no ellipsis when determinate
 
 
 func _set_setup_open(open: bool) -> void:
@@ -1112,10 +1292,42 @@ func _set_setup_open(open: bool) -> void:
 	_touch.set_panel_open(open)
 
 
+# What the title screen asked for (root meta "start_mode"): "new" starts the tutorial on the blank engine, "builds" opens the Builds drawer, "tutorial" runs the
+# tutorial; anything else continues on the last engine. The first run always gets the tutorial.
+func _apply_start_mode() -> void:
+	var mode := String(get_tree().root.get_meta("start_mode", "continue"))
+	if get_tree().root.has_meta("start_mode"):
+		get_tree().root.remove_meta("start_mode")
+	if get_tree().current_scene != self and not has_meta("staged_start"): # the loading screen adds the scene itself, and makes it the current one afterwards
+		return
+	# A new engine is a new game: it always starts the tutorial (a guided build on the blank engine). The Tutorial button does too. Continue offers it by
+	# itself only the first time; Builds never does.
+	var tutorial: bool = mode == "tutorial" or mode == "new" or (mode == "continue" and not TUTORIAL_SCRIPT.is_offered())
+	if mode == "new" or tutorial: # both start on the blank engine: it goes on the panel now, so the one build at start-up is the right one
+		var index: int = _panel._preset_ids.find(TUTORIAL_SCRIPT.PRESET)
+		if index >= 0:
+			PanelPresets.select_preset(_panel, index)
+	elif mode == "builds":
+		_set_setup_open(true)
+		_panel.builds_toggle.button_pressed = true
+	if tutorial:
+		start_tutorial.call_deferred()
+
+
+# Back to the title screen. The engine on screen is dropped (saved builds and the last chosen engine stay).
+func _return_to_menu() -> void:
+	Engine.time_scale = 1.0 # a held slow-motion key must not carry over
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
 func _set_paused(on: bool) -> void:
 	_paused = on
 	_sound.stream_paused = on or not _sound_on
 	_pause.visible = on
+	if _fps != null:
+		_fps.shown = _fps_enabled and not on # F22: nothing live reads through the pause screen
+	if _hud != null:
+		_hud.set_paused(on)
 	if on: # a finger or key held when the game pauses must not keep driving the engine
 		_touch_throttle = 0.0
 		_touch_clutch = 0.0
@@ -1140,7 +1352,7 @@ func _on_camera_requested(view: String) -> void:
 		_orbit.target = _model.crank_position()
 		_orbit.distance = maxf(3.5, _model._span * 2.0 + 2.0)
 	elif _car_mode:
-		_orbit.target = Vector3(0.0, 2.0, (_car.front_axle.z + _car.rear_axle.z) * 0.5)
+		_orbit.target = _car.world_point(Vector3(0.0, 2.0, (_car.front_axle.z + _car.rear_axle.z) * 0.5))
 		_orbit.distance = 36.0
 	else:
 		_orbit.target = Vector3(0.0, 1.0, -2.0)
@@ -1160,6 +1372,9 @@ func _on_sound_toggled(on: bool) -> void:
 func _on_panel_changed() -> void:
 	_panel.apply_to(spec)
 	_sound.apply_levels(spec)
+	var tuned_index: int = _panel._preset_button.selected
+	if _panel.sound_changed() and tuned_index >= 0 and tuned_index < _panel._preset_ids.size():
+		SoundTuning.save(str(_panel._preset_ids[tuned_index]), spec)
 	_sim.exhaust_solver = spec.live_exhaust_physics
 	_shift_sensor.upshift_threshold = spec.quickshifter_sensitivity
 	_shift_sensor.downshift_threshold = spec.quickshifter_sensitivity
@@ -1178,19 +1393,30 @@ func flush_rebuild() -> void:
 	if not _rebuild_dirty:
 		return
 	_rebuild_timer.stop()
-	_rebuild_scene()
+	if has_meta("staged_start"): # (an `await` that does not need to wait still costs a frame, so the plain path never executes one)
+		await _rebuild_scene()
+	else:
+		_rebuild_scene()
 
 
+# During the staged start (the loading screen) a frame goes by between the heavy steps of a build, so the loading animation keeps turning.
+# Any other time a rebuild runs straight through, as it always did.
 func _rebuild_scene() -> void:
 	if not _rebuild_dirty:
 		return
 	_rebuild_dirty = false
 	rebuilds_done += 1
-	_model.build(spec)
 	var selected_id := ""
 	var selected_index := _panel._preset_button.selected
 	if selected_index >= 0 and selected_index < _panel._preset_ids.size():
 		selected_id = str(_panel._preset_ids[selected_index]).validate_filename()
+	_model.build_yield = has_meta("staged_start")
+	if _model.build_yield:
+		await _model.build(spec, selected_id)
+		_model.build_yield = false
+		await get_tree().process_frame
+	else:
+		_model.build(spec, selected_id)
 	var is_car := spec.vehicle_type == "car"
 	_drivetrain.visible = not is_car
 	_clutch.visible = not is_car
@@ -1200,7 +1426,7 @@ func _rebuild_scene() -> void:
 	_fuel_line.visible = not is_car
 	_car.visible = is_car
 	if is_car:
-		_car.build(spec, Ground.Y)
+		_car.build(spec, Ground.Y, _model)
 	else:
 		var tank_scene: PackedScene = null
 		if not selected_id.is_empty():
@@ -1216,27 +1442,34 @@ func _rebuild_scene() -> void:
 		_build_cell_equipment()
 		if spec.v3r_style:
 			_drivetrain.add_v3r_bodywork(_tank.outlet_position())
-		_clutch.build(_model.crank_position(), spec, _model.primary_gear_x())
-		_gearbox.build(_model.crank_position(), spec, _model.primary_gear_x())
+		var primary_x: float = -_model.primary_gear_x() if _drivetrain._chain_x < 0.0 else _model.primary_gear_x()
+		_clutch.build(_model.crank_position(), spec, primary_x)
+		_gearbox.build(_model.crank_position(), spec, primary_x, _drivetrain._chain_x, not GearboxModel.CASE_CONFLICTS.has(selected_id))
+		_gearbox.synchronize_primary(_crank, spec.primary_ratio, _model._rotation_direction)
 		_fuel_line.build(_tank.outlet_position(), _model.fuel_feed_positions(), spec.induction)
+		if has_meta("staged_start"):
+			await get_tree().process_frame
 	if is_car != _car_mode:
 		if is_car:
 			_bike_camera_target = _orbit.target
 			_bike_camera_distance = _orbit.distance
-			_orbit.target = Vector3(0.0, 2.0, (_car.front_axle.z + _car.rear_axle.z) * 0.5)
+			_orbit.target = _car.world_point(Vector3(0.0, 2.0, (_car.front_axle.z + _car.rear_axle.z) * 0.5))
 			_orbit.distance = 36.0
 		else:
 			_orbit.target = _bike_camera_target
 			_orbit.distance = _bike_camera_distance
 		_car_mode = is_car
 	# only sound inputs reset the stream, so bore/stroke tweaks don't cut the sound
-	var layout := ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if is_car else _drivetrain.rear_axle)
+	var layout := ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if is_car else _drivetrain.rear_axle, _model.exhaust_port_directions(), 0.0 if is_car else _drivetrain._rear_axle_span, _car if is_car else null)
+	_model.place_boost_on_exhaust(layout)
 	var muffler_scene: PackedScene = null
 	if not selected_id.is_empty():
 		var muffler_path := "res://assets/models/%s/muffler_%s.glb" % [selected_id, spec.muffler_style.validate_filename()]
 		if ResourceLoader.exists(muffler_path, "PackedScene"):
 			muffler_scene = load(muffler_path) as PackedScene
 	_exhaust.build(layout, muffler_scene)
+	if has_meta("staged_start"):
+		await get_tree().process_frame
 	_tail_tip = _tailpipe_tip(layout)
 	# the pipes set the sound, so a layout change of more than a couple of centimetres rebuilds it
 	var path_key := []

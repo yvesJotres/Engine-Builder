@@ -46,7 +46,7 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		cockpit.add_child(yoke)
 	# The fork clamps: the bosses each tube actually passes through, with pinch bolts on the front face. A yoke slab on
 	# its own grips nothing - a real triple clamp has a bored boss per leg with a bolt through the split.
-	var front: Vector3 = host._front_wheel.global_position
+	var front: Vector3 = host._front_wheel.position # local, not global: this runs before the wheel is in the tree
 	for item in [["Top", 0.44, -0.16, 0.30], ["Bottom", 0.10, -0.20, 0.26]]:
 		for side in [-1.0, 1.0]:
 			var tag := "Left" if side < 0.0 else "Right"

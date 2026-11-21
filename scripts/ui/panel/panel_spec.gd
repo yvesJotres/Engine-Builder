@@ -14,7 +14,9 @@ const SPECIAL_SPIN := {
 	"qs_cut_base": "/1000", # milliseconds to seconds
 	"qs_blip_time": "/1000",# milliseconds to seconds
 }
+const IrLibrary := preload("res://scripts/audio/ir_library.gd")
 const SPECIAL_OPTION := {
+	"exhaust_ir_path": "ir_path",
 	"twin": "custom",       # custom_pin if "Custom", else the item text as float
 	"intake_display": "conditional", # velocity_stack only if injection + four_stroke
 	"live_exhaust_physics": "selected_eq_1",
@@ -28,15 +30,39 @@ const SPECIAL_TOGGLE := {
 	"slipper_clutch": "selected_eq_1",
 }
 
+const OIL_PRESSURE_FIELDS := ["oil_pressure_enabled", "oil_pump_ratio", "oil_pump_displacement_m3_rev", "oil_pump_efficiency", "oil_viscosity_pa_s", "oil_viscosity_min_c", "oil_viscosity_max_c", "oil_gallery_conductance_m3_s_pa", "oil_relief_pressure_pa", "oil_relief_conductance_m3_s_pa"]
+
 # Copies the panel's values into the engine spec.
 static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
-	# ---- 1. Settings pass: vehicle and drivetrain settings from preset/settings ----
 	var default_spec := EngineSpec.new()
+	# ---- 0. Start from the preset ----
+	# The panel has a control for some of a preset's fields and the lists below carry a few more. Every other field a preset gives
+	# (a turbo's sizing and wastegate, the header's primary pipe, a car's layout) used to be dropped on the way, and the engine in
+	# the game then ran on EngineSpec's defaults for them: the Bugatti W16 lost its wastegate and header and stalled at throttle
+	# release in the game while the same preset ran in a test. So the spec starts as the preset says, and the passes below overwrite
+	# what the panel owns. A field the previous preset gave and this one does not goes back to its default, so a bike does not
+	# inherit a car's turbo.
+	var spec_fields := {}
+	for prop in spec.get_property_list():
+		if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			spec_fields[prop.name] = true
+	for key in spec.get_meta("preset_fields", []):
+		if spec_fields.has(key) and not panel._vehicle_settings.has(key):
+			spec.set(key, default_spec.get(key))
+	var given: Array = []
+	for key in panel._vehicle_settings:
+		if spec_fields.has(key) and panel._vehicle_settings[key] != null:
+			spec.set(key, panel._vehicle_settings[key])
+			given.append(key)
+	spec.set_meta("preset_fields", given)
+	# ---- 1. Settings pass: vehicle and drivetrain settings from preset/settings ----
 	# The panel's own settings exist once a preset or a saved build is chosen. A preset that says nothing about a
 	# vehicle setting must not inherit the previous engine's: a bike would come back as the last car.
 	for key in ["vehicle_type", "transmission_type", "wheelbase_mm", "wheel_radius_m", "vehicle_length_mm", "vehicle_width_mm", "vehicle_height_mm", "front_track_mm", "rear_track_mm", "front_wheel_radius_m", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in", "fuel_capacity_l", "drag_area_m2", "electric_compressor", "intake_area_scale", "manifold_volume_scale", "clutch_capacity_nm", "ecu_binary", "has_quickshifter", "has_launch_control", "has_abs", "has_traction_control"]:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
-	for key in ["throttle_bore_mm", "throttle_count", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider"]:
+	for key in ["throttle_bore_mm", "throttle_count", "individual_throttles", "throttle_body_length_mm", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider", "wall_heat_capacity_j_k", "coolant_heat_capacity_j_k", "wall_coolant_conductance_w_k", "radiator_conductance_w_k", "oil_heat_capacity_j_k", "oil_cooler_conductance_w_k", "flywheel_draw_diameter_mm"]:
+		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
+	for key in OIL_PRESSURE_FIELDS:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
 	spec.v3r_style = bool(panel._vehicle_settings.get("v3r_style", false))
 
@@ -47,6 +73,12 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 			continue
 		var control: Control = panel._controls[key]
 		var spec_field: String = def.spec_field
+		# The crank-pin dropdown and the custom-pin spinner both write twin_pin_deg. The spinner owns it only when the dropdown says
+		# Custom; otherwise its stale value (clamped to its 359 maximum, so a 360 degree preset came out as 359) overwrote the dropdown's.
+		if key == "custom_pin":
+			var twin_option: OptionButton = panel._controls["twin"]
+			if twin_option.get_item_text(twin_option.selected) != "Custom":
+				continue
 		if (def.type == "spin"):
 			var value: float = (control as SpinBox).value
 			if SPECIAL_SPIN.has(key):
@@ -67,17 +99,20 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 					value = custom_pin.value if twin.get_item_text(twin.selected) == "Custom" else float(twin.get_item_text(twin.selected))
 				elif mode == "conditional":
 					var induction: String = str(panel._vehicle_settings.get("induction", "injection"))
-					var stroke_type: String = panel._controls["stroke_type"].get_item_text(panel._controls["stroke_type"].selected)
+					# F33: read the stored value through the display mapping, never the on-screen word
+					var stroke_type: String = PanelSchema.raw("stroke_type", panel._controls["stroke_type"].get_item_text(panel._controls["stroke_type"].selected))
 					value = "velocity_stack" if option.selected == 1 and induction == "injection" and stroke_type == "four_stroke" else "stock"
 				elif mode == "selected_eq_1":
 					value = option.selected == 1
+				elif mode == "ir_path":
+					value = IrLibrary.path_of(option.get_item_text(option.selected))
 				elif mode == "fuel_kind":
 					var idx: int = option.selected
 					value = FuelTank.KINDS[idx] if idx >= 0 and idx < FuelTank.KINDS.size() else "ron95"
 				else:
-					value = option.get_item_text(option.selected)
+					value = PanelSchema.raw(key, option.get_item_text(option.selected)) # F33: the stored value, whatever the screen word is
 			else:
-				value = option.get_item_text(option.selected)
+				value = PanelSchema.raw(key, option.get_item_text(option.selected))
 			spec.set(spec_field, value)
 		elif (def.type == "toggle"):
 			var toggle: ToggleSwitch = control as ToggleSwitch
@@ -113,11 +148,14 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 	spec.shared_v_crankpins = spec.layout == "V" and panel._controls["shared_pins"].selected == 1
 	spec.vehicle_kg = panel.vehicle_kg
 	spec.primary_ratio = panel.primary_ratio
+	spec.primary_crank_teeth = int(panel._vehicle_settings.get("primary_crank_teeth", default_spec.primary_crank_teeth))
 	spec.final_drive = panel.final_drive
 	spec.gear_ratios = panel.gear_ratios
+	spec.gearbox_main_tooth_counts = panel._vehicle_settings.get("gearbox_main_tooth_counts", [])
+	spec.gearbox_counter_tooth_counts = panel._vehicle_settings.get("gearbox_counter_tooth_counts", [])
 
 	# Valve timing only applies to four-stroke engines
-	var panel_stroke_type: String = panel._controls["stroke_type"].get_item_text(panel._controls["stroke_type"].selected)
+	var panel_stroke_type: String = PanelSchema.raw("stroke_type", panel._controls["stroke_type"].get_item_text(panel._controls["stroke_type"].selected))
 	if panel_stroke_type == "four_stroke":
 		spec.intake_duration_deg = panel._controls["in_dur"].value
 		spec.intake_lift_mm = panel._controls["in_lift"].value
@@ -143,7 +181,7 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 		spec.exhaust_lift_curve = panel._vehicle_settings.get("exhaust_lift_curve", [])
 
 	# ---- Sound levels (global, not per-build) ----
-	for key in ["sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_rasp", "sound_intake"]:
+	for key in ["sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_rasp", "sound_intake", "sound_mic_exhaust_m", "sound_mic_engine_m", "sound_ir_amount", "sound_tone_low_db", "sound_tone_high_db"]:
 		spec.set(key, panel._controls[key].value)
 
 	# ---- Quickshifter cut profile (complex logic, not schema-driven) ----

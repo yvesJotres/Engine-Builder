@@ -4,6 +4,8 @@ extends RefCounted
 # PanelPresets: panel_presets.gd, moved out of ControlPanel. Each function takes the panel first and works on its members.
 
 # The engine that was applied last, so the game opens with it again.
+const IrLibrary := preload("res://scripts/audio/ir_library.gd")
+const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 const LAST_ENGINE_FILE := "user://last_engine.cfg"
 
 
@@ -74,6 +76,8 @@ static func select_preset(panel: ControlPanel, index: int) -> void:
 			elif key == "intake_display":
 				var label: String = "Velocity stack" if str(value) == "velocity_stack" else "Stock"
 				panel._select_text(option, label)
+			elif key == "exhaust_ir_path":
+				option.select(maxi(IrLibrary.items().find(IrLibrary.label_of(str(value) if value != null else "")), 0))
 			elif key == "live_exhaust_physics":
 				option.select(1 if (value != null and bool(value)) else 0)
 			else:
@@ -114,6 +118,11 @@ static func select_preset(panel: ControlPanel, index: int) -> void:
 	panel.final_drive = p.get("final_drive", 3.0)
 	panel.gear_ratios = p.get("gear_ratios", Gearbox.ratios())
 
+	# the owner's saved sound tuning for this preset, if any: the sound controls above were just reset to their defaults
+	SoundTuning.restore(panel, id)
+
 	panel._refresh_feature_switches()
 	panel._refresh_twin() # set_quiet does not signal, so update the crank-pin row here
+	panel._refresh_displacement() # and the displacement readout
+	panel._set_baseline() # what the preset set is what "changed" is measured against
 	panel.changed.emit()

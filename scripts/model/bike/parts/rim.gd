@@ -1,0 +1,188 @@
+class_name BikeRim
+extends RefCounted
+
+# A cast motorcycle wheel: a barrel with a real drop centre and bead lips, five tapered spokes and a hub with a bearing
+# bore. The model it replaces was two TorusMesh rings, so the wheel had no spokes at all and the brake disc looked like it
+# floated.
+#
+# Scene units; `rim_r` is the bead seat radius, `rim_w` the barrel width across the beads, and both come from the tyre
+# fitment table (BikeTyre.rim_width), so a 150/60-17 rear sits on a 114.3 mm barrel and a 110/70-17 front on 76.2 mm.
+#
+# The barrel's section is what makes a rim read as a rim: a lip standing proud of the bead seat, the bead seat itself, then
+# the drop centre well below it - which is what lets a tyre be fitted over the flange.
+
+const SPOKES := 5
+const BARREL_STEPS := 64
+
+# Barrel section: (radial offset from the bead seat, half width as a share of the barrel width), one side only.
+const BARREL_SECTION := [
+	Vector2(0.014, 0.500), # flange lip, proud of the bead seat
+	Vector2(0.006, 0.470), # lip rolls back in
+	Vector2(0.000, 0.400), # bead seat
+	Vector2(-0.026, 0.300), # drop centre wall
+	Vector2(-0.042, 0.120), # drop centre floor
+	Vector2(-0.042, 0.000),
+]
+
+
+static func build(rim_r: float, rim_w: float, hub_r: float, mat: Material, dark: Material, split_spokes := false) -> Node3D:
+	var group := Node3D.new()
+	group.name = "Rim"
+	var barrel := MeshInstance3D.new()
+	barrel.name = "RimBarrel"
+	barrel.mesh = barrel_mesh(rim_r, rim_w)
+	barrel.material_override = mat
+	group.add_child(barrel)
+	# five tapered spokes, from the hub out to the barrel's drop centre
+	for i in SPOKES:
+		for branch in ([-1, 1] if split_spokes else [0]):
+			var spoke := MeshInstance3D.new()
+			spoke.name = "RimSpoke%d_%d" % [i, branch] if split_spokes else "RimSpoke%d" % i
+			spoke.mesh = _spoke_mesh(hub_r, rim_r - 0.025, rim_w * 0.19, rim_w * 0.13,
+				rim_w * (0.23 if split_spokes else 0.46), rim_w * (0.14 if split_spokes else 0.27),
+				float(branch) * rim_w * 0.19)
+			spoke.material_override = mat
+			spoke.rotation.x = TAU * float(i) / float(SPOKES)
+			group.add_child(spoke)
+	# the hub, with a bearing bore through it
+	var hub := MeshInstance3D.new()
+	hub.name = "RimHub"
+	var hub_mesh := CylinderMesh.new()
+	hub_mesh.top_radius = hub_r
+	hub_mesh.bottom_radius = hub_r * 0.94
+	hub_mesh.height = rim_w * 0.60
+	hub_mesh.radial_segments = 24
+	hub.mesh = hub_mesh
+	hub.rotation.z = PI * 0.5
+	hub.material_override = dark
+	group.add_child(hub)
+	var bore := MeshInstance3D.new()
+	bore.name = "RimBore"
+	var bore_mesh := CylinderMesh.new()
+	bore_mesh.top_radius = hub_r * 0.44
+	bore_mesh.bottom_radius = hub_r * 0.44
+	bore_mesh.height = rim_w * 0.70
+	bore_mesh.radial_segments = 16
+	bore.mesh = bore_mesh
+	bore.rotation.z = PI * 0.5
+	bore.material_override = Materials.unlit()
+	group.add_child(bore)
+	# the valve stem, on the barrel between two spokes where one actually is
+	var valve := MeshInstance3D.new()
+	valve.name = "ValveStem"
+	var valve_mesh := CylinderMesh.new()
+	valve_mesh.top_radius = 0.011
+	valve_mesh.bottom_radius = 0.011
+	valve_mesh.height = 0.10
+	valve_mesh.radial_segments = 8
+	valve.mesh = valve_mesh
+	valve.rotation.x = 0.63 # the stem points out of the barrel, between two spokes
+	valve.position = Vector3(0.0, (rim_r - 0.05) * cos(0.63), (rim_r - 0.05) * sin(0.63))
+	valve.material_override = Materials.steel()
+	group.add_child(valve)
+	return group
+
+
+# The barrel: a section with a wall thickness, revolved about the wheel's X axle. The section is a *closed* loop - the
+# outside contour out to the bead lip, then the inside contour back - so the result is a hollow shell with real wall
+# thickness. Emitting both windings of a single-sided surface instead (as this did first) makes the trough read as a solid
+# white plate from any three-quarter angle, which is exactly what it looked like.
+static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022) -> ArrayMesh:
+	# (width, radius) round the section, one side, then mirrored to the other bead
+	var half := PackedVector2Array()
+	for p in BARREL_SECTION:
+		half.append(Vector2(p.y * rim_w, rim_r + p.x))
+	var contour := PackedVector2Array()
+	for p in half:
+		contour.append(p)
+	for i in range(half.size() - 2, -1, -1):
+		contour.append(Vector2(-half[i].x, half[i].y))
+	# close the loop with the inner wall, so the shell is watertight and reads as metal rather than paper
+	var loop := PackedVector2Array()
+	for p in contour:
+		loop.append(p)
+	for i in range(contour.size() - 1, -1, -1):
+		loop.append(Vector2(contour[i].x, contour[i].y - wall))
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var steps := BARREL_STEPS
+	var rows := loop.size()
+	for i in rows:
+		var radial: float = loop[i].y
+		var across: float = loop[i].x
+		for s in steps:
+			var ang := TAU * float(s) / float(steps)
+			verts.append(Vector3(across, cos(ang) * radial, sin(ang) * radial))
+	for i in rows:
+		var prev: Vector2 = loop[(i - 1 + rows) % rows]
+		var next: Vector2 = loop[(i + 1) % rows]
+		var tangent := Vector2(next.x - prev.x, next.y - prev.y)
+		# the section runs anticlockwise, so the outward normal is the tangent turned a quarter turn
+		var n := Vector2(tangent.y, -tangent.x).normalized() if tangent.length() > 1e-6 else Vector2(0.0, 1.0)
+		for s in steps:
+			var ang := TAU * float(s) / float(steps)
+			normals.append(Vector3(n.x, cos(ang) * n.y, sin(ang) * n.y))
+	for i in rows:
+		var i2 := (i + 1) % rows
+		for s in steps:
+			var s2 := (s + 1) % steps
+			var a := i * steps + s
+			var b := i * steps + s2
+			var c := i2 * steps + s
+			var d := i2 * steps + s2
+			indices.append_array([a, c, b, b, c, d])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+# One spoke: a tapered prism running out from the hub to the barrel, root wide and tip narrow, so it reads as cast rather
+# than as a stick. Built along +Y and rotated into place by the caller.
+# `thick_root`/`thick_tip` are across the wheel (along the axle), `width_root`/`width_tip` are tangential - a cast spoke is
+# a blade that is deep in the wheel's plane and thin across it, and having those two the wrong way round makes a fin.
+static func _spoke_mesh(hub_r: float, tip_r: float, thick_root: float, thick_tip: float, width_root: float,
+		width_tip: float, tip_offset := 0.0) -> ArrayMesh:
+	var root := Vector3(0.0, hub_r * 0.85, 0.0)
+	var tip := Vector3(0.0, tip_r, tip_offset)
+	var corners := []
+	for p in [[root, thick_root, width_root], [tip, thick_tip, width_tip]]:
+		var at: Vector3 = p[0]
+		var thick: float = p[1]
+		var w: float = p[2]
+		corners.append([at + Vector3(-thick * 0.5, 0.0, -w * 0.5), at + Vector3(thick * 0.5, 0.0, -w * 0.5),
+			at + Vector3(thick * 0.5, 0.0, w * 0.5), at + Vector3(-thick * 0.5, 0.0, w * 0.5)])
+	var all := []
+	all.append_array(corners[0])
+	all.append_array(corners[1])
+	var faces := [[0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2], [0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5],
+		[0, 3, 2], [0, 2, 1], [4, 5, 6], [4, 6, 7]]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for face in faces:
+		var a: Vector3 = all[face[0]]
+		var b: Vector3 = all[face[1]]
+		var c: Vector3 = all[face[2]]
+		var n := (b - a).cross(c - a)
+		if n.length() < 1e-9:
+			continue
+		n = n.normalized()
+		var base := verts.size()
+		for p in [a, b, c]:
+			verts.append(p)
+			normals.append(n)
+		indices.append_array([base, base + 1, base + 2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh

@@ -29,11 +29,16 @@ const BRACE_W := 0.18
 
 
 static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float, frame_half_width: float,
-		steel: Material, dark: Material) -> void:
+		steel: Material, dark: Material, clear_x := 0.0) -> void:
+	# `clear_x` is how far out the drive-side arm has to sit so that it passes *outside* the chain and the rear sprocket,
+	# which is how a real swingarm is laid out: the chain runs in the gap between the arm and the wheel, not through the arm.
 	for side in [-1.0, 1.0]:
 		var tag := str(int(side))
 		var start := Vector3(side * (frame_half_width - 0.06), pivot.y, pivot.z) # inside the frame, not on its skin
-		var axle_x: float = side * (rear_half + AXLE_SETBACK)
+		var axle_out: float = rear_half + AXLE_SETBACK
+		if side * clear_x > 0.0:
+			axle_out = maxf(axle_out, absf(clear_x))
+		var axle_x: float = side * axle_out
 		var elbow := Vector3(axle_x, pivot.y - 0.06, lerpf(pivot.z, rear.z, ELBOW_AT))
 		var end := Vector3(axle_x, rear.y, rear.z)
 
