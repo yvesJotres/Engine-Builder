@@ -12,6 +12,7 @@
     "fire_deg": [0.0, 180.0, 540.0, 360.0],
     "throttle_bore_mm": 52.0,
     "throttle_count": 4,
+    "individual_throttles": true,
     "runner_bore_mm": 52.0,
     "vehicle_kg": 201.0,
     "vehicle_mass_includes_rider": false,
@@ -34,19 +35,26 @@
     "rod_big_fraction": 0.4,
     "balancer_kg": 0.2,
     "flywheel_kg": 3.6,
+    "flywheel_draw_diameter_mm": 125.0,
     "flywheel_radius_mm": 103.2
   },
   "valvetrain": {
     "header_primary_mm": 39.0,
-    "runner_length_m": 0.117,
+    "runner_length_m": 0.132,
     "intake_valve_mm": 32.5,
     "exhaust_valve_mm": 28.5,
-    "intake_centre_deg": 470.0,
+    "intake_centre_deg": 470,
     "intake_duration_deg": 256.5,
     "intake_lift_mm": 10.0,
-    "exhaust_centre_deg": 250.0,
+    "exhaust_centre_deg": 250,
     "exhaust_duration_deg": 256.5,
-    "exhaust_lift_mm": 10.0
+    "exhaust_lift_mm": 10.0,
+    "intake_port_throat_mm2": 1256.0,
+    "intake_port_loss_k": 0.7,
+    "catalyst_length_mm": 165.0,
+    "muffler_diameter_mm": 86.6,
+    "muffler_length_mm": 380.0,
+    "exhaust_valve": true
   },
   "drivetrain": {
     "redline_rpm": 15000.0,
@@ -56,7 +64,7 @@
     "primary_ratio": 1.630,
     "final_drive": 2.500,
     "gear_ratios": [2.615, 2.058, 1.700, 1.478, 1.333, 1.214],
-    "header": "stock",
+    "header": "4-2-1",
     "fuel": "ron95",
     "fuel_capacity_l": 16.1,
     "clutch_capacity_nm": 200.0,
@@ -78,10 +86,17 @@
   },
   "ecu": {"binary_path": ""},
   "metadata": {
-    "revision": 1,
+    "revision": 2,
     "year": 2020,
     "region": "Europe",
+    "port_geometry_basis": "intake_port_throat_mm2 1256 = two throats of 0.87 x 32.5 mm published intake valve head (28.3 mm dia each; standard racing-port throat ratio, Blair). intake_port_loss_k 0.7 = shaped production-port estimate. Legacy model default (981.7 mm2, K=1.5) was a small-engine estimate that choked this head at high rpm. Cam timing: HELD at the provisional street estimate - the factory-faithful HRC-2024 fit stalls closed-throttle idle in the mean-backpressure model; see estimates.G1_cam_card.",
+    "estimates": {
+      "G1_cam_card": "MODELLING GAP - derived but NOT shipped. Derivation: adopt HRC-2024 SB events IN 18BTDC/48ABDC, EX 48BBDC/9ATDC as the 20YM card (22YM release E22 revises ports/airbox/funnel/exhaust but NOT timing; 24YM timing revision unpublished, no adjustment fabricated). Card events are at 1.00 mm ACTUAL valve lift (dial-on-camshaft check 1.16 minus 0.16 clearance IN, 1.30 minus 0.30 EX; brief E1). Fitted to the model's raised-cosine lobe + quintic seat ramps (10 mm peak, 1.14 seat/050 convention): intake_duration_050 238.95 / seat 272.4 / centre 465; exhaust_duration_050 230.21 / seat 262.44 / centre 250.5; lift at the card angles reproduces 1.00 mm within 0.01 mm (verified in tests/unit/exhaust/fireblade_estimate_test.gd on a local spec). WHY NOT SHIPPED: that fit gives 52.9 deg seat overlap (27.0 deg at 1 mm, matching the card) and STALLS closed-throttle idle at t=2.8 s (tools/diagnostics/idle_ablation_probe.gd, reports/fireblade_calibration/round3/idle_ablation.log), while the provisional street cam (36.5 deg seat / 11.6 deg at 1 mm) idles 1205+-18 rpm. The SC77 STREET card (62MKF00: IN 17/50, EX 43.5/11.5 at 1 mm) has 28.5 deg overlap at 1 mm - MORE than the HRC card - so any factory-faithful card stalls this mean-backpressure idle model, which has no reversion damping or idle-air bypass. The provisional cam idles only because it is artificially mild. Shipped preset therefore HOLDS the provisional street cam (470/256.5, 250/256.5, lift 10/10 mm ESTIMATE L/D=0.308 in the 0.28-0.33 class, +-1 mm); G1 closes only with a reversion-capable gas-exchange model (the unvalidated 1D solver, docs/physics-validation.md). Sources: brief E1/E20/E22; HRC 2024 SB manual cam card; ManualsLib 3574401 (62MKF00).",
+      "G2_exhaust_valve": "ESTIMATE: exhaust_valve=true; schedule and closed-area derivation in scripts/exhaust/exhaust_valve.gd. Existence: Honda stopper patent JP7644841B2 (valve held fully closed at low rpm/low load) + 2019-10-16 press release (Ti end-can exhaust valve). No-load branch closed through 7250 rpm = SC82 JDM proximity-noise test point (TSR/JMCA certification listings, 102 dB at 7250 rpm, 20YM+22YM); high-load branch opens 4500+-500 rpm from the owner-observed 4th-gear 88 km/h = 4830 rpm (yamamotosinya.livedoor.blog 2021-05-12, 200/55-17, ratios 1.630/1.478/2.500). Closed effective area from continuity at threshold flow with assumed 20+-10 kPa mean drop (stock-can restriction class). Mean-path pumping restriction only; the patent's wave/residual torque mechanism needs the unvalidated 1D solver (docs/physics-validation.md).",
+      "G3_exhaust_geometry": "ESTIMATE: header 4-2-1 (2019-10-16 press, brief E10); primary ID 39 mm retained (pre-existing sourced estimate, +-3 mm); catalyst_length_mm 165 = generic SC77-class 155 mm canister + the documented +10 mm catalyst delta vs SC77 (E10), +-15 mm; muffler_diameter_mm 86.6 x muffler_length_mm 380: volume 2.24 L = 0.62 x 3.61 L generic stock can from the documented -38% system volume (E10), length held at the stock 380 mm because no length delta is published, diameter x sqrt(0.62); tolerances +-5 mm dia / +-40 mm length. The free SC77 shop manual (62MKF00, ManualsLib 3574401) publishes no exhaust pipe dimensions, so the absolute baseline is the layout's generic litre-class can, itself an estimate.",
+      "G4_runner_length": "ESTIMATE: runner_length_m 0.132 = shipped 0.117 m (22YM state) + 15 mm reverting the documented 22YM funnel shortening (E22) to the 20YM state, +-15 mm. Consistency check, not a fit: implied SC77 runner 158 mm at the SC77 manual's 48 mm throttle body (62MKF00 p12) gives port-volume ratio (52/48)^2 x (117/158) = 0.869, matching the documented -13% port volume (E6) within 0.1%."
+    },
     "source": "Honda 2020 EICMA release and first-generation SC82 press/owner specifications; BSD/Bennetts 2020 UK stock rear-wheel dyno",
-    "notes": "European 2020 specification: 81 x 48.5 mm, compression 13.0, four 52 mm throttles, 32.5/28.5 mm valve heads, 201 kg curb mass, 1455 mm wheelbase, 120/70-17 and 200/55-17 tyres. Honda reference 160 kW at 14500 rpm and 113 Nm at 12500 rpm. Japanese release lists compression 13.2; do not mix that market into this preset. SP has standard up/down quickshifter, ABS, HSTC, Start Mode and slipper clutch; simulator interventions approximate the equipment. Cam lift 10/10 mm, 110-degree centres and 225 degrees at 0.050 inch (256.5 degrees estimated seat duration) are provisional engine-sim cbr1000.mr inputs, NOT verified stock SC82 cam measurements. Runner equivalent bore 52 mm is an ESTIMATE from butterfly size, not measured port taper. Default runner length/port volume, piston/rod/flywheel/wheel masses, slant, clutch 200 Nm crank capacity, drag area 0.35 m2, limiter 15000 rpm and shift timings are estimates. Honda's quoted Cd 0.270 is dimensionless and is NOT the drag area; no measured frontal area is available. No ECU binary or guessed US throttle restriction is used. Online reference is the UK base RR-R stock powertrain (shared with SP), 199.76 wheel hp at 13900 rpm and 78.96 lb-ft at 12500 rpm, DIN corrected, fourth gear. Estimated wheel output uses the simulator's existing 93% drivetrain efficiency. Sources: https://global.honda/en/newsroom/news/2019/2191105aeng.html ; https://hondanews.ca/en-CA/hci-power/releases/release-b6701d6c6a3ec3934c67bf479d61e09a21b3cd41-2020-honda-cbr1000rr-r-fireblade-sp ; https://global.honda/jp/news/2020/2200305-cbr1000rr-r.html ; https://www.bennetts.co.uk/bikesocial/reviews/bikes/honda/honda-cbr1000rr-r-fireblade-sp-2020-review-price-spec"
+    "notes": "European 2020 specification: 81 x 48.5 mm, compression 13.0, four 52 mm throttles, 32.5/28.5 mm valve heads, 201 kg curb mass, 1455 mm wheelbase, 120/70-17 and 200/55-17 tyres. Honda reference 160 kW at 14500 rpm and 113 Nm at 12500 rpm. Japanese release lists compression 13.2; do not mix that market into this preset. SP has standard up/down quickshifter, ABS, HSTC, Start Mode and slipper clutch; simulator interventions approximate the equipment. Round 3 (t_09aa4923): exhaust valve schedule, header/can geometry and runner length are factory-derived ESTIMATEs (metadata.estimates G2-G4); the G1 cam card was derived from the HRC-2024 events but NOT shipped because it stalls closed-throttle idle in the mean-backpressure model (metadata.estimates.G1_cam_card, reports/fireblade_calibration/round3/). None is fitted to the dyno curve. The provisional engine-sim cbr1000.mr cam (110-degree centres, 225 deg at 0.050 inch) is retained pending a reversion-capable gas-exchange model. Runner equivalent bore 52 mm is an ESTIMATE from butterfly size, not measured port taper. Piston/rod/flywheel/wheel masses, slant, clutch 200 Nm crank capacity, drag area 0.35 m2, limiter 15000 rpm and shift timings are estimates. Honda's quoted Cd 0.270 is dimensionless and is NOT the drag area; no measured frontal area is available. No ECU binary or guessed US throttle restriction is used. Online reference is the UK base RR-R stock powertrain (shared with SP), 199.76 wheel hp at 13900 rpm and 78.96 lb-ft at 12500 rpm, DIN corrected, fourth gear. Estimated wheel output uses the simulator's existing 93% drivetrain efficiency. Sources: https://global.honda/en/newsroom/news/2019/2191105aeng.html ; https://hondanews.ca/en-CA/hci-power/releases/release-b6701d6c6a3ec3934c67bf479d61e09a21b3cd41-2020-honda-cbr1000rr-r-fireblade-sp ; https://global.honda/jp/news/2020/2200305-cbr1000rr-r.html ; https://www.bennetts.co.uk/bikesocial/reviews/bikes/honda/honda-cbr1000rr-r-fireblade-sp-2020-review-price-spec ; https://www.manualslib.com/manual/3574401/Honda-Cbr1000rr-2016.html ; https://yamamotosinya.livedoor.blog/archives/52562919.html"
   }
 }
