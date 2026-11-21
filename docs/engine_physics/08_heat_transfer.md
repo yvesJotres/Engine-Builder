@@ -12,7 +12,7 @@ Original: G. Woschni, "A universally applicable equation for the instantaneous h
 
 **Heat transfer coefficient (SI units):**
 
-h = 3.26 · B^(−0.2) · p^0.8 · T^(−0.55) · w^0.8 [S. B in m, p in kPa, T in K, w in m/s, h in W/(m²·K). Qasemian and Rezaei (2020) list the original prefactor as X5 = 0.013 with the pressure in Pa, and 3.26 × (1000)^(−0.8) = 0.0130, so the two agree once the units are converted. The original SAE 670931 text was not reachable.]
+h = 3.26 · B^(−0.2) · p^0.8 · T^(−0.55) · w^0.8 [S. B in m, p in kPa, T in K, w in m/s, h in W/(m²·K). Qasemian and Rezaei (2020) list the original prefactor as X5 = 0.013, but do not explicitly state its pressure unit beside the correlation. If it uses Pa, 3.26 × (1000)^(−0.8) = 0.0130, so the values agree within rounding. The unit assumption and original SAE 670931 text remain unverified.]
 
 In the paper's Pa form, the same equation is h = 0.013 · B^(−0.2) · P^0.8 · T^(−0.55) · w^0.8 with P in Pa [S].
 

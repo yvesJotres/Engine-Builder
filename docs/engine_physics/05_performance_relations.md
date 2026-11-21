@@ -2,6 +2,8 @@
 
 [Index](README.md) · Physics reference
 
+Unless stated otherwise, V_d is total engine displacement in m³, N is crankshaft speed in rpm, pressure is in Pa, power in W, and mass flow in kg/s. IMEP and work must cover the same cycle and cylinders. Use net indicated work when comparing IMEP with brake work so pumping work is included.
+
 **Indicated mean effective pressure (IMEP):** IMEP = W_i / V_d, where W_i is the indicated work per cycle [D].
 
 **Brake mean effective pressure (BMEP):** BMEP = W_b / V_d, where W_b is the brake work per cycle [D].
