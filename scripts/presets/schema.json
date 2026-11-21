@@ -62,6 +62,33 @@
         ,"transfer_port_area_mm2": { "type": "number", "minimum": 0 }
         ,"exhaust_port_area_mm2": { "type": "number", "minimum": 0 }
         ,"intake_port_area_mm2": { "type": "number", "minimum": 0 }
+        ,"exhaust_anchors": {
+          "type": "object",
+          "description": "Optional collector/muffler placement anchors (t_05f22338). Absent = automatic layout, byte-identical. position_m is metres, engine-local: origin at the crank centre, axes parallel to the scene axes (+y up, +z toward the front wheel). Axes are unit-direction flow axes (collector outlet, muffler inlet->outlet); omitted axis keeps the default direction. The layout answers with a per-leg anchor_report; failed legs are reported, never silently rerouted. Full schema note: docs/engine_physics/21_exhaust_anchors.md.",
+          "additionalProperties": false,
+          "properties": {
+            "collector": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["position_m"],
+              "properties": {
+                "position_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "outlet_axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "part": { "type": "string", "enum": ["stock"] }
+              }
+            },
+            "muffler": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["position_m"],
+              "properties": {
+                "position_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "part": { "type": "string", "enum": ["stock", "sport", "short"] }
+              }
+            }
+          }
+        }
       }
     },
     "valvetrain": {

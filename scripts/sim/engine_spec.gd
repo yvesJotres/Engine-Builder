@@ -52,6 +52,14 @@ extends Resource
 @export var header := "4-2-1" # stock | 4-1 | 4-2-1
 @export var header_primary_mm := 0.0 # primary pipe diameter. 0 uses the generic 32 mm tube; per-bike values are sourced or similar-bike estimates
 @export var muffler_style := "stock" # stock | sport | short; approximate dimensions, four-stroke only
+# Optional placement anchors (t_05f22338): the user places the collector and/or the muffler, the pipes route to them.
+# {} = today's automatic layout, byte-identical. Schema and frame definition: docs/engine_physics/21_exhaust_anchors.md.
+# {"collector": {"position_m": [x,y,z], "outlet_axis": [x,y,z], "part": "stock"},
+#  "muffler":   {"position_m": [x,y,z], "axis": [x,y,z], "part": "stock|sport|short"}}
+# Positions are metres, engine-local: origin at the crank centre passed to ExhaustLayout.build, axes parallel to the
+# scene axes (+y up, +z toward the front wheel). Either anchor may be omitted on its own. The layout answers with
+# ExhaustLayout.anchor_report (per-leg bend/ground/tyre checks); a failed leg is reported, never silently rerouted.
+@export var exhaust_anchors: Dictionary = {}
 @export var live_exhaust_physics := false # experimental 1D pipe solver; higher CPU cost
 @export var fuel := "ron95" # a FuelTank.KINDS entry: ron90, ron92, ron95, ron98 or e85
 @export var ecu_binary := "" # optional verified ECU flash; unsupported layouts are ignored safely
