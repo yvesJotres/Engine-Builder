@@ -33,6 +33,7 @@
     "rod_big_fraction": 0.4,
     "balancer_kg": 0.2,
     "flywheel_kg": 2.0,
+    "flywheel_draw_diameter_mm": 125.0,
     "flywheel_radius_mm": 80.0,
     "wheel_radius_m": 0.3069,
     "slipper_clutch": true,
@@ -54,6 +55,8 @@
       "redline_rpm": 17000.0,
       "primary_ratio": 2.9,
     "primary_crank_teeth": 30,
+    "gearbox_main_tooth_counts": [14, 18, 21, 24, 26, 27],
+    "gearbox_counter_tooth_counts": [41, 37, 34, 32, 30, 28],
       "final_drive": 3.429,
       "gear_ratios": [
         2.929,
@@ -66,6 +69,7 @@
       "header": "stock",
       "fuel": "ron95",
       "idle_target_rpm": 1500.0,
+      "idle_air_scale": 0.7,
       "ve_scale": 1.0,
       "lambda_target": null,
       "ignition_offset_deg": 0.0,
@@ -88,8 +92,8 @@
   "metadata": {
     "source": "Otomotifnet MY2022 + Autocar India + engine-sim zx_25r.mr (MIT, Copyright 2022 Ange Yaghi)",
     "year": 2020,
-    "region": "JP",
-    "revision": 1,
+    "region": "ID",
+    "revision": 2,
     "notes": "Bore x stroke from Otomotifnet MY2022 and Autocar India: 50.0 x 31.8 mm = 249.6 cc. Primary 2.900 (87/30) and final 3.429 (48/14). Gear ratios, rod ratio, flywheel from engine-sim zx_25r.mr. Increased flywheel inertia for launch stability (was 1.0kg/53mm). Quickshifter, launch control, slipper clutch, and power modes (F/M/L) enabled per SE spec."
   }
 }

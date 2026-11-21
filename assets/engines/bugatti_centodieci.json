@@ -33,7 +33,7 @@
     "vehicle_kg": 2000,
     "tyre_kg": 8,
     "rim_kg": 8,
-    "slant_deg": 20,
+    "slant_deg": 0,
     "piston_kg": 0.09,
     "rod_kg": 0.2,
     "rod_big_fraction": 0.4,
@@ -76,6 +76,14 @@
     "clutch_capacity_nm": 0,
     "drag_area_m2": 0.4,
     "vehicle_type": "car",
+    "engine_position": "mid",
+    "drive_wheels": "awd",
+    "gearbox_housing": "dual_clutch",
+    "engine_offset_mm": 900,
+    "front_rim_in": 20,
+    "front_tire_aspect": 0.30,
+    "rear_rim_in": 21,
+    "rear_tire_aspect": 0.25,
     "fuel_capacity_l": 100,
     "wheelbase_mm": 2711,
     "vehicle_length_mm": 4544,
@@ -91,6 +99,8 @@
     "compressor_inertia_kgm2": 0.00008,
     "turbine_a_r": 0.82,
     "turbine_efficiency": 0.72,
+    "intercooler_effectiveness": 0.85,
+    "intercooler_pressure_drop": 0.025,
     "wastegate_type": "internal",
     "wastegate_pressure_ratio": 2.5,
     "transmission_type": "dual_clutch",
@@ -103,6 +113,6 @@
     "source": "Approximate W16 based on Bugatti Veyron/Chiron specs",
     "year": 2020,
     "region": "FR",
-    "notes": "Approximate W16 engine based on Bugatti Veyron/Chiron specs. 8.0L W16 quad-turbo. 16 cylinders in W layout with 90 degree bank angle. Body and wheel sizes are Chiron/Centodieci estimates, not a measured car."
+    "notes": "Approximate W16 engine based on Bugatti Veyron/Chiron specs. 8.0L W16 quad-turbo. 16 cylinders in W layout with 90 degree bank angle. Body and wheel sizes are Chiron/Centodieci estimates, not a measured car. Car layout (drawing only): longitudinal mid engine 900 mm ahead of the rear axle (assumption), all-wheel drive and a 7-speed dual-clutch case (public Chiron figures, gearbox position not verified). Tyres 285/30R20 front and 355/25R21 rear (public Chiron sizes); they give outer radii 0.3395 and 0.3555 m, within 5 mm of the 0.34 and 0.36 m above."
   }
 }

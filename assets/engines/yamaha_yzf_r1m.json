@@ -4,6 +4,7 @@
     "vehicle_mass_includes_rider": false,
     "throttle_bore_mm": 45.0,
     "throttle_count": 4,
+    "individual_throttles": true,
     "runner_bore_mm": 45.0,
     "wheelbase_mm": 1405,
     "front_tire_width_mm": 120,
@@ -37,6 +38,7 @@
     "rod_big_fraction": 0.4,
     "balancer_kg": 0.2,
     "flywheel_kg": 5.2,
+    "flywheel_draw_diameter_mm": 125.0,
     "flywheel_radius_mm": 103.2,
     "wheel_radius_m": 0.3069
   },

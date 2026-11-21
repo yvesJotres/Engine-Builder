@@ -16,6 +16,10 @@
     "layout": "V",
     "bank_angle": 90.0,
     "compression_ratio": 14.8,
+    "throttle_bore_mm": 52.0,
+    "throttle_count": 4,
+    "individual_throttles": true,
+    "runner_bore_mm": 52.0,
     "twin_pin_deg": 360.0,
     "split_pin_v4": true,
     "shared_v_crankpins": true,
@@ -35,18 +39,21 @@
     "rod_big_fraction": 0.4,
     "balancer_kg": 0.2,
     "flywheel_kg": 5.5,
+    "flywheel_draw_diameter_mm": 125.0,
     "flywheel_radius_mm": 100.0,
     "wheel_radius_m": 0.3069
   },
   "valvetrain": {
+    "intake_valve_mm": 34.0,
+    "exhaust_valve_mm": 27.5,
     "header_primary_mm": 40.0,
     "runner_length_m": 0.123,
     "intake_centre_deg": 470.0,
     "intake_duration_deg": 240.0,
-    "intake_lift_mm": 6.0,
+    "intake_lift_mm": 12.4,
     "exhaust_centre_deg": 255.0,
     "exhaust_duration_deg": 230.0,
-    "exhaust_lift_mm": 5.0
+    "exhaust_lift_mm": 10.8
   },
   "drivetrain": {
       "redline_rpm": 14250.0,
@@ -80,6 +87,6 @@
     "source": "engine-sim panigale_v4.mr (MIT, Copyright 2022 Ange Yaghi)",
     "year": 2020,
     "region": "IT",
-    "notes": "Bore x stroke, redline, rod length, flywheel, V angle, split pin from engine-sim panigale_v4.mr. Compression worked out from 20 cc chamber and 30.5 mm compression height. Intake, exhaust, cam timing from engine-sim. Primary 1.652 (47/28.47) and final 2.206 (36/16.32) from service manual. Gear ratios from engine-sim. Added idle_target_rpm for V4 stability. Increased flywheel for launch."
+    "notes": "Bore x stroke, redline, rod length, flywheel, V angle, split pin from engine-sim panigale_v4.mr. Compression worked out from 20 cc chamber and 30.5 mm compression height. Intake, exhaust, cam timing from engine-sim. Primary 1.652 (47/28.47) and final 2.206 (36/16.32) from service manual. Gear ratios from engine-sim. Added idle_target_rpm for V4 stability. Increased flywheel for launch. Valve lift 12.4/10.8 mm (replaces engine-sim placeholder 6.0/5.0): Cycle World dePrato teardown 0.488/0.425 in = 12.3952/10.795 mm, Ducati OEM page cross-check; research_notes/v4_valve_lift_online_source.md, leader-accepted t_b69ad656. 2018-2024 generation; 2025+ gen-7 cams add +0.75/+0.45 mm (out of scope for this preset)."
   }
 }

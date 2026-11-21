@@ -1,0 +1,19 @@
+{
+  "preset_id": "yamaha_mt07",
+  "title": "Yamaha FZ-07 / MT-07 (2015), rear-wheel dyno, Cycle World Dynojet",
+  "source_url": "https://www.cycleworld.com/2015/02/06/2015-yamaha-fz-07-naked-motorcycle-dyno-run-video-and-performance-chart/",
+  "source_note": "Peak figures from Cycle World's Dynojet run of the 2015 FZ-07 (the US name of the MT-07, same 689 cc CP2 engine): 65.91 hp at 8,750 rpm and 45.38 lb-ft (61.5 N·m) at 6,480 rpm. The article does not say rear wheel or the correction used; a Dynojet measures at the rear wheel, so rear wheel is assumed. The article's dyno chart is an image that did not load, so there are NO curve samples here: the curve check cannot be evaluated and is left out rather than estimated.",
+  "year": 2015,
+  "market": "US",
+  "basis": "rear_wheel",
+  "power_unit": "mechanical_hp",
+  "correction": "not stated",
+  "peak_power_hp": 65.91,
+  "peak_power_rpm": 8750.0,
+  "peak_torque_nm": 61.5,
+  "peak_torque_rpm": 6480.0,
+  "curve_method": "none: peaks only",
+  "curve_uncertainty_hp": 0.0,
+  "power_samples": [],
+  "notes": "Corroboration from other dynos (not used for the match): Rider magazine, Jett Tuning dyno, 2021 MT-07 67.9 hp at 8,600 rpm and 46.5 lb-ft at 6,400 rpm rear wheel (https://ridermagazine.com/2021/06/25/2021-yamaha-mt-07-road-test-review/); the 2018 MT-07 almost 69 hp and 48 lb-ft (https://ridermagazinereviews.com/2018-yamaha-mt-07-road-test-review/); Billy's Bikes (South Africa) 65 hp and 63 N·m on a Dynojet for the 2014 model (rear wheel not stated). The sources agree within about 5 percent, which is the spread between dynos and model years. Consistency check: 65.91 hp at 8,750 rpm is 49.1 kW, i.e. 53.6 N·m at that speed, below the 61.5 N·m torque peak, so the two peaks do not contradict each other. Manufacturer crank figure 55 kW (74.8 PS) at 9,000 rpm and 68 N·m at 6,500 rpm is not used for the match. No top speeds sourced."
+}

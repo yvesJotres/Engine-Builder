@@ -14,6 +14,7 @@
     "vehicle_kg": 210.0,
     "slant_deg": 0.0,
     "flywheel_kg": 4.0,
+    "flywheel_draw_diameter_mm": 125.0,
     "flywheel_radius_mm": 90.0
   },
   "valvetrain": {
