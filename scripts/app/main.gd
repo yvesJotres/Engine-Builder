@@ -48,6 +48,21 @@ const CLANK_MAX_DISTANCE := SpatialFalloff.CULL_FACTOR * CLANK_UNIT_SIZE
 # never was: the old 2D clank played at full level on both channels. The 3.01 dB comes back here so the tick at the
 # default seat is exactly as loud as it was.
 const CLANK_PAN_DB := -SpatialFalloff.PAN_LAW_DB
+# Dog-ring rider feedback (t_6fc3d062): a shift request the gearbox physically refused is FELT — the clash of
+# the fork pressing loaded dogs, and a click when the dogs finally take. The events are the gearbox's own
+# (Gearbox.drain_events), the synth is physics lane (scripts/audio/dog_clash_sound.gd); the app only observes.
+# The synth peaks at 0.89 full scale, so a -6 dB voice puts the loudest grind at ~0.45 and an engagement click
+# far under: the mix with engine, exhaust and clank stays clear of the master ceiling (no clipping).
+const GEAR_EVENT_AUDIO := preload("res://scripts/app/gear_event_audio.gd")
+const DOG_GAIN_DB := -6.0
+# Positional like the clank, but from the mainshaft, which sits near the bike's centre: the 1/r reference is the
+# default camera's 11-unit orbit distance, so the tick at the seat is calibrated where the mix is balanced.
+const DOG_UNIT_SIZE := 11.0
+const DOG_MAX_DB := 0.0 # flattened near field: the bang does not get louder in your ear
+const DOG_MAX_DISTANCE := SpatialFalloff.CULL_FACTOR * DOG_UNIT_SIZE
+# A refused request re-emits its clash every substep the lever is held (the latched fork attempt is re-pressed),
+# so same-type re-triggers stay silent for one synth render length: a sustained grind, not a machine-gun.
+const DOG_RETRIGGER_S := {"clash": 0.30, "refuse": 0.16, "engage": 0.10}
 
 var spec := EngineSpec.new()
 var _sim := EngineSim.new()
@@ -95,6 +110,10 @@ var rebuilds_done := 0 # counted so a test can prove the burst collapses
 var _brake_held := false # B is held
 var _sound_on := true # the Sound option in the pause menu
 var _clank: AudioStreamPlayer3D
+var _dog: Node3D # the gearbox sound anchor: three one-shot clash/click voices that follow the mainshaft
+var _dog_plays := 0 # how many times a dog sound has fired, for the headless test
+var _dog_clock := 0.0 # game time in seconds, only used for clash re-trigger suppression
+var _dog_last_heard: Dictionary = {} # event type -> _dog_clock of the last voice it started
 # The SPL meter stands where a real exhaust test puts its microphone: 0.5 m from the outlet, 45 degrees off the flow,
 # at the outlet's height and outboard of the bike (SplMeter has the standard and the calibration). It reads the engine's
 # own output through the free-field law, so it follows the tune, not the volume slider.
@@ -233,6 +252,20 @@ func _ready() -> void:
 	# speaker keeps, 0.5-2 kHz, must not depend on the distance tuning at all; with no shelf it cannot.
 	_clank.attenuation_filter_db = 0.0
 	add_child(_clank)
+	# The dogs live on the mainshaft, so the clash comes from there: a sound anchor that follows the gearbox,
+	# with three one-shot players so an engagement click can ride over the tail of its own clash (a quickshift
+	# writes the gear, the dogs take it some frames into the cut — two events, one press).
+	_dog = Node3D.new()
+	add_child(_dog)
+	for i in 3:
+		var voice := AudioStreamPlayer3D.new()
+		voice.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		voice.unit_size = DOG_UNIT_SIZE
+		voice.max_db = DOG_MAX_DB
+		voice.max_distance = DOG_MAX_DISTANCE
+		voice.attenuation_filter_db = 0.0 # same reason as the clank: do not shelf away the metallic top end
+		voice.volume_db = DOG_GAIN_DB
+		_dog.add_child(voice)
 
 	_panel = ControlPanel.new()
 	add_child(_panel)
@@ -524,6 +557,33 @@ func _play_clank(opening: float) -> void:
 	_clank_plays += 1
 
 
+# The gearbox decides whether the fork can move the dogs; this only reports what it decided (t_6fc3d062).
+# Public so the headless test can drain without running _process; the app calls it once per frame.
+func drain_gear_events() -> void:
+	for ev in _sim.gear.drain_events():
+		_play_gear_event(ev)
+
+
+# One shot per event, on a free voice, with per-type re-trigger suppression: a held lever re-emits its clash
+# every substep (the latched fork attempt keeps pressing), and the rider must hear one sustained grind, not a
+# machine-gun of copies. The DOGS LOADED toast is the lever-feel cue — observation only, it decides nothing.
+func _play_gear_event(ev: Dictionary) -> void:
+	var type := str(ev.get("type", ""))
+	if _dog_clock - float(_dog_last_heard.get(type, -100.0)) < float(DOG_RETRIGGER_S.get(type, 0.1)):
+		return
+	_dog_last_heard[type] = _dog_clock
+	if type == "clash":
+		_hud.flash("DOGS LOADED: LEVER HELD")
+	if _paused or not _sound_on:
+		return
+	for voice in _dog.get_children():
+		if not voice.playing:
+			voice.stream = GEAR_EVENT_AUDIO.stream(ev)
+			voice.play()
+			_dog_plays += 1
+			return
+
+
 # The meter stands a metre behind the bike, on its axis: back along the wheelbase from the tailpipe tip, at whatever
 # height the tip is (a real meter is held off the pipe, not off the floor). Ballistics are a fast rise and a slow
 # release, so the reading sits on the sound instead of on the frame it was sampled in.
@@ -741,6 +801,12 @@ func _process(delta: float) -> void:
 		_backfire_flame.pop(_sim.last_backfire_j)
 		if not _sim.exhaust_solver:
 			_sound.backfire(_sim.last_backfire_j)
+	# Dog-ring feedback: drain the gearbox's own engagement events and play them. The queue holds everything
+	# this frame's substeps wrote: the setter's clash on a refused press, tick()'s completion or give-up.
+	_dog_clock += delta
+	if _drivetrain != null:
+		_dog.position = GearboxModel.mainshaft_position(_model.crank_position(), spec)
+	drain_gear_events()
 
 	var clutch_state := "open" if _sim.clutch_engage < 0.01 else ("engaged" if _sim.clutch_engage > 0.99 else "slipping")
 	var stopped := _sim.rpm < 1.0
@@ -891,17 +957,28 @@ func _update_shift_request(delta: float) -> void:
 		return
 	var up := _pending_shift > 0
 	var before := _sim.gear.gear
+	var clutch_open := _sim.clutch_engage <= 0.1
 	var target := _shift_target
 	if target < 0:
-		target = 2 if up and before == 0 else (1 if not up and before == 0 else before + _pending_shift)
-		if before == 1 and up and _sim.speed < 0.5:
-			target = 0
-		elif before == 2 and not up and _sim.speed < 0.5:
-			target = 0
-		elif before == 1 and not up:
-			# The drum stops below first, exactly as Gearbox.shift_down documents it: neutral sits between first and
-			# second, so one Q from first is the stopper, not neutral. From a stop, E finds neutral above first.
-			target = 1
+		# The street drum Gearbox.shift_up/shift_down document: N - 1st - 2nd - ... Out of neutral either click finds
+		# first (nothing sits above neutral), and one click down from first is the neutral detent below it. Neutral
+		# stays behind the rider's own foot: that detent only engages with the clutch pulled in or the bike stopped, so
+		# a driven downshift runs 3 - 2 - 1 and then dead-clicks in first instead of dropping the box through neutral.
+		target = mini(1, _sim.gear.gear_ratios.size()) if before == 0 else before + _pending_shift
+		if target == 0 and not clutch_open and _sim.speed >= 0.5:
+			target = before
+	if _shift_target >= 0 and target == before:
+		# The fork attempt latched by the refused press completed on the physics step: the dogs took this exact
+		# gear. The rider's shift is in — observe it, clear the press, and do NOT aim one gear lower from the
+		# new position (the re-target below is what a held lever means: the SAME dogs stay pressed).
+		_pending_shift = 0
+		_shift_target = -1
+		_hud.flash("UPSHIFT" if up else "DOWNSHIFT")
+		return
+	if target == before and before == 1 and not up:
+		_pending_shift = 0
+		_hud.flash("NEUTRAL BLOCKED: CLUTCH OR STOP")
+		return
 	if target < 0 or target > _sim.gear.gear_ratios.size() or target == before:
 		_pending_shift = 0
 		_hud.flash("TOP GEAR" if up else "BOTTOM GEAR")
@@ -923,13 +1000,16 @@ func _update_shift_request(delta: float) -> void:
 				_sim.ecu.trigger_quickshifter_downshift(spec)
 			_hud.flash("QUICKSHIFT UP" if quick_up else "QUICKSHIFT DOWN")
 			return
-	var clutch_open := _sim.clutch_engage <= 0.1
+	# The coast pre-filter that used to sit here (open throttle, downshift, negative load => "unloaded") is
+	# retired (t_6fc3d062): a loaded downshift is no longer an app rule. Since the dog-ring engagement model the
+	# fork force balance inside the gearbox setter is the final authority
+	# (docs/engine_physics/22_dog_ring_engagement.md), so with the clutch out a gear-to-gear downshift is written
+	# the moment the lever hits; when the dogs refuse, the clash event is heard, the request stays pending for
+	# the rest of the press window, and each frame's re-write is the fork's continued pressure. Upshifts keep
+	# the preload semantics the shift_behavior suite pins (the lever waits for a torque interruption, then
+	# commands the gear), and neutral off the bike keeps its rev-match rule below.
 	var load_limit := maxf(0.5, _sim.clutch_capacity(spec) * 0.08)
 	var unloaded := absf(_sim.gearbox_load) <= load_limit
-	# Closed-throttle downshift: engine braking (negative load) is the normal state of a decelerating bike, and a clutch-less drop on
-	# the coast side is how the rider shifts, so only a driven (positive) load blocks it. Labelled assumption, not a measured figure.
-	if not up and _throttle <= 0.12 and _sim.gearbox_load <= load_limit:
-		unloaded = true
 	var speed_matched := true
 	var target_rpm := 0.0
 	if target > 0 and (before == 0 or target < before):
@@ -945,9 +1025,16 @@ func _update_shift_request(delta: float) -> void:
 			_hud.flash("TOO FAST FOR LOWER GEAR")
 			return
 		speed_matched = true
-	if not clutch_open and not (unloaded and speed_matched and throttle_unloaded):
+	if not clutch_open and (up or before == 0) and not (unloaded and speed_matched and throttle_unloaded):
 		return
 	_sim.gear.gear = target
+	if not up and before > 0 and _sim.gear.gear != target:
+		# The dogs refused: the gear stayed put, the lever is still held, and the clash event that just queued
+		# is what the rider hears. The request stays pending so each frame's re-write presses the fork again,
+		# exactly like the latched attempt in the gearbox — the app adds no veto of its own. The pressed gear
+		# is latched too: re-pressing from a new position would aim one gear further down.
+		_shift_target = target
+		return
 	_pending_shift = 0
 	# Quickshifter: trigger ignition/fuel cut for clutchless upshift
 	if up and spec.quickshifter and _sim.rpm >= spec.quickshifter_min_rpm and _throttle > 0.5:
