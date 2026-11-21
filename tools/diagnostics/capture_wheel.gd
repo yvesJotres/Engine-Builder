@@ -38,7 +38,8 @@ func _init() -> void:
 	var tyre := BikeTyre.build(outer, width, rim_r, Materials.tyre(), 360.0, rim_w)
 	tyre.rotation.z = PI * 0.5
 	wheel.add_child(tyre)
-	var rim := BikeRim.build(rim_r, rim_w, hub_r, Materials.alu(), Materials.dark())
+	var zx25r := id in ["kawasaki_zx25r", "kawasaki_zx25r_se"]
+	var rim := BikeRim.build(rim_r, rim_w, hub_r, Materials.dark() if zx25r else Materials.alu(), Materials.dark(), zx25r)
 	wheel.add_child(rim)
 
 	var env := Environment.new()

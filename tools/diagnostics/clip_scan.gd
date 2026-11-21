@@ -43,7 +43,7 @@ func _init() -> void:
 	root.add_child(dt)
 	dt.build(Ground.Y, GearboxModel.countershaft_position(model.crank_position(), spec), tank.outlet_position(),
 		half_width, spec.abs_hardware(), bounds, spec, id)
-	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle)
+	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle, model.exhaust_port_directions(), dt._rear_axle_span)
 	var exhaust := Exhaust.new()
 	exhaust.name = "Exhaust"
 	root.add_child(exhaust)

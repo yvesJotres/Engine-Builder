@@ -21,7 +21,7 @@ func _init() -> void:
 
 	var model := EngineModel.new()
 	get_root().add_child(model)
-	model.build(spec)
+	model.build(spec, id)
 	# the bike is built exactly as main.gd builds it, or the clearances are measured against a different frame
 	var tank_model := FuelTankModel.new()
 	get_root().add_child(tank_model)
@@ -32,7 +32,7 @@ func _init() -> void:
 	get_root().add_child(dt)
 	dt.build(Ground.Y, GearboxModel.countershaft_position(model.crank_position(), spec), tank_model.outlet_position(),
 		half_width, spec.abs_hardware(), bounds, spec, id)
-	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle)
+	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle, model.exhaust_port_directions(), dt._rear_axle_span)
 	await process_frame
 
 	var tank_bounds := AABB()
@@ -40,7 +40,7 @@ func _init() -> void:
 	if tank_node != null:
 		tank_bounds = _node_aabb(tank_node)
 
-	var result := ExhaustClearance.check(dt, bounds, tank_bounds, layout)
+	var result := ExhaustClearance.check(dt, model, tank_bounds, layout)
 	var worst: Dictionary = result["worst"]
 	if worst.is_empty():
 		print("%s: no exhaust part passes through the frame, the engine, the tank or a tyre" % id)
