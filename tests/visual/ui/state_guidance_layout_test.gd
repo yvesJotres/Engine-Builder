@@ -1,0 +1,94 @@
+extends SceneTree
+
+# t_fe5e25f3 detector: the dead-start guidance must fit the screen it is on, at every shape the game ships
+# with. t_bd20d7e2 made the phone landscape-only, so those shapes are a wide window (the left column) and
+# the narrow window (the bottom sheet) — a hint clipped off a narrow sheet is the failure this guards.
+# pixels come from tools/diagnostics/panel_screens.gd (ignition_off_hint / stall_toast shots).
+# R1: it also guards OCCLUSION, not just bounds. The perf strip is an opaque plate on CanvasLayer 3, above the HUD,
+# and clipped the tail off the stall toast on both sheets while this file only checked viewport bounds — a green
+# test over clipped pixels. The toast must start below the reserved top band and miss the strip's laid-out rect.
+# Run: godot --headless --path . -s res://tests/visual/ui/state_guidance_layout_test.gd
+
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+const PanelTheme := preload("res://scripts/ui/panel/panel_theme.gd")
+var _fails := 0
+
+
+func check(ok: bool, msg: String) -> void:
+	if not ok:
+		_fails += 1
+		print("FAIL " + msg)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _check(name: String, r: Rect2, vp: Vector2, frame: Rect2, expect_visible: bool) -> void:
+	check(r.size.x > 0.0 and r.size.y > 0.0, "%s has a box (%s)" % [name, str(r.size)])
+	check(r.end.x <= vp.x + 2.0 and r.end.y <= vp.y + 2.0 and r.position.x >= -2.0,
+		"%s fits the %s viewport: rect %s" % [name, str(vp), str(r)])
+	if frame.size.x > 0.0:
+		check(frame.encloses(r.grow(2.0)), "%s stays inside its panel frame: rect %s in %s" % [name, str(r), str(frame)])
+	if expect_visible:
+		check(r.size.y > 12.0, "%s is tall enough to read: %.1f px" % [name, r.size.y])
+
+
+# One flashed string, measured with the perf strip live. The strip is forced on because it is the occluder
+# (user://settings.cfg decides whether it is up at boot, so the machine's saved "Show FPS" is not a test input),
+# and a hidden or placeholder strip would make the intersection check vacuous — which is exactly how the previous
+# version of this file stayed green over clipped pixels.
+func _toast_clears(main: Node, text: String, size: Vector2i) -> void:
+	main._fps.shown = true
+	main._hud.flash(text)
+	await _frames(6)
+	var toast: Label = main._hud._toast_label
+	var plate: Rect2 = main._hud._toast.get_global_rect()
+	var strip: Rect2 = main._fps.label.get_global_rect()
+	check(toast.visible, "the toast shows at %s: \"%s\"" % [str(size), text])
+	_check("toast@%s" % str(size), toast.get_global_rect(), Vector2(size), Rect2(), false)
+	check(main._fps.label.visible and strip.size.x > 0.0 and strip.size.y > 0.0,
+		"the perf strip is live and laid out at %s: visible=%s rect %s" % [str(size), str(main._fps.label.visible), str(strip.size)])
+	check(not main._fps.label.text.contains("n/a"), "the strip carries real numbers at %s: %s" % [str(size), main._fps.label.text])
+	check(plate.position.y >= float(UiTheme.TOP_BAND) - 2.0,
+		"the toast starts below the perf band at %s: top %.0f, band %d (hud.gd must not share it)" % [str(size), plate.position.y, UiTheme.TOP_BAND])
+	check(not strip.intersects(plate), "the toast plate clears the perf strip at %s: strip %s plate %s" % [str(size), str(strip), str(plate)])
+	check(not strip.intersects(toast.get_global_rect()), "the toast text clears the perf strip at %s: strip %s text %s" % [str(size), str(strip), str(toast.get_global_rect())])
+	print("  toast@%s plate %s strip %s text %s" % [str(size), str(plate), str(strip), str(toast.get_global_rect())])
+
+
+func _init() -> void:
+	var main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await _frames(10)
+	var saved_engine: String = PanelPresets.last_engine()
+	# t_bd20d7e2: the sheet is a WIDTH rule. A tall window must not ask for it any more — that half of
+	# the old is_compact() test was the upright presentation, and the phone has no portrait mode.
+	check(not PanelTheme.is_compact(Vector2(1080, 1920)), "a tall window is not the bottom sheet")
+	check(not PanelTheme.is_compact(Vector2(960, 540)), "a landscape phone keeps the left column")
+	check(PanelTheme.is_compact(Vector2(720, 400)), "a narrow landscape window gets the bottom sheet")
+	for size in [Vector2i(1920, 1080), Vector2i(960, 540), Vector2i(720, 400)]:
+		root.size = size
+		await _frames(10)
+		var panel = main._panel
+		var sheet: bool = size.x < PanelTheme.COMPACT_WIDTH
+		check(bool(panel.compact) == sheet, "the panel is %s at %s" % ["the bottom sheet" if sheet else "the left column", str(size)])
+		panel.toggle_kill() # ignition OFF: the persistent hint must appear
+		await _frames(6)
+		var hint: Label = panel._ignition_hint
+		check(hint.visible, "the hint shows at %s" % str(size))
+		_check("hint@%s" % str(size), hint.get_global_rect(), Vector2(size), panel._frame.get_global_rect(), true)
+		panel.toggle_kill()
+		await _frames(4)
+		check(not hint.visible, "the hint clears at %s" % str(size))
+		# the stall toast: the longest of the new copy, flashed directly (the drive lives in the rig), plus the
+		# widest flash the game ships — one plate, one rule.
+		await _toast_clears(main, "ENGINE STALLED: HOLD START TO RESTART", size)
+		await _toast_clears(main, "IGNITION IS OFF: SET IT TO RUN FOR THE DYNO TEST", size)
+	if saved_engine.is_empty():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PanelPresets.LAST_ENGINE_FILE))
+	else:
+		PanelPresets.remember_engine(saved_engine)
+	print("PASS state_guidance_layout_test" if _fails == 0 else "FAIL state_guidance_layout_test %d" % _fails)
+	quit(1 if _fails > 0 else 0)

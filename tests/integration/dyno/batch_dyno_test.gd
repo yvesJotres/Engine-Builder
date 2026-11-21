@@ -48,7 +48,7 @@ func _init() -> void:
 		print("  Cylinders: %d, Displacement: %.1f cc, Bore: %.1f mm, Stroke: %.1f mm" % [
 			preset.cylinders, preset.displacement_cc, preset.bore_mm, preset.stroke_mm
 		])
-		print("  Redline: %.0f rpm, Fuel: %s" % [preset.redline_rpm, preset.fuel])
+		print("  Redline: %.0f rpm, Fuel: %s" % [spec.redline_rpm, spec.fuel])
 		
 		var sim := EngineSim.new()
 		sim.audio_enabled = false

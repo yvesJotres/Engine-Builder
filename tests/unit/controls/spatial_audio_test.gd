@@ -9,14 +9,20 @@ extends SceneTree
 # and an AudioEffectCapture on a bus, in headless Godot. A 1 kHz mono tone is also the band a phone speaker keeps
 # (500 Hz - 5 kHz), so the same numbers say the tuning does not bury the part of the clank that survives on a phone.
 #
-# Four things are checked, each one a way the change could be wrong:
+# Five things are checked, each one a way the change could be wrong:
 #   - the engine's level follows the model at 11, 30 and 80 units (the seat, the middle, and past the old cull);
 #   - it really is 6.02 dB per doubling in the field, measured without the formula;
+#   - the near-field ceiling caps volume_db + attenuation together, measured on a player driven below 0 dB;
 #   - the clank, now a 3D player at the throttle housing, is at the same level at the default seat as the 2D player it
 #     replaced, and falls with distance as the camera orbits away;
 #   - both players go silent at their cull radius, not at 8 m as the exhaust used to.
 # A mono 3D source is panned with an equal-power law, 1/sqrt(2) per channel (measured here as -3.01 dB against the
 # same stream on a non-positional player), so a 3D level is compared against the model plus SpatialFalloff.PAN_LAW_DB.
+#
+# The seat check speaks ONE bike. The throttle-housing geometry belongs to the engine that is built, and main boots
+# whatever user://last_engine.cfg remembers — so the test pins honda_cbr150r (the app's default bike, the dropdown's
+# fallback) before main boots and puts the machine's own choice back afterwards. Without the pin the assertion
+# followed the last session's bike: its seat distance decides the free-field boost, and the verdict flipped with it.
 #
 # Run: godot --headless --path . -s res://tests/unit/controls/spatial_audio_test.gd   (prints PASS or FAIL)
 
@@ -25,6 +31,8 @@ const RATE := 44100.0
 const TONE_FRAMES := 11025 # 0.25 s of tone per measurement
 const TOL_DB := 0.35 # measured vs model: capture window edges, mixing chunks, 44.1 kHz resampling
 const SEAT := 11.0 # the default camera orbit distance, scene units
+const PINNED_PRESET := "honda_cbr150r" # the app's default bike; the seat check speaks this one, not the remembered one
+const CFG := "user://last_engine.cfg"
 
 var _fails := 0
 var _cap: AudioEffectCapture
@@ -107,6 +115,15 @@ func _level(p: Node) -> float:
 
 func _init() -> void:
 	await process_frame
+
+	# Pin the remembered engine before main boots: main restores last_engine.cfg, and the throttle-housing seat
+	# geometry belongs to that bike. Save the machine's own choice and put it back at the end of the run.
+	var had_cfg := FileAccess.file_exists(CFG)
+	var saved_cfg := FileAccess.get_file_as_string(CFG) if had_cfg else ""
+	var pin := ConfigFile.new()
+	pin.set_value("engine", "last_preset", PINNED_PRESET)
+	check(pin.save(CFG) == OK, "the test can pin the remembered engine to %s" % PINNED_PRESET)
+
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus(bus)
 	AudioServer.set_bus_name(bus, BUS)
@@ -173,6 +190,25 @@ func _init() -> void:
 			"clank at %.0f units is %.2f dB, model says %.2f" % [d, got, want])
 		p.queue_free()
 
+	# ---- the ceiling caps volume_db + attenuation together, not attenuation alone ----
+	# Godot's _get_attenuation_db adds volume_db BEFORE the max_db clamp, so a player driven below 0 dB keeps its
+	# free-field boost until the sum reaches the ceiling. The attenuation-only reading of the law is wrong by exactly
+	# that boost. Measured at -6 dB drive, where the two readings differ by up to 6 dB: a regression cannot hide
+	# inside the tolerance. Cases: free-field boost kept (d < unit, max_db 0), sum clamped at the ceiling (deep near
+	# field), ceiling below 0 dB with the sum capped, and far field where both readings agree.
+	for case in [[11.0, 0.0], [1.5, 0.0], [11.0, -4.0], [30.0, 0.0]]:
+		var d: float = case[0]
+		var mdb: float = case[1]
+		var p := _player(cu, cmax, mdb)
+		p.volume_db = -6.0
+		_place(p, d)
+		var got: float = await _level(p)
+		var want: float = -6.0 + SpatialFalloff.gain_db(d, cu, cmax, mdb, -6.0) + SpatialFalloff.PAN_LAW_DB
+		print("cap law d=%4.1f max_db=%+.1f vol=-6: measured %+7.2f dB, model %+7.2f dB" % [d, mdb, got, want])
+		check(absf(got - want) < TOL_DB,
+			"at %.1f units, max_db %+.1f, -6 dB drive: %.2f dB, total-cap model says %.2f" % [d, mdb, got, want])
+		p.queue_free()
+
 	# ---- past the cull it is silent, not merely quiet ----
 	var far := _player(cu, cmax, cmdb)
 	_place(far, cmax)
@@ -207,11 +243,14 @@ func _init() -> void:
 	var ref_energy: float = await _measure(parity_ref, TONE_FRAMES)
 	parity_ref.queue_free()
 
-	clank.volume_db = _main.CLANK_GAIN_DB + _main.CLANK_PAN_DB
+	# The clank is driven below 0 dB, and the ceiling caps volume_db + attenuation together: the model must be
+	# given the actual drive level or it clips away the free-field boost the player really keeps at the seat.
+	var clank_vol: float = _main.CLANK_GAIN_DB + _main.CLANK_PAN_DB
+	clank.volume_db = clank_vol
 	var seat := _seat_distance(clank)
 	var seat_energy: float = await _measure(clank, TONE_FRAMES)
 	var seat_db: float = _db(seat_energy / ref_energy)
-	var seat_want: float = SpatialFalloff.gain_db(seat, cu, cmax, cmdb)
+	var seat_want: float = SpatialFalloff.gain_db(seat, cu, cmax, cmdb, clank_vol)
 	print("clank at the seat (%.2f units from the camera): %+.2f dB against the 2D player, model %+.2f dB"
 		% [seat, seat_db, seat_want])
 	check(absf(seat_db - seat_want) < TOL_DB,
@@ -226,7 +265,7 @@ func _init() -> void:
 	var out := _seat_distance(clank)
 	var out_energy: float = await _measure(clank, TONE_FRAMES)
 	var out_db: float = _db(out_energy / ref_energy)
-	var out_want: float = SpatialFalloff.gain_db(out, cu, cmax, cmdb)
+	var out_want: float = SpatialFalloff.gain_db(out, cu, cmax, cmdb, clank_vol)
 	print("clank with the camera at 30 units (%.2f units from the bars): %+.2f dB against the 2D player, model %+.2f dB"
 		% [out, out_db, out_want])
 	check(absf(out_db - out_want) < TOL_DB,
@@ -243,9 +282,22 @@ func _init() -> void:
 		"the exhaust is not culled inside the camera's range (cull %.0f, camera stops at 40)" % emax)
 	check(clank.attenuation_filter_db == 0.0,
 		"the clank has no distance-dependent high shelf, so the phone band is never trimmed")
+	check(_main._sound.attenuation_filter_db == 0.0,
+		"the engine has no distance-dependent high shelf either: it would dull the exhaust far faster than air does")
 	check(clank.max_polyphony == 3, "the clank keeps its polyphony")
 
 	clank.stream = saved_stream
+
+	# Put this machine's own remembered engine back, so the pin leaves no trace. Nothing writes the cfg after
+	# boot (remember_engine runs only inside restore_last_engine), so this survives teardown.
+	if had_cfg:
+		var f := FileAccess.open(CFG, FileAccess.WRITE)
+		if f != null:
+			f.store_string(saved_cfg)
+			f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
+
 	if _fails == 0:
 		print("spatial_audio_test: PASS (1/r falloff measured, engine and clank calibrated at the seat)")
 	quit(0 if _fails == 0 else 1)

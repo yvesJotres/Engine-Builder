@@ -5,7 +5,7 @@ extends SceneTree
 # silently, and the engine then differs from every test that builds its spec directly.
 # Run: godot --headless -s tests/unit/controls/panel_defaults_test.gd (exit code 1 on failure)
 
-const FIELDS := ["cylinders", "bore_mm", "stroke_mm", "redline_rpm", "flywheel_kg", "flywheel_radius_mm", "fuel", "runner_bore_mm",
+const FIELDS := ["cylinders", "bore_mm", "stroke_mm", "redline_rpm", "flywheel_kg", "flywheel_radius_mm", "flywheel_width_mm", "flywheel_rim_percent", "flywheel_holes", "flywheel_hole_percent", "flywheel_bore_percent", "fuel", "runner_bore_mm",
 		"intake_centre_deg", "intake_duration_deg", "intake_lift_mm", "exhaust_centre_deg", "exhaust_duration_deg",
 		"exhaust_lift_mm", "ignition_offset_deg", "idle_target_rpm", "compression_ratio", "crossplane", "layout",
 		"vehicle_type", "transmission_type", "wheelbase_mm", "wheel_radius_m", "vehicle_length_mm", "vehicle_width_mm", "vehicle_height_mm", "front_track_mm", "rear_track_mm", "front_wheel_radius_m", "front_tire_width_mm", "rear_tire_width_mm", "fuel_capacity_l", "drag_area_m2", "max_boost_ratio", "has_quickshifter", "has_launch_control", "has_abs", "has_traction_control", "quickshifter", "launch_control", "abs_enabled", "traction_control_enabled", "speed_limit_enabled", "speed_limit_kmh"]

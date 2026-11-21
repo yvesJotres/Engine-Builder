@@ -34,7 +34,7 @@ func _init() -> void:
 	_main._panel.dyno_pressed.emit()
 	check(_main._dyno.active(), "the dyno button starts the test")
 	check(_main._dyno_view.is_open(), "the dyno view opens")
-	check(_main._dyno_view._panel.offset_bottom <= -250.0, "the dyno panel stops above the dashboard")
+	check(_main._dyno_view._panel.offset_bottom <= -250.0, "the dyno panel stops above the dashboard (%s)" % _main._dyno_view._panel.offset_bottom)
 	check(_main._dyno_view._panel.anchor_top == 0.0, "the dyno panel hangs from the top of the screen")
 	check(_main._pending_shift == 0, "starting the dyno cancels pending manual shifts")
 

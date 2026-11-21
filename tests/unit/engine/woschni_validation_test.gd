@@ -13,7 +13,7 @@ extends SceneTree
 #
 # Coefficients [S] Qasemian and Rezaei 2020, IOP Conf. Ser. 671 012019 (peer-reviewed secondary source; the original
 # SAE 670931 text was not reachable, so this checks the implementation, not that Woschni is the right model):
-#   3.26 (Pa-unit prefactor 0.0130 * 1000^-0.8), C1 = 2.28 compression/expansion, C1 = 6.18 gas exchange,
+#   3.26 (0.0130 * 1000^0.8, rounded, if 0.0130 uses Pa), C1 = 2.28 compression/expansion, C1 = 6.18 gas exchange,
 #   C2 = 0.00324 m/(s K) combustion/expansion, zero otherwise.
 #
 # Run: godot --headless --path . -s res://tests/unit/engine/woschni_validation_test.gd   (exit 1 on failure)

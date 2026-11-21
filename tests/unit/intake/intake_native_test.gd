@@ -9,9 +9,11 @@ const RPMS := [1500.0, 6000.0, 9000.0]
 const DT := 1.0 / 2400.0
 const STEPS := 7200 # 3 s per combination
 const REL_TOL := 1.0e-6
-const SPEC_KEYS := ["electric_compressor", "compressor_map_id", "max_boost_ratio", "compressor_battery_wh", "compressor_power_w",
+const SPEC_KEYS := ["electric_compressor", "mechanical_blower", "compressor_map_id", "max_boost_ratio", "compressor_battery_wh", "compressor_power_w",
 	"compressor_charge_w", "boost_spool_time", "compressor_inertia_kgm2", "wastegate_type", "wastegate_pressure_ratio",
-	"turbine_efficiency", "intake_area_scale", "throttle_bore_mm", "throttle_count", "manifold_volume_scale"]
+	"turbine_efficiency", "intake_area_scale", "throttle_bore_mm", "throttle_count", "manifold_volume_scale",
+	"compressor_exducer_mm", "compressor_exit_blade_height_mm", "compressor_backsweep_deg", "compressor_slip_factor",
+	"compressor_efficiency", "compressor_inducer_area_mm2", "compressor_count", "intercooler_effectiveness", "intercooler_pressure_drop"]
 
 var failures := 0
 

@@ -100,6 +100,17 @@ func _init() -> void:
 	var measured := EngineSound._load_ir(override, ExhaustLayout.build(override))
 	check(measured == EngineSound._kernel(override.exhaust_ir_path), "exhaust_ir_path override was modified")
 
+	# A measured IR is the whole exhaust body: with exhaust_ir_path set nothing bypasses it; without, the recorded base keeps its direct edge.
+	var measured_sound := EngineSound.new()
+	measured_sound.setup(override, ExhaustLayout.build(override))
+	check(measured_sound._ir_measured, "a spec with exhaust_ir_path plays its IR wet only")
+	var stock_sound := EngineSound.new()
+	var stock_spec := spec_of("kawasaki_zx25r")
+	stock_sound.setup(stock_spec, ExhaustLayout.build(stock_spec))
+	check(not stock_sound._ir_measured, "a spec without exhaust_ir_path keeps the direct edge")
+	measured_sound.free()
+	stock_sound.free()
+
 	# Cache: building the same engine twice must not add a second entry.
 	EngineSound.clear_generated_irs()
 	build("honda_cbr150r")
@@ -115,6 +126,22 @@ func _init() -> void:
 		var c1 := centroid(irs["honda_cbr150r"])
 		var c2 := centroid(irs[id])
 		check(absf(c1 - c2) / maxf(c1, 1.0) > 0.05, "CBR150R and %s centroids are too close (%f vs %f)" % [id, c1, c2])
+
+	# Resonances come from the layout and the hot-gas sound speed: a quarter-wave tube, f = c / (4 L), higher than the cold-air figure.
+	var zx := ExhaustLayout.build(spec)
+	var res := ExhaustIr.resonances(zx)
+	var primary_len := 0.0
+	var n_primary := 0
+	for pipe in zx.pipes:
+		if pipe.kind == "primary":
+			primary_len += pipe.length_m()
+			n_primary += 1
+	primary_len /= maxf(float(n_primary), 1.0)
+	var c_hot := sqrt(ExhaustGas.GAMMA * ExhaustGas.R * (700.0 + 273.15))
+	check(absf(float(res["primary_hz"]) - c_hot / (4.0 * primary_len)) < 0.01, "primary resonance is c/(4L) with the hot-gas sound speed (%f)" % float(res["primary_hz"]))
+	check(float(res["primary_hz"]) > 343.0 / (4.0 * primary_len) * 1.3, "primary resonance sits well above the cold-air figure")
+	check(float(res["path_hz"]) > 0.0 and float(res["path_hz"]) < float(res["primary_hz"]), "the whole path rings lower than its first pipe alone")
+	check(ExhaustIr.sound_speed("primary") > ExhaustIr.sound_speed("tail"), "a hot primary carries sound faster than the cooler tail")
 
 	print("exhaust_ir_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(0 if _fails == 0 else 1)

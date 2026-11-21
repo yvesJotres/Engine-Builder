@@ -15,6 +15,10 @@ func _init() -> void:
 	check(car._wheels.size() == 4, "car has four wheels")
 	check(absf(car.front_axle.z - car.rear_axle.z - 27.11) < 0.001, "wheelbase matches published dimensions")
 	check(car.has_node("Body") and car.has_node("Canopy"), "car has body and canopy")
+	check(not car.get_node("Body").visible and not car.get_node("Canopy").visible, "the body shell is hidden")
+	car.set_shell_visible(true)
+	check(car.get_node("Body").visible, "the shell can be shown again")
+	car.set_shell_visible(false)
 	car.update(60.0, 0.25)
 	for wheel_index in car._wheels.size():
 		var expected := PI / 2.0 * spec.wheel_radius_m / (spec.wheel_radius_m if wheel_index % 2 == 0 else spec.front_wheel_radius_m)

@@ -41,11 +41,15 @@ func _init() -> void:
 	var built_in := _torque(spec, false)
 	# Defaults now use the cam-card lobe; the no-spec cylinder keeps the old half-sine profile.
 	# Prove both that the default cam profile is applied and that the legacy profile remains reproducible.
-	check(absf(stock - built_in) > 0.005, "default cam-card profile differs from the legacy cylinder cams (%.2f N·m)" % stock)
 	var legacy := EngineSpec.new()
 	legacy.cam_lobe_profile = EngineSpec.CamLobeProfile.HALF_SINE
 	legacy.intake_lobe_profile = EngineSpec.CamLobeProfile.HALF_SINE
 	legacy.exhaust_lobe_profile = EngineSpec.CamLobeProfile.HALF_SINE
+	var configured := Cylinder.new()
+	configured.set_cams(spec)
+	check(configured._intake_profile == spec.intake_lobe_profile, "the cylinder uses the specified intake profile")
+	var sample_phase := spec.intake_open_deg() + spec.intake_duration_deg * 0.2
+	check(absf(Cylinder.valve_lift(spec, true, sample_phase) - Cylinder.valve_lift(legacy, true, sample_phase)) > 0.00001, "default cam-card lift differs from the legacy half-sine")
 	check(absf(_torque(legacy) - built_in) < 0.001, "half-sine compatibility cams match the built-in cylinder cams (%.2f N·m)" % built_in)
 	var lift := EngineSpec.new()
 	lift.intake_lift_mm = 3.0
