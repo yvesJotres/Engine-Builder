@@ -98,6 +98,9 @@ func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float
 			var lobe := _add_counterweight(throw, arm_r, cw_r, web_t, x, steel)
 			lobe.name = "Counterweight%d%s" % [i, "L" if side < 0.0 else "R"]
 			counterweights.append(lobe)
+			var shoulder := _add_cyl(throw, pin_r * 1.08, pin_w * 0.035,
+				Vector3(side * pin_w * 0.49, throw_radius, 0.0), steel)
+			shoulder.name = "PinShoulder%s" % ("L" if side < 0.0 else "R")
 
 	# the nose: a pulley on the very end of the crank, outboard of the front journal, with a lip on its outer face
 	pulley = _add_cyl(self, pulley_r, pulley_w, Vector3(-body_half + pulley_w * 0.5, 0.0, 0.0), steel)
@@ -116,18 +119,42 @@ func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float
 		var at := Vector3(body_half - flange_w, flange_r * 0.62 * cos(a), flange_r * 0.62 * sin(a))
 		_add_cyl(self, flange_r * 0.09, flange_w * 1.4, at, bolt).name = "FlangeBolt%d" % k
 
-	var fw_r := spec.flywheel_radius_m() * M
-	var fw_t := spec.flywheel_kg / (EngineSpec.STEEL_DENSITY * PI * spec.flywheel_radius_m() * spec.flywheel_radius_m()) * M
+	var fw_r := maxf(spec.rotor_radius_m() * M, 0.001)
+	var fw_t := clampf(spec.flywheel_width_mm, 5.0, 120.0) * Units.MM_TO_SCENE
 	flywheel = Node3D.new()
 	flywheel.name = "Flywheel"
 	flywheel.position = Vector3(body_half + fw_t * 0.5, 0.0, 0.0)
 	add_child(flywheel)
-	var disc := _add_cyl(flywheel, fw_r, fw_t, Vector3.ZERO, _mat(Color(0.28, 0.28, 0.3), 0.48))
-	disc.name = "FlywheelDisc"
-	# a lightening ring and a timing mark, both visible as the crank turns
-	_add_cyl(flywheel, fw_r * 0.72, fw_t * 1.02, Vector3.ZERO, _mat(Color(0.2, 0.2, 0.22), 0.5)).name = "FlywheelWeb"
-	_add_box(flywheel, Vector3(fw_t * 1.02, fw_r * 0.22, fw_r * 0.06),
-		Vector3(0.0, fw_r * 0.8, 0.0), _mat(Color(0.9, 0.9, 0.9), 0.5)).name = "TimingMark"
+	# shortcut: shape dimensions are visual estimates; inertia remains the spec's solid-disc approximation.
+	var rotor := CSGCombiner3D.new()
+	rotor.name = "FlywheelDisc"
+	flywheel.add_child(rotor)
+	var rotor_mat := _mat(Color(0.26, 0.28, 0.31), 0.26)
+	rotor_mat.metallic = 0.8
+	_flywheel_cylinder(rotor, fw_r, fw_t, Vector3.ZERO, false, rotor_mat)
+	var inner_r := fw_r * (1.0 - clampf(spec.flywheel_rim_percent, 5.0, 20.0) / 100.0)
+	_flywheel_cylinder(rotor, inner_r, fw_t * 0.85, Vector3(fw_t * 0.18, 0, 0), true, rotor_mat)
+	_flywheel_cylinder(rotor, fw_r * 0.25, fw_t * 0.75, Vector3(-fw_t * 0.06, 0, 0), false, rotor_mat)
+	_flywheel_cylinder(rotor, fw_r * clampf(spec.flywheel_bore_percent, 5.0, 30.0) / 200.0, fw_t * 1.2, Vector3.ZERO, true, rotor_mat)
+	var hole_count := clampi(roundi(spec.flywheel_holes), 3, 8)
+	for k in hole_count:
+		var angle := TAU * k / hole_count
+		var hole_pos := Vector3(0, fw_r * 0.59 * cos(angle), fw_r * 0.59 * sin(angle))
+		_flywheel_cylinder(rotor, fw_r * clampf(spec.flywheel_hole_percent, 10.0, 28.0) / 200.0, fw_t * 1.2, hole_pos, true, rotor_mat)
+	_add_box(flywheel, Vector3(fw_t * 0.1, fw_r * 0.06, fw_r * 0.04),
+		Vector3(0.0, fw_r * 0.98, 0.0), _mat(Color(0.9, 0.9, 0.9), 0.5)).name = "TimingMark"
+
+
+static func _flywheel_cylinder(parent: CSGCombiner3D, radius: float, width: float, pos: Vector3, subtract: bool, material: Material) -> void:
+	var cylinder := CSGCylinder3D.new()
+	cylinder.radius = radius
+	cylinder.height = width
+	cylinder.sides = 32
+	cylinder.rotation.z = PI * 0.5
+	cylinder.position = pos
+	cylinder.operation = CSGShape3D.OPERATION_SUBTRACTION if subtract else CSGShape3D.OPERATION_UNION
+	cylinder.material = material
+	parent.add_child(cylinder)
 
 
 # Pin angle of throw i, degrees: what a rod or a crank sensor reads.
@@ -154,7 +181,8 @@ func _add_counterweight(parent: Node3D, arm_radius: float, mass_radius: float, t
 	lobe.depth = thickness
 	lobe.material = mat
 	lobe.rotation.y = PI / 2.0 # extrude along x
-	lobe.position = Vector3(x, 0.0, 0.0) # CSGPolygon3D extrudes symmetrically about its own plane
+	# CSG depth extends from -depth to zero in local Z; center it over the intended web position.
+	lobe.position = Vector3(x + thickness * 0.5, 0.0, 0.0)
 	parent.add_child(lobe)
 	return lobe
 

@@ -5,21 +5,42 @@ extends Node3D
 # 130/70-17 rear wheel. Scene units follow EngineModel: 1 unit = 10 cm.
 
 const MM := Units.MM_TO_SCENE
-const CHAIN_PITCH := 12.7 * MM # 428 chain, 1/2 inch pitch
-const CHAIN_LINKS := 128 # K45R drive chain RK428HSEI-128J, fixed length, so the rear axle position sets the tension
+const CHAIN_PITCH := 15.875 * MM # 520 chain: 5/8 inch pitch
+const CHAIN_LINKS := 102 # even, so inner and outer links alternate all the way round; the axle solver sets the tension
 const TEETH_FRONT := 15
 const TEETH_REAR := 45
+# a transform that draws nothing: an instance of a kind this joint does not use
+const _HIDDEN := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 const FINAL_DRIVE := 45.0 / 15.0 # rear wheel turns this many times per front sprocket turn
 const RIM_DIAMETER_MM := 17.0 * 25.4
 const TIRE_WIDTH_MM := 130.0
 const TIRE_ASPECT := 0.70 # sidewall height is 70% of the tyre width
 const WHEELBASE := 1310.0 * MM # 1310 mm, Honda CBR150R spec, front axle to rear axle
 const CHAIN_X := 0.9 # chain plane, right side of the bike, outboard of the tyre (half width 0.65) and the flywheel
-const PLATE_OFFSET := 0.045 # scene units, side plates sit this far either side of the chain centre (inner width about 7.8 mm)
-const PLATE_THICKNESS := 0.012 # 1.2 mm plate
-const PLATE_HEIGHT := 0.075 # 7.5 mm plate height
-const ROLLER_RADIUS := 0.0388 # 7.75 mm roller diameter
-const ROLLER_LENGTH := 0.078 # between the plates
+# The whole chain is driven by the pitch, with every other dimension a fixed share of it, so the chain scales cleanly and
+# the parts cannot collide by construction. Ratios: roller 0.32P, pin 0.16P, plate end radius 0.42P, plate waist 0.30P,
+# roller width 0.40P (520), plate thickness 0.12P.
+const ROLLER_RADIUS := 0.32 * CHAIN_PITCH
+const PIN_RADIUS := 0.16 * CHAIN_PITCH
+const PLATE_THICKNESS := 0.12 * CHAIN_PITCH
+const ROLLER_WIDTH := 0.40 * CHAIN_PITCH
+const PLATE_END_RADIUS := 0.42 * CHAIN_PITCH
+const PLATE_WAIST_RADIUS := 0.30 * CHAIN_PITCH
+const PLATE_CLEAR := 0.005 * CHAIN_PITCH # so the outer plate's inner face never z-fights the inner plate's outer face
+
+# Layering across the chain, in the order it is assembled: roller in the middle, inner plates against it, outer plates
+# outboard of those, pins through the lot with their heads proud.
+const INNER_PLATE_T := PLATE_THICKNESS
+const OUTER_PLATE_T := PLATE_THICKNESS
+const INNER_WIDTH := ROLLER_WIDTH
+const PLATE_OFFSET := ROLLER_WIDTH * 0.5 + INNER_PLATE_T * 0.5
+const OUTER_PLATE_X := ROLLER_WIDTH * 0.5 + INNER_PLATE_T + OUTER_PLATE_T * 0.5 + PLATE_CLEAR
+const CHAIN_OUTER_FACE := OUTER_PLATE_X + OUTER_PLATE_T * 0.5
+const BUSHING_LENGTH := ROLLER_WIDTH + INNER_PLATE_T * 2.0 # pressed right through both inner plates
+const ROLLER_LENGTH_SHORT := ROLLER_WIDTH
+const PIN_HALF := ROLLER_WIDTH * 0.5 + INNER_PLATE_T * 2.0 + 0.004
+const PLATE_HEIGHT := PLATE_END_RADIUS * 2.0
+const ROLLER_LENGTH := ROLLER_WIDTH
 const ROLLER_TURN := Basis(Vector3.BACK, PI / 2.0) # turns the cylinder's axis from Y to X
 const ROTOR_THICKNESS := BikeMeshes.ROTOR_THICKNESS
 const ROTOR_INNER := BikeMeshes.ROTOR_INNER
@@ -52,15 +73,32 @@ const CARRIER_OFFSET := BikeBrakes.CARRIER_OFFSET
 
 var _front_pivot: Node3D
 var _wheel_pivot: Node3D
+var _front_sprocket: Node3D
+var _rear_sprocket: Node3D
 var _front_wheel: Node3D
 var _wheel_angle := 0.0
+var _front_angle := 0.0
+var _front_teeth := TEETH_FRONT
+var _rear_teeth := TEETH_REAR
+var _chain_links := CHAIN_LINKS
+var _front_brake_side := -1.0
+var _rear_brake_side := -1.0
+var _front_disc_radius := FRONT_DISC_RADIUS
+var _single_front_disc := false
+var _rear_axle_span := 0.0
 var _path := PackedVector2Array() # chain loop, (y, z) points
 var _path_cum := PackedFloat32Array() # cumulative length along the loop
 var _path_total := 0.0
 var _links: MultiMesh # side plates, two per link
+var _link_points: Array[Vector3] = [] # where each link's joint sits, filled by _place_links: the chain as data, for tests
 var _rollers: MultiMesh
+var _links_outer: MultiMesh # the pin-carrying plates, one per link
+var _pins: MultiMesh
+var _bushings: MultiMesh # the sleeve the pin turns in, inside the roller
+var _pin_bosses: MultiMesh # the washers on the outside of each outer plate
 var _clip: MultiMesh # master link clip
 var _chain_offset := 0.0 # how far the chain has travelled, along the loop
+var _belt_drive := false
 var _rear_radius := 0.0
 var _rear_tire_radius := 0.0
 var _front_tire_radius := 0.0
@@ -106,18 +144,12 @@ static func front_tire_outer_radius() -> float:
 
 
 # One wheel: tyre, rim, spokes and hub, centred on the pivot.
-func _add_tyre(pivot: Node3D, tire_r: float, tire_width: float, black: Material, alu: Material, dark: Material, rim_radius: float = RIM_DIAMETER_MM * 0.5 * MM, rim_scene: PackedScene = null) -> void:
-	var tire := MeshInstance3D.new()
-	tire.name = "Tyre"
-	var torus := TorusMesh.new()
-	torus.outer_radius = tire_r
-	torus.inner_radius = rim_radius
-	tire.mesh = torus
-	tire.material_override = black
-	tire.rotation.z = PI / 2.0
-	tire.scale.y = tire_width / (tire_r - torus.inner_radius)
+func _add_tyre(pivot: Node3D, tire_r: float, tire_width: float, black: Material, alu: Material, dark: Material, rim_radius: float = RIM_DIAMETER_MM * 0.5 * MM, rim_scene: PackedScene = null, zx25r := false) -> void:
+	# A tyre is a section of revolution, not a scaled torus: bead, sidewall bulge, shoulder, crown.
+	var rim_w := BikeTyre.rim_width(int(round(tire_width * 100.0))) # fitment-table rim, not a guess
+	var tire := BikeTyre.build(tire_r, tire_width, rim_radius, black, 360.0, rim_w)
+	tire.rotation.z = PI / 2.0 # revolved about Y, the wheel turns about X
 	pivot.add_child(tire)
-	preload("res://scripts/model/bike/parts/tire_tread.gd").add_to(pivot, tire_r, torus.inner_radius, tire_width)
 	var authored := rim_scene.instantiate() if rim_scene != null else null
 	if authored is Node3D:
 		authored.name = "AuthoredRim"
@@ -126,26 +158,8 @@ func _add_tyre(pivot: Node3D, tire_r: float, tire_width: float, black: Material,
 	if authored != null:
 		authored.free()
 		push_warning("Rim scene must have a Node3D root")
-	for side in [-1, 1]:
-		var rim_mesh := TorusMesh.new()
-		rim_mesh.inner_radius = rim_radius - 0.06
-		rim_mesh.outer_radius = rim_radius + 0.06
-		var rim := MeshInstance3D.new()
-		rim.mesh = rim_mesh
-		rim.material_override = alu
-		rim.rotation.z = PI / 2.0
-		rim.position.x = side * 0.24
-		pivot.add_child(rim)
-	for spoke_index in 6:
-		var spoke_mesh := BoxMesh.new()
-		spoke_mesh.size = Vector3(0.35, rim_radius - 0.25, 0.14)
-		var spoke := MeshInstance3D.new()
-		spoke.mesh = spoke_mesh
-		spoke.material_override = alu
-		var angle := TAU * spoke_index / 6.0
-		spoke.rotation.x = angle
-		spoke.position = Vector3(0.0, cos(angle), sin(angle)) * ((rim_radius + 0.25) * 0.5)
-		pivot.add_child(spoke)
+	# a cast wheel: bead lips, five spokes tapering from the hub, and a hub with a bearing bore
+	pivot.add_child(BikeRim.build(rim_radius, rim_w, rim_radius * 0.30, dark if zx25r else alu, dark, zx25r))
 	_add_disc(pivot, 0.3, 0.55, alu, dark, 0.0)
 
 
@@ -185,10 +199,24 @@ static func rear_axle_z(dy: float, r1: float, r2: float, target: float) -> float
 func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, frame_half_width: float = 0.85, has_abs: bool = false, engine_bounds: AABB = AABB(), spec: EngineSpec = null, preset_id: String = "") -> void:
 	for c in get_children():
 		c.queue_free()
-	var steel := _mat(Color(0.45, 0.45, 0.48), 0.4)
-	var alu := _mat(Color(0.7, 0.7, 0.72), 0.3)
-	var black := _mat(Color(0.14, 0.14, 0.15), 0.8) # tyre: dark grey so it keeps its shape under light
-	var dark := _mat(Color(0.15, 0.15, 0.17), 0.6)
+	# every colour comes from scripts/model/materials.gd: one palette for the whole model
+	var steel := Materials.steel()
+	var alu := Materials.alu()
+	var black := Materials.tyre()
+	var dark := Materials.dark()
+	_belt_drive = spec != null and spec.final_drive_style == "belt"
+	var zx25r := preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se"]
+	_chain_links = 114 if zx25r else CHAIN_LINKS
+	_front_brake_side = -1.0
+	_rear_brake_side = -1.0
+	_front_disc_radius = 1.55 if zx25r else FRONT_DISC_RADIUS
+	_single_front_disc = zx25r
+	_front_angle = 0.0
+	_wheel_angle = 0.0
+	_chain_offset = 0.0
+	var teeth := _visual_teeth(spec.final_drive if spec != null else FINAL_DRIVE)
+	_front_teeth = teeth.x
+	_rear_teeth = teeth.y
 
 	var rear_width := spec.rear_tire_width_mm if spec != null and spec.rear_tire_width_mm > 0.0 else TIRE_WIDTH_MM
 	var front_width := spec.front_tire_width_mm if spec != null and spec.front_tire_width_mm > 0.0 else 100.0
@@ -200,23 +228,35 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	_rear_tire_radius = tire_r
 	var wheelbase := spec.wheelbase_mm * MM if spec != null and spec.wheelbase_mm > 0 else WHEELBASE
 	_chain_x = maxf(CHAIN_X, rear_width * MM * 0.5 + 0.25)
-	var r_front := sprocket_radius(TEETH_FRONT)
-	var r_rear := sprocket_radius(TEETH_REAR)
+	var drive_half_width := 0.12 if _belt_drive else CHAIN_OUTER_FACE
+	_rear_axle_span = maxf(_rear_half + SWINGARM_AXLE_OFFSET, absf(_chain_x) + drive_half_width + 0.035 + BikeSwingarm.AXLE_W) if zx25r else _rear_half + SWINGARM_AXLE_OFFSET
+	var r_front := sprocket_radius(_front_teeth)
+	var r_rear := sprocket_radius(_rear_teeth)
 	var axle_y := ground_y + tire_r
-	var axle := Vector3(0.0, axle_y, rear_axle_z(axle_y - crank.y, r_front, r_rear, CHAIN_LINKS * CHAIN_PITCH))
+	var axle := Vector3(0.0, axle_y, rear_axle_z(axle_y - crank.y, r_front, r_rear, _chain_links * CHAIN_PITCH))
+	# The closed-form axle position uses a belt-length formula that does not match the path the chain is actually drawn on:
+	# it left the loop 100 mm short of 128 pitches, so every link sat 0.9 mm off its tooth. Solve for the axle on the real
+	# path instead - moving the axle back lengthens both runs roughly one for one.
+	for _pass in 20:
+		var loop_len := path_length(chain_path(Vector2(crank.y, crank.z), Vector2(axle.y, axle.z), r_front, r_rear))
+		var err := loop_len - _chain_links * CHAIN_PITCH
+		if absf(err) < 0.001:
+			break
+		axle.z += err * 0.5
 
 	_front_pivot = Node3D.new()
 	_front_pivot.name = "FrontSprocketPivot" # named so the built scene can be read as a tree
 	_front_pivot.position = Vector3(_chain_x, crank.y, crank.z)
 	add_child(_front_pivot)
-	_front_pivot.add_child(Sprocket.build(TEETH_FRONT, 0.08, steel))
+	_front_sprocket = _belt_pulley(r_front, steel) if _belt_drive else Sprocket.build(_front_teeth, 0.08, steel, false)
+	_front_pivot.add_child(_front_sprocket)
 
 	rear_axle = axle
 	_wheel_pivot = Node3D.new()
 	_wheel_pivot.name = "RearWheel"
 	_wheel_pivot.position = axle
 	add_child(_wheel_pivot)
-	_add_tyre(_wheel_pivot, tire_r, rear_width * MM, black, alu, dark, rear_rim, _rim_scene(preset_id, "rear_rim"))
+	_add_tyre(_wheel_pivot, tire_r, rear_width * MM, black, alu, dark, rear_rim, _rim_scene(preset_id, "rear_rim"), preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se"])
 
 	# front wheel: 80/90-17 tyre (stock front size from owner's manual sources), WHEELBASE ahead of the rear axle,
 	# resting on the same ground as the rear
@@ -227,32 +267,104 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	_front_wheel.position = Vector3(0.0, ground_y + front_r, axle.z + wheelbase)
 	front_axle = _front_wheel.position
 	add_child(_front_wheel)
-	_add_tyre(_front_wheel, front_r, front_width * MM, black, alu, dark, front_rim, _rim_scene(preset_id, "front_rim"))
+	_add_tyre(_front_wheel, front_r, front_width * MM, black, alu, dark, front_rim, _rim_scene(preset_id, "front_rim"), preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se"])
 	# twin front discs, one either side of the wheel: the standard litre-class layout. The ABS tone ring goes on the
 	# outboard disc only, which is what the single front pickup reads.
-	BikeBrakes.add_brake_rotor(_front_wheel, -(_front_half + 0.06), FRONT_DISC_RADIUS, steel, dark, has_abs, _rim_scene(preset_id, "front_rotor"))
-	BikeBrakes.add_brake_rotor(_front_wheel, _front_half + 0.06, FRONT_DISC_RADIUS, steel, dark, false, null, "Right")
-	BikeBrakes.add_brake_rotor(_wheel_pivot, -(_rear_half + 0.06), REAR_DISC_RADIUS, steel, dark, has_abs, _rim_scene(preset_id, "rear_rotor"))
+	BikeBrakes.add_brake_rotor(_front_wheel, _front_brake_side * (_front_half + 0.06), _front_disc_radius, steel, dark, has_abs, _rim_scene(preset_id, "front_rotor"))
+	if not _single_front_disc:
+		BikeBrakes.add_brake_rotor(_front_wheel, _front_half + 0.06, _front_disc_radius, steel, dark, false, null, "Right")
+	BikeBrakes.add_brake_rotor(_wheel_pivot, _rear_brake_side * (_rear_half + 0.06), REAR_DISC_RADIUS, steel, dark, has_abs, _rim_scene(preset_id, "rear_rotor"))
 	# the axles: the spindles the wheels turn on. They belong to the fork and the swingarm, not to the wheel, so they are
 	# built here and pass through the hub - a wheel with no axle is a wheel hanging in the air.
 	var axles := Node3D.new()
 	axles.name = "Axles"
 	add_child(axles)
 	BikeAxles.add_axle(axles, _front_wheel.position, _front_half + FORK_LEG_OFFSET, AXLE_FRONT_RADIUS, steel, dark, 1.0, "Front")
-	BikeAxles.add_axle(axles, _wheel_pivot.position, _rear_half + SWINGARM_AXLE_OFFSET, AXLE_REAR_RADIUS, steel, dark, -1.0, "Rear")
-	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds)
+	BikeAxles.add_axle(axles, _wheel_pivot.position, _rear_axle_span, AXLE_REAR_RADIUS, steel, dark, -1.0, "Rear")
+	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body"), _preset_scene(preset_id, "headlight"))
 	BikeCockpit.build_cockpit(self, _head, steel, alu, black) # the yokes, the clip-ons and the levers that work them
 	BikeChassis.build_foot_controls(self, crank, frame_half_width, steel, dark)
 	BikeBrakes.build_brakes(self, axle, _front_wheel.position, crank, frame_half_width, has_abs, steel, dark)
-	var rear := Sprocket.build(TEETH_REAR, 0.08, steel)
+	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, 0.08, BikeMaterials.make(Color(0.12, 0.13, 0.15), 0.35), true)
 	rear.position = Vector3(_chain_x, 0.0, 0.0)
 	_wheel_pivot.add_child(rear)
+	if not _belt_drive:
+		var hubs := _wheel_pivot.find_children("RimHub", "MeshInstance3D", true, false)
+		if not hubs.is_empty():
+			var wheel_hub := hubs[0] as MeshInstance3D
+			var hub_bounds: AABB = wheel_hub.transform * wheel_hub.mesh.get_aabb()
+			var hub_face := hub_bounds.end.x if _chain_x >= 0.0 else hub_bounds.position.x
+			var depth := absf(_chain_x - hub_face)
+			var carrier := rear.get_node("WheelCarrier") as CSGCombiner3D
+			carrier.position.x = -signf(_chain_x) * depth * 0.5
+			(carrier.get_node("CarrierHub") as CSGCylinder3D).height = depth + 0.08
+	_rear_sprocket = rear
 
 	_rear_radius = r_rear
-	_build_chain(Vector2(crank.y, crank.z), Vector2(axle.y, axle.z), r_front, r_rear, steel)
+	if _belt_drive:
+		var path := chain_path(Vector2(crank.y, crank.z), Vector2(axle.y, axle.z), r_front, r_rear)
+		var belt := BeltVisual.build(path, 0.24, black)
+		belt.name = "FinalDriveBelt"
+		belt.position.x = _chain_x
+		add_child(belt)
+	else:
+		_build_chain(Vector2(crank.y, crank.z), Vector2(axle.y, axle.z), r_front, r_rear, steel)
+	# the teeth have to be phased to the rollers, or the chain rides on the tooth tips instead of sitting in the seats
+		_align_sprocket(_front_sprocket, Vector2(crank.y, crank.z), _front_teeth, r_front)
+		_align_sprocket(_rear_sprocket, Vector2(axle.y, axle.z), _rear_teeth, r_rear)
+
+
+static func _visual_teeth(ratio: float) -> Vector2i:
+	# Estimated tooth counts approximate the specified ratio until per-bike counts are available.
+	var best := Vector2i(TEETH_FRONT, TEETH_REAR)
+	var error := absf(float(best.y) / best.x - ratio)
+	for front in range(12, 21):
+		var rear := maxi(3, roundi(front * ratio))
+		var candidate := absf(float(rear) / front - ratio)
+		if candidate < error - 0.000001:
+			best = Vector2i(front, rear)
+			error = candidate
+	return best
+
+
+static func _belt_pulley(radius: float, material: Material) -> Node3D:
+	var pulley := Node3D.new()
+	pulley.name = "Pulley"
+	var disc := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = 0.24
+	mesh.radial_segments = 48
+	disc.mesh = mesh
+	disc.material_override = material
+	disc.rotation.z = PI * 0.5
+	pulley.add_child(disc)
+	return pulley
+
+
+# Rotates a sprocket so its roller seats line up with the chain that is already on it. Seats sit at (i + 0.5) * step in the
+# sprocket's own frame; a rotation of +phi about the axle moves them by -phi in the plane the chain is laid out in.
+func _align_sprocket(sprocket: Node3D, centre: Vector2, teeth: int, pitch_radius: float) -> void:
+	if sprocket == null:
+		return
+	var step := TAU / float(teeth)
+	for joint in _link_points:
+		var v := Vector2(joint.y, joint.z) - centre
+		if absf(v.length() - pitch_radius) > pitch_radius * 0.05:
+			continue
+		var theta := atan2(v.y, v.x)
+		var seat: float = round((theta - 0.5 * step) / step) * step + 0.5 * step
+		sprocket.rotation.x = seat - theta
+		return
 
 
 static func _rim_scene(preset_id: String, part: String) -> PackedScene:
+	return _preset_scene(preset_id, part)
+
+
+# Authored per-preset part: res://assets/models/<preset>/<part>.glb, or null to use the generated part.
+static func _preset_scene(preset_id: String, part: String) -> PackedScene:
 	if preset_id.is_empty() or preset_id != preset_id.validate_filename():
 		return null
 	var path := "res://assets/models/%s/%s.glb" % [preset_id, part]
@@ -264,8 +376,8 @@ func add_v3r_bodywork(tank_bottom: Vector3) -> void:
 	var body := Node3D.new()
 	body.name = "V3RBodywork"
 	add_child(body)
-	var titanium := _mat(Color(0.48, 0.50, 0.52), 0.35)
-	var dark := _mat(Color(0.08, 0.09, 0.11), 0.55)
+	var titanium := Materials.titanium()
+	var dark := Materials.black()
 	for side in [-1, 1]:
 		var panel := MeshInstance3D.new()
 		panel.name = "SidePanel%d" % side
@@ -294,12 +406,13 @@ func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.
 	if is_instance_valid(_shift_pedal):
 		_shift_pedal.rotation.x = move_toward(_shift_pedal.rotation.x, 0.0, SHIFT_PEDAL_RETURN_RATE * maxf(delta, 0.0))
 	_wheel_angle = fmod(_wheel_angle + wheel_rpm * 6.0 * delta, 360.0)
-	# the chain ties the front sprocket to the wheel, turning FINAL_DRIVE times as fast
-	_front_pivot.rotation.x = deg_to_rad(_wheel_angle * FINAL_DRIVE)
+	_front_angle = fposmod(_front_angle + wheel_rpm * 6.0 * delta * float(_rear_teeth) / _front_teeth, 360.0)
+	_front_pivot.rotation.x = deg_to_rad(_front_angle)
 	_wheel_pivot.rotation.x = deg_to_rad(_wheel_angle)
 	_front_wheel.rotation.x = fmod(_front_wheel.rotation.x + deg_to_rad(wheel_rpm * 6.0 * delta) * _rear_tire_radius / _front_tire_radius, TAU)
-	_chain_offset = fmod(_chain_offset + wheel_rpm * TAU / 60.0 * _rear_radius * delta, _path_total)
-	_place_links()
+	if not _belt_drive:
+		_chain_offset = fposmod(_chain_offset - wheel_rpm * TAU / 60.0 * _rear_radius * delta, _path_total)
+		_place_links()
 
 
 func animate_shift(up: bool) -> void:
@@ -330,44 +443,79 @@ func _add_disc(parent: Node3D, radius: float, width: float, mat: Material, marke
 
 
 # The chain loop is two tangent lines and two arcs, sampled, then filled with links at pitch spacing.
-func _build_chain(a: Vector2, b: Vector2, r1: float, r2: float, mat: Material) -> void:
+# The closed loop the chain runs on: two straight runs tangent to both sprockets and the wrap around each. A function, not a
+# method, because the axle position is solved against it before anything is drawn.
+static func chain_path(a: Vector2, b: Vector2, r1: float, r2: float) -> PackedVector2Array:
 	var d := b - a
 	var c := d.length()
 	var ang := d.angle()
 	var theta := acos(clampf((r1 - r2) / c, -1.0, 1.0))
 	var n_up := ang + theta
 	var n_down := ang - theta
-
 	var pts := PackedVector2Array()
-	_line(pts, a + Vector2.from_angle(n_up) * r1, b + Vector2.from_angle(n_up) * r2)
-	_arc(pts, b, r2, n_up, n_down)
-	_line(pts, b + Vector2.from_angle(n_down) * r2, a + Vector2.from_angle(n_down) * r1)
-	_arc(pts, a, r1, n_down, n_up - TAU)
+	pts.append_array(_line_points(a + Vector2.from_angle(n_up) * r1, b + Vector2.from_angle(n_up) * r2))
+	pts.append_array(_arc_points(b, r2, n_up, n_down))
+	pts.append_array(_line_points(b + Vector2.from_angle(n_down) * r2, a + Vector2.from_angle(n_down) * r1))
+	pts.append_array(_arc_points(a, r1, n_down, n_up - TAU))
+	return pts
 
+
+static func path_length(pts: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
+	return total
+
+
+func _build_chain(a: Vector2, b: Vector2, r1: float, r2: float, mat: Material) -> void:
+	var pts := chain_path(a, b, r1, r2)
 	_path = pts
 	_path_cum = PackedFloat32Array([0.0])
 	for i in range(1, pts.size()):
 		_path_cum.append(_path_cum[i - 1] + pts[i].distance_to(pts[i - 1]))
 	_path_total = _path_cum[_path_cum.size() - 1]
 
-	# side plates: two per link, one each side of the rollers
-	var plate := BoxMesh.new()
-	plate.size = Vector3(PLATE_THICKNESS, PLATE_HEIGHT, CHAIN_PITCH)
-	_links = _multimesh(plate, 2 * CHAIN_LINKS)
-	_add_multimesh(_links, mat)
-	# rollers: one at each joint, axis along X
+	# Side plates, two per joint - and a joint is either an inner joint (plates hold the bushings, so they sit against the
+	# rollers) or an outer joint (plates hold the pins, so they sit outboard of the inner plates). Instances alternate:
+	# even joints carry their inner plates, odd joints their outer ones, on both sides of the chain.
+	var plate := ChainLink.plate_mesh(CHAIN_PITCH, INNER_PLATE_T)
+	_links = _multimesh(plate, _chain_links * 2)
+	_add_multimesh(_links, mat, "ChainInnerPlates")
+	var outer_plate := ChainLink.plate_mesh(CHAIN_PITCH, OUTER_PLATE_T)
+	_links_outer = _multimesh(outer_plate, _chain_links * 2)
+	_add_multimesh(_links_outer, Materials.dark(), "ChainOuterPlates")
+	# the roller: the part that engages the sprocket tooth, running on the bushing, so it is shorter than the bushing
 	var roller := CylinderMesh.new()
 	roller.top_radius = ROLLER_RADIUS
 	roller.bottom_radius = ROLLER_RADIUS
-	roller.height = ROLLER_LENGTH
+	roller.height = ROLLER_LENGTH_SHORT
 	roller.radial_segments = 12
-	_rollers = _multimesh(roller, CHAIN_LINKS)
-	_add_multimesh(_rollers, _mat(Color(0.7, 0.7, 0.72), 0.3))
+	_rollers = _multimesh(roller, _chain_links)
+	_add_multimesh(_rollers, Materials.alu(), "ChainRollers")
+	# the bushing: pressed into the inner plates, the pin turns inside it, the roller turns outside it
+	var bushing := CylinderMesh.new()
+	bushing.top_radius = PIN_RADIUS * 1.35
+	bushing.bottom_radius = PIN_RADIUS * 1.35
+	bushing.height = BUSHING_LENGTH
+	bushing.radial_segments = 10
+	_bushings = _multimesh(bushing, _chain_links)
+	_add_multimesh(_bushings, Materials.steel(), "ChainBushings")
+	# the pin: through both bushings and both outer plates, with a head proud of each side
+	var pin := CylinderMesh.new()
+	pin.top_radius = PIN_RADIUS
+	pin.bottom_radius = PIN_RADIUS
+	pin.height = PIN_HALF * 2.0
+	pin.radial_segments = 8
+	_pins = _multimesh(pin, _chain_links)
+	_add_multimesh(_pins, Materials.steel(), "ChainPins")
+	var boss := ChainLink.pin_boss_mesh(ROLLER_RADIUS, PLATE_THICKNESS * 0.35)
+	_pin_bosses = _multimesh(boss, _chain_links * 2)
+	_add_multimesh(_pin_bosses, Materials.steel(), "ChainPinBosses")
 	# master link clip: a small pin clip on the outside of link 0, where the chain joins
 	var clip := BoxMesh.new()
 	clip.size = Vector3(0.02, 0.02, 0.03)
 	_clip = _multimesh(clip, 1)
-	_add_multimesh(_clip, _mat(Color(0.8, 0.8, 0.2), 0.4))
+	_add_multimesh(_clip, Materials.named("clip"), "ChainClip")
 	_place_links()
 
 
@@ -379,8 +527,10 @@ func _multimesh(mesh: Mesh, count: int) -> MultiMesh:
 	return mm
 
 
-func _add_multimesh(mm: MultiMesh, mat: Material) -> void:
+func _add_multimesh(mm: MultiMesh, mat: Material, node_name := "") -> void:
 	var mmi := MultiMeshInstance3D.new()
+	if node_name != "":
+		mmi.name = node_name
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	add_child(mmi)
@@ -389,25 +539,58 @@ func _add_multimesh(mm: MultiMesh, mat: Material) -> void:
 # Puts every link on the loop, shifted by the chain's travel so far. Links are spaced
 # evenly, so the loop stays closed even as it moves.
 func _place_links() -> void:
-	var count := CHAIN_LINKS
+	var count := _chain_links
 	var spacing := _path_total / count
 	var idx := 0
+	_link_points.clear()
 	for k in count:
 		var s := fmod((k + 0.5) * spacing + _chain_offset, _path_total)
 		idx = 0
 		while idx < _path_cum.size() - 2 and _path_cum[idx + 1] < s:
 			idx += 1
-		var seg := _path[idx + 1] - _path[idx]
-		var t := seg.normalized() if seg.length() > 0.0 else Vector2.RIGHT
 		var span := _path_cum[idx + 1] - _path_cum[idx]
 		var p := _path[idx].lerp(_path[idx + 1], (s - _path_cum[idx]) / span if span > 0.0 else 0.0)
-		var link_basis := Basis(Vector3.RIGHT, atan2(-t.x, t.y)) # plates' long axis (Z) follows the chain
-		var joint := Vector3(_chain_x, p.x, p.y)
-		_links.set_instance_transform(2 * k, Transform3D(link_basis, joint + Vector3(-PLATE_OFFSET, 0.0, 0.0)))
-		_links.set_instance_transform(2 * k + 1, Transform3D(link_basis, joint + Vector3(PLATE_OFFSET, 0.0, 0.0)))
+		_link_points.append(Vector3(_chain_x, p.x, p.y))
+	for k in count:
+		var joint := _link_points[k]
+		var next: Vector3 = _link_points[(k + 1) % count]
+		var t := next - joint
+		var link_basis := Basis(Vector3.RIGHT, atan2(-t.y, t.z))
+		var middle := (joint + next) * 0.5
+		# a joint is inner (plates against the rollers) or outer (plates outboard, carrying the pins), never both
+		var inner_joint: bool = (k % 2) == 0
+		for side in [-1.0, 1.0]:
+			var slot := k * 2 + (0 if side < 0.0 else 1)
+			var inner_at := Transform3D(link_basis if inner_joint else _HIDDEN,
+				middle + Vector3(side * PLATE_OFFSET, 0.0, 0.0))
+			var outer_at := Transform3D(_HIDDEN if inner_joint else link_basis,
+				middle + Vector3(side * OUTER_PLATE_X, 0.0, 0.0))
+			_links.set_instance_transform(slot, inner_at)
+			_links_outer.set_instance_transform(slot, outer_at)
+			_pin_bosses.set_instance_transform(slot, Transform3D(link_basis * ROLLER_TURN,
+				joint + Vector3(side * (CHAIN_OUTER_FACE + 0.004), 0.0, 0.0)))
 		_rollers.set_instance_transform(k, Transform3D(link_basis * ROLLER_TURN, joint))
+		_bushings.set_instance_transform(k, Transform3D(link_basis * ROLLER_TURN, joint))
+		_pins.set_instance_transform(k, Transform3D(link_basis * ROLLER_TURN, joint))
 		if k == 0:
-			_clip.set_instance_transform(0, Transform3D(link_basis, joint + Vector3(PLATE_OFFSET + 0.012, 0.0, 0.0)))
+			_clip.set_instance_transform(0, Transform3D(link_basis,
+				joint + Vector3(signf(_chain_x) * (CHAIN_OUTER_FACE + 0.012), 0.0, 0.0)))
+
+
+static func _line_points(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var steps := 32
+	for i in range(0, steps + 1):
+		out.append(from.lerp(to, float(i) / float(steps)))
+	return out
+
+
+static func _arc_points(centre: Vector2, r: float, from_angle: float, to_angle: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var steps := 64
+	for i in range(0, steps + 1):
+		out.append(centre + Vector2.from_angle(lerpf(from_angle, to_angle, float(i) / float(steps))) * r)
+	return out
 
 
 func _line(pts: PackedVector2Array, from: Vector2, to: Vector2) -> void:

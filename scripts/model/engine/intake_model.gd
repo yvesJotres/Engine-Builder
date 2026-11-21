@@ -33,25 +33,31 @@ static func build_runner(model: EngineModel, bank: Node3D, x: float, bore: float
 	# intake: a runner from the valley side of the head to the throttle body, as long as the airflow model's runner.
 	# inboard is +1 when the valley lies toward +z (a bank leaning back) and -1 when it lies toward -z (a bank leaning
 	# forward, or an upright cylinder, whose intake is at the rear)
-	var runner_r := sqrt(Cylinder.RUNNER_AREA / PI) * Units.M_TO_SCENE
+	var runner_r := sqrt(Cylinder.runner_area_of(model._spec) / PI) * Units.M_TO_SCENE
 	var throttle_r := model._spec.throttle_bore_mm * 0.5 * MM
 	var body_length := clampf(2.0 * throttle_r * BODY_LENGTH_FACTOR, BODY_LENGTH_MIN, BODY_LENGTH_MAX)
 	var side := signf(inboard) if absf(inboard) > 0.001 else -1.0
-	var port := Vector3(x, deck + head_h * 0.5, side * bore * EngineModel.HEAD_RADIUS)
+	var port := Vector3(x, deck + head_h * 0.5, side * model.head_half_depth(bore))
 	var dir := Vector3(RUNNER_DIR.x, RUNNER_DIR.y, absf(RUNNER_DIR.z) * side).normalized()
 	# the throttle body bolts to the head, as on a real bike; the long intake manifold runs from it back to the airbox
-	var at := port + dir * HEAD_TO_THROTTLE
+	var stub_end := port + Vector3(0.0, 0.0, side * 0.10)
+	var at := stub_end + dir * HEAD_TO_THROTTLE
 	var intake_mark := bank.get_child_count()
-	if (at - dir * body_length * 0.5 - port).length() > 0.05:
-		_tube(bank, port, at - dir * body_length * 0.5, runner_r, alu) # the short port-to-body joint
+	var joint_end := at - dir * body_length * 0.5
+	var joint := _open_joint(bank, port, stub_end, runner_r, alu)
+	joint.name = "IntakePortJoint%d" % index
+	joint.set_meta("port", port)
+	joint.set_meta("end", stub_end)
+	if joint_end.distance_to(stub_end) > 0.001:
+		_open_joint(bank, stub_end, joint_end, runner_r, alu, throttle_r + 0.04).name = "IntakeBendJoint%d" % index
 	var rubber := EngineModel._mat(Color(0.06, 0.06, 0.07), 0.8)
 	var body_end := at + dir * body_length * 0.5
 	var stack_length := model._spec.velocity_stack_length_mm * MM if model._spec.intake_display == "velocity_stack" else STOCK_STACK_LENGTH
 	var manifold_end := at + dir * (model._spec.runner_length_m * Units.M_TO_SCENE + stack_length)
 	var manifold_start := manifold_end - dir * stack_length
-	_cone(bank, body_end, manifold_start, throttle_r * 1.02, throttle_r * 1.02, rubber) # the long intake manifold, one piece
+	_open_joint(bank, body_end, manifold_start, throttle_r + 0.04, rubber).name = "IntakeManifold%d" % index
 	var stack_material := alu if model._spec.intake_display == "velocity_stack" else rubber
-	_cone(bank, manifold_start, manifold_end, throttle_r * 1.02, throttle_r * STACK_FLARE, stack_material)
+	_open_joint(bank, manifold_start, manifold_end, throttle_r + 0.04, stack_material, throttle_r * STACK_FLARE).name = "IntakeStack%d" % index
 	var stack_end := manifold_end
 	model._intake_mouths.append(xf * stack_end)
 	model._airbox_dir = dir
@@ -184,11 +190,12 @@ static func build_airbox(model: EngineModel, spec: EngineSpec, steel: Material) 
 # A tube along the node's Y axis with its bore open at both ends, built as a real wall: an outer skin, an inner bore
 # and a rim at each mouth, so the end reads as a 3.5 mm casting edge instead of a paper edge. Two-sided, so the bore
 # shows from either side.
-static func _open_tube(parent: Node3D, radius: float, height: float, mat: Material, wall := OPEN_TUBE_WALL) -> MeshInstance3D:
+static func _open_tube(parent: Node3D, radius: float, height: float, mat: Material, wall := OPEN_TUBE_WALL, end_radius := -1.0) -> MeshInstance3D:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var segments := 24
+	var top := end_radius if end_radius > 0.0 else radius
 	var inner := maxf(radius - wall, radius * 0.4) # never let a thin wall collapse the bore
 	var y0 := -height * 0.5
 	var y1 := height * 0.5
@@ -198,7 +205,7 @@ static func _open_tube(parent: Node3D, radius: float, height: float, mat: Materi
 		var angle := TAU * float(i) / segments
 		var n := Vector3(cos(angle), 0.0, sin(angle))
 		for y in [y0, y1]:
-			verts.append(n * radius + Vector3(0.0, y, 0.0))
+			verts.append(n * (radius if y == y0 else top) + Vector3(0.0, y, 0.0))
 			normals.append(n)
 	# bore, normals in
 	var bore := verts.size()
@@ -206,7 +213,7 @@ static func _open_tube(parent: Node3D, radius: float, height: float, mat: Materi
 		var angle := TAU * float(i) / segments
 		var n := Vector3(cos(angle), 0.0, sin(angle))
 		for y in [y0, y1]:
-			verts.append(n * inner + Vector3(0.0, y, 0.0))
+			verts.append(n * (inner if y == y0 else maxf(top - wall, top * 0.4)) + Vector3(0.0, y, 0.0))
 			normals.append(-n)
 	for i in segments:
 		var a := outer + i * 2
@@ -227,9 +234,9 @@ static func _open_tube(parent: Node3D, radius: float, height: float, mat: Materi
 		for i in segments + 1:
 			var angle := TAU * float(i) / segments
 			var n := Vector3(cos(angle), 0.0, sin(angle))
-			verts.append(n * radius + Vector3(0.0, y, 0.0))
+			verts.append(n * (radius if y == y0 else top) + Vector3(0.0, y, 0.0))
 			normals.append(axis_normal)
-			verts.append(n * inner + Vector3(0.0, y, 0.0))
+			verts.append(n * (inner if y == y0 else maxf(top - wall, top * 0.4)) + Vector3(0.0, y, 0.0))
 			normals.append(axis_normal)
 		for i in segments:
 			var a := rim + i * 2
@@ -271,6 +278,15 @@ static func _tube(parent: Node3D, a: Vector3, b: Vector3, radius: float, mat: Ma
 	var dir := b - a
 	var mi := EngineModel._add_cyl(parent, radius, dir.length(), (a + b) * 0.5, mat)
 	mi.quaternion = Quaternion(Vector3.UP, dir.normalized())
+
+
+static func _open_joint(parent: Node3D, a: Vector3, b: Vector3, radius: float, mat: Material, end_radius := -1.0) -> Node3D:
+	var joint := Node3D.new()
+	joint.position = (a + b) * 0.5
+	joint.quaternion = Quaternion(Vector3.UP, (b - a).normalized())
+	parent.add_child(joint)
+	_open_tube(joint, radius, a.distance_to(b), mat, OPEN_TUBE_WALL, end_radius)
+	return joint
 
 # Marks the nodes added to parent since from_count as intake, so the intake can be shown on its own.
 static func _tag_intake(parent: Node, from_count: int) -> void:

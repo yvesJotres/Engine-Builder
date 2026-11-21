@@ -26,11 +26,11 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 	_heat.clear()
 	_heat_mats.clear()
 	_heat_parts.clear()
-	var header := _metal(Color(0.74, 0.74, 0.78), 0.4, 0.3)
-	var cat := _metal(Color(0.5, 0.38, 0.28), 0.6, 0.2)
-	var muffler := _metal(Color(0.36, 0.37, 0.42), 0.4, 0.3)
-	var chrome := _metal(Color(0.92, 0.92, 0.95), 0.25, 0.4)
-	var clamp_mat := _metal(Color(0.45, 0.45, 0.5), 0.45, 0.3)
+	var header := _metal(Materials.colour_of("header"), 0.4, 0.3)
+	var cat := _metal(Materials.colour_of("catalyst"), 0.6, 0.2)
+	var muffler := _metal(Materials.colour_of("canister"), 0.4, 0.3)
+	var chrome := _metal(Materials.colour_of("chrome"), 0.25, 0.4)
+	var clamp_mat := _metal(Materials.colour_of("clamp"), 0.45, 0.3)
 	for pipe in layout.pipes:
 		var mat: Material = header
 		match pipe.kind:
@@ -249,18 +249,17 @@ func _add_pipe_mesh(pipe: ExhaustLayout.Pipe, mesh: Mesh, mat: Material, suffix 
 func _flange(port: Vector3, dir: Vector3, radius: float, plate_name: String, steel: Material, dark: Material) -> void:
 	var node := Node3D.new()
 	node.name = plate_name
-	node.position = port
+	# seated on the port face, not straddling it: a flat plate centred on a round head has half of itself in the casting
+	node.position = port + dir * 0.05
 	add_child(node)
-	var plate := CylinderMesh.new()
-	plate.top_radius = radius * 1.6
-	plate.bottom_radius = radius * 1.6
-	plate.height = 0.10 # 10 mm plate
-	plate.radial_segments = SEGMENTS
+	# A washer, not a disc. A solid plate across the port caps the pipe, and the header then reads as a blank rod: the
+	# bore has to be the pipe's own, so the eye goes through the flange and down the primary.
+	var plate := _tube(PackedVector3Array([Vector3.ZERO, dir * 0.10]),
+		PackedFloat32Array([radius * 1.25, radius * 1.25]), false, radius * 0.27)
 	var body := MeshInstance3D.new()
 	body.name = "Plate"
 	body.mesh = plate
 	body.material_override = steel
-	body.quaternion = Quaternion(Vector3.UP, dir)
 	node.add_child(body)
 	# the crush gasket, a ring of copper between plate and head
 	var gasket := MeshInstance3D.new()
@@ -560,10 +559,7 @@ static func _bore_material() -> StandardMaterial3D:
 
 
 static func _metal(c: Color, rough: float, metallic: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.vertex_color_use_as_albedo = true # the bore carries SOOT, so the inside of a pipe reads as a hole
-	m.roughness = rough
-	m.metallic = metallic
+	# vertex colours carry SOOT on the bore, so the inside of a pipe reads as a hole; the palette owns the colour itself
+	var m := Materials.custom(c, rough, metallic, true)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED # the winding of a swept tube is easy to get backwards, draw both sides
 	return m

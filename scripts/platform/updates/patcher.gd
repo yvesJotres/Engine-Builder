@@ -490,7 +490,7 @@ func _reload_game() -> bool:
 		return false
 	if not _mount_patches():
 		return false
-	var scene = ResourceLoader.load("res://scenes/main.tscn", "", ResourceLoader.CACHE_MODE_REPLACE_DEEP)
+	var scene = ResourceLoader.load("res://scenes/main_menu.tscn", "", ResourceLoader.CACHE_MODE_REPLACE_DEEP)
 	if not (scene is PackedScene):
 		return false
 	_pending_reload = false

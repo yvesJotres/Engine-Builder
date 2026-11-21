@@ -1,6 +1,41 @@
 class_name PanelSchema
 extends RefCounted
 
+# F33: player-facing words for enum item values. Only the display changes: the stored value and every comparison
+# against it go through PanelSchema.raw()/display(), so "four_stroke" stays the value and "Four-stroke" is the word.
+const DISPLAY_ITEMS := {
+	"stroke_type": {"four_stroke": "Four-stroke", "two_stroke": "Two-stroke"},
+}
+
+
+static func display(key: String, item: String) -> String:
+	var map: Dictionary = DISPLAY_ITEMS.get(key, {})
+	return map.get(item, item)
+
+
+static func raw(key: String, shown: String) -> String:
+	var map: Dictionary = DISPLAY_ITEMS.get(key, {})
+	for value in map:
+		if map[value] == shown:
+			return value
+	return shown
+
+
+# Used where the key is not at hand (the preset text matcher): the display words are unique across all maps.
+static func raw_of_display(shown: String) -> String:
+	for map in DISPLAY_ITEMS.values():
+		for value in map:
+			if map[value] == shown:
+				return value
+	return shown
+
+
+static func display_of_raw(value: String) -> String:
+	for map in DISPLAY_ITEMS.values():
+		if map.has(value):
+			return map[value]
+	return value
+
 # PanelSchema: single source of truth for every control in the control panel.
 #
 # Each entry describes one on-screen control: its label, type, defaults, ranges,
@@ -68,7 +103,7 @@ const CATEGORY_KEYS := {
 		"header", "muffler_style", "live_exhaust_physics",
 	],
 	"Valvetrain": [
-		"in_dur", "in_lift", "in_centre", "ex_dur", "ex_lift", "ex_centre",
+		"in_dur", "in_lift", "in_centre", "ex_dur", "ex_lift", "ex_centre", "cam_drive_style",
 	],
 	"Ignition": [
 		"timing", "idle", "power_mode",
@@ -82,11 +117,12 @@ const CATEGORY_KEYS := {
 		"abs_enabled", "traction_control_enabled", "overrun_pop",
 	],
 	"Vehicle": [
-		"redline", "flywheel", "flywheel_r", "speed_limit_enabled", "speed_limit_kmh",
+		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style",
 	],
 	"Sound": [
 		"sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline",
 		"sound_turbo", "sound_knock", "sound_rasp", "sound_intake",
+		"exhaust_ir_path", "sound_mic_exhaust_m", "sound_mic_engine_m", "sound_ir_amount", "sound_tone_low_db", "sound_tone_high_db",
 	],
 }
 
@@ -183,6 +219,18 @@ const CONTROLS := {
 		"preset_key": "stroke_type",
 		"tooltip": "Four-stroke: valves, 720° cycle. Two-stroke: ports, 360° cycle, expansion chamber.",
 	},
+	"final_drive_style": {
+		"label": "Final drive model", "type": "option", "category": "Vehicle",
+		"items": ["chain", "belt"], "default_index": 0,
+		"spec_field": "final_drive_style", "preset_key": "final_drive_style",
+		"tooltip": "Visual model of the final drive.",
+	},
+	"cam_drive_style": {
+		"label": "Cam drive model", "type": "option", "category": "Valvetrain",
+		"items": ["chain", "belt"], "default_index": 0,
+		"spec_field": "cam_drive_style", "preset_key": "cam_drive_style",
+		"tooltip": "Visual drive for the four-stroke camshafts.",
+	},
 	"bank_angle": {
 		"label": "Bank angle (°)",
 		"type": "spin",
@@ -261,7 +309,7 @@ const CONTROLS := {
 		"label": "Runner (m)",
 		"type": "spin",
 		"category": "Intake and fuel",
-		"min": 0.05, "max": 1.0, "step": 0.01, "default": 0.25,
+		"min": 0.05, "max": 1.0, "step": 0.001, "default": 0.25, # a millimetre: presets give runner lengths like 0.257, and a coarser step moves the intake tuning
 		"unit": "m",
 		"spec_field": "runner_length_m",
 		"preset_key": "runner_length_m",
@@ -427,7 +475,7 @@ const CONTROLS := {
 		"label": "Battery (Wh)",
 		"type": "spin",
 		"category": "Forced induction",
-		"min": 1.0, "max": 500.0, "step": 1.0, "default": 40.0,
+		"min": 0.0, "max": 500.0, "step": 1.0, "default": 40.0, # zero is a real value: an engine without an electric compressor has no battery
 		"unit": "Wh",
 		"spec_field": "compressor_battery_wh",
 		"preset_key": "compressor_battery_wh",
@@ -590,7 +638,37 @@ const CONTROLS := {
 		"unit": "mm",
 		"spec_field": "flywheel_radius_mm",
 		"preset_key": "flywheel_radius_mm",
-		"tooltip": "Radius at which the flywheel mass acts.",
+		"tooltip": "Outer radius; the simulator approximates inertia as half the mass times radius squared.",
+	},
+	"flywheel_width": {
+		"label": "Flywheel width (mm)", "type": "spin", "category": "Vehicle",
+		"min": 5.0, "max": 120.0, "step": 0.5, "default": 35.0,
+		"spec_field": "flywheel_width_mm", "preset_key": "flywheel_width_mm",
+		"tooltip": "Axial width of the flywheel. Visual only.",
+	},
+	"flywheel_rim": {
+		"label": "Flywheel rim thickness (%)", "type": "spin", "category": "Vehicle",
+		"min": 5.0, "max": 20.0, "step": 1.0, "default": 10.0,
+		"spec_field": "flywheel_rim_percent", "preset_key": "flywheel_rim_percent",
+		"tooltip": "Rim thickness as a percentage of radius. Visual only.",
+	},
+	"flywheel_holes": {
+		"label": "Flywheel holes", "type": "spin", "category": "Vehicle",
+		"min": 3.0, "max": 8.0, "step": 1.0, "default": 5.0,
+		"spec_field": "flywheel_holes", "preset_key": "flywheel_holes",
+		"tooltip": "Number of lightening holes. Visual only.",
+	},
+	"flywheel_hole_size": {
+		"label": "Flywheel hole diameter (%)", "type": "spin", "category": "Vehicle",
+		"min": 10.0, "max": 28.0, "step": 1.0, "default": 24.0,
+		"spec_field": "flywheel_hole_percent", "preset_key": "flywheel_hole_percent",
+		"tooltip": "Hole diameter as a percentage of flywheel radius. Visual only.",
+	},
+	"flywheel_bore": {
+		"label": "Flywheel bore diameter (%)", "type": "spin", "category": "Vehicle",
+		"min": 5.0, "max": 30.0, "step": 1.0, "default": 16.0,
+		"spec_field": "flywheel_bore_percent", "preset_key": "flywheel_bore_percent",
+		"tooltip": "Centre bore diameter as a percentage of flywheel radius. Visual only.",
 	},
 	"speed_limit_enabled": {
 		"label": "Speed limit",
@@ -649,7 +727,7 @@ const CONTROLS := {
 		"label": "Valvetrain",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.4,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.4,
 		"unit": "",
 		"spec_field": "snd_valvetrain",
 		"preset_key": "snd_valvetrain",
@@ -659,7 +737,7 @@ const CONTROLS := {
 		"label": "Mechanical",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.5,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.5,
 		"unit": "",
 		"spec_field": "snd_mechanical",
 		"preset_key": "snd_mechanical",
@@ -669,7 +747,7 @@ const CONTROLS := {
 		"label": "Gear whine",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.3,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.3,
 		"unit": "",
 		"spec_field": "snd_gear_whine",
 		"preset_key": "snd_gear_whine",
@@ -679,7 +757,7 @@ const CONTROLS := {
 		"label": "Driveline",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.2,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.2,
 		"unit": "",
 		"spec_field": "snd_driveline",
 		"preset_key": "snd_driveline",
@@ -689,7 +767,7 @@ const CONTROLS := {
 		"label": "Turbo",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.3,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.3,
 		"unit": "",
 		"spec_field": "snd_turbo",
 		"preset_key": "snd_turbo",
@@ -699,7 +777,7 @@ const CONTROLS := {
 		"label": "Knock",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.2,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.2,
 		"unit": "",
 		"spec_field": "snd_knock",
 		"preset_key": "snd_knock",
@@ -709,7 +787,7 @@ const CONTROLS := {
 		"label": "Rasp",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.2,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.2,
 		"unit": "",
 		"spec_field": "snd_rasp",
 		"preset_key": "snd_rasp",
@@ -719,11 +797,71 @@ const CONTROLS := {
 		"label": "Intake",
 		"type": "spin",
 		"category": "Sound",
-		"min": 0.0, "max": 1.0, "step": 0.01, "default": 0.15,
+		"min": 0.0, "max": 2.0, "step": 0.01, "default": 0.15,
 		"unit": "",
 		"spec_field": "snd_intake",
 		"preset_key": "snd_intake",
 		"tooltip": "Intake roar / velocity stack hiss.",
+	},
+	"exhaust_ir_path": {
+		"label": "Exhaust IR",
+		"type": "option",
+		"category": "Sound",
+		"items": [],
+		"default_index": 0,
+		"spec_field": "exhaust_ir_path",
+		"preset_key": "exhaust_ir_path",
+		"tooltip": "The exhaust impulse response: Automatic builds one from the pipes; the others are measured or bundled recordings of an exhaust (assets/ir).",
+	},
+	"sound_mic_exhaust_m": {
+		"label": "Mic: exhaust",
+		"type": "spin",
+		"category": "Sound",
+		"min": 0.0, "max": 3.0, "step": 0.05, "default": 0.0,
+		"unit": "m",
+		"spec_field": "sound_mic_exhaust_m",
+		"preset_key": "snd_mic_exhaust_m",
+		"tooltip": "Microphone distance from the tailpipe mouth. 0 keeps the normal listener position (1.1 m); closer is louder against the engine.",
+	},
+	"sound_mic_engine_m": {
+		"label": "Mic: engine",
+		"type": "spin",
+		"category": "Sound",
+		"min": 0.0, "max": 3.0, "step": 0.05, "default": 0.0,
+		"unit": "m",
+		"spec_field": "sound_mic_engine_m",
+		"preset_key": "snd_mic_engine_m",
+		"tooltip": "Microphone distance from the engine (intake, valve gear, mechanical, driveline). 0 keeps the normal listener position; 0.15 is a mic held against the engine.",
+	},
+	"sound_ir_amount": {
+		"label": "IR amount",
+		"type": "spin",
+		"category": "Sound",
+		"min": 0.0, "max": 1.0, "step": 0.05, "default": 1.0,
+		"unit": "",
+		"spec_field": "sound_ir_amount",
+		"preset_key": "snd_ir_amount",
+		"tooltip": "How much of a bike's measured exhaust response is played (only bikes that have one, such as the Ninja 300). 0 is the plain pulse.",
+	},
+	"sound_tone_low_db": {
+		"label": "Low tone",
+		"type": "spin",
+		"category": "Sound",
+		"min": -12.0, "max": 12.0, "step": 0.5, "default": 0.0,
+		"unit": "dB",
+		"spec_field": "sound_tone_low_db",
+		"preset_key": "snd_tone_low_db",
+		"tooltip": "Boost or cut below 200 Hz on the whole sound.",
+	},
+	"sound_tone_high_db": {
+		"label": "High tone",
+		"type": "spin",
+		"category": "Sound",
+		"min": -12.0, "max": 12.0, "step": 0.5, "default": 0.0,
+		"unit": "dB",
+		"spec_field": "sound_tone_high_db",
+		"preset_key": "snd_tone_high_db",
+		"tooltip": "Boost or cut above 2 kHz on the whole sound: the brightness.",
 	},
 }
 

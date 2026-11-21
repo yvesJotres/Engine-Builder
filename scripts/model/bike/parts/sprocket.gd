@@ -6,11 +6,18 @@ extends RefCounted
 # - tip (outside) diameter P·(0.6 + cot(180°/N))
 # - a roller seat curve centred on each roller position on the pitch circle, facing the centre
 # Tooth flanks are simplified; this is a visual model, not a manufacturing drawing.
+#
+# A rear sprocket is not a flat star: it is a toothed ring bolted to a carrier, with a hub on the shaft and arms between
+# hub and ring. build() returns that assembly - Teeth, Hub, Bore, Spoke*, Bolt* - so the part reads as a casting from any
+# angle instead of a disc with a serrated edge.
 
-const ROLLER_RADIUS := 0.0388 # scene units, 7.75 mm roller diameter ÷ 2
+const ROLLER_RADIUS := Drivetrain.ROLLER_RADIUS
 const SEAT_SCALE := 1.02 # seat radius is slightly larger than the roller
 const SEAT_POINTS := 7 # points along each roller seat
 const SEAT_SPAN := 0.9 # radians of seat on each side of the roller's inward direction
+const SPOKES := 6 # an odd number, so no two arms line up across the axle
+const BOLTS := 6
+const HUB_RADIUS_SHARE := 0.34 # of the pitch radius
 
 
 # Pitch circle radius of the sprocket, scene units.
@@ -21,6 +28,15 @@ static func pitch_radius(teeth: int) -> float:
 # Tip (outside) radius, scene units: outside diameter P·(0.6 + cot(180°/N)) / 2.
 static func tip_radius(teeth: int) -> float:
 	return Drivetrain.CHAIN_PITCH * (0.6 + 1.0 / tan(PI / teeth)) * 0.5
+
+
+# Where the teeth stop and the carrier starts.
+static func ring_inner_radius(teeth: int) -> float:
+	return pitch_radius(teeth) * 0.72
+
+
+static func hub_radius(teeth: int) -> float:
+	return pitch_radius(teeth) * HUB_RADIUS_SHARE
 
 
 # Outline in the XY plane, sorted by polar angle so it forms one closed star around the centre.
@@ -45,12 +61,122 @@ static func outline(teeth: int) -> PackedVector2Array:
 	return PackedVector2Array(pts)
 
 
-# A sprocket solid, thickness along X so it sits on the chain plane.
-static func build(teeth: int, thickness: float, mat: Material) -> CSGPolygon3D:
-	var csg := CSGPolygon3D.new()
-	csg.polygon = outline(teeth)
-	csg.mode = CSGPolygon3D.MODE_DEPTH
-	csg.depth = thickness
-	csg.material = mat
-	csg.rotation.y = PI / 2.0 # extrude along X
-	return csg
+static func ring_mesh(teeth: int, thickness: float) -> ArrayMesh:
+	var points := outline(teeth)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_smooth_group(-1)
+	for i in points.size():
+		var a := points[i]
+		var b := points[(i + 1) % points.size()]
+		var ia := a.normalized() * ring_inner_radius(teeth)
+		var ib := b.normalized() * ring_inner_radius(teeth)
+		var x := thickness * 0.5
+		var ap := Vector3(x, a.y, -a.x)
+		var bp := Vector3(x, b.y, -b.x)
+		var aip := Vector3(x, ia.y, -ia.x)
+		var bip := Vector3(x, ib.y, -ib.x)
+		var am := Vector3(-x, a.y, -a.x)
+		var bm := Vector3(-x, b.y, -b.x)
+		var aim := Vector3(-x, ia.y, -ia.x)
+		var bim := Vector3(-x, ib.y, -ib.x)
+		for vertex in [ap, aip, bp, bp, aip, bip, am, bm, aim, bm, bim, aim,
+				ap, bp, am, bp, bm, am, aip, aim, bip, bip, aim, bim]:
+			surface.add_vertex(vertex)
+	surface.generate_normals()
+	return surface.commit()
+
+
+# The whole sprocket, thickness along X so it sits on the chain plane.
+#   carrier: true for a rear sprocket (ring, arms, hub, bolts), false for the plain front one
+static func build(teeth: int, thickness: float, mat: Material, carrier := true) -> Node3D:
+	var group := Node3D.new()
+	group.name = "Sprocket"
+	if carrier:
+		var ring := MeshInstance3D.new()
+		ring.name = "Teeth"
+		ring.mesh = ring_mesh(teeth, thickness)
+		ring.material_override = mat
+		group.add_child(ring)
+	else:
+		var csg := CSGPolygon3D.new()
+		csg.name = "Teeth"
+		csg.polygon = outline(teeth)
+		csg.mode = CSGPolygon3D.MODE_DEPTH
+		csg.depth = thickness
+		csg.material = mat
+		csg.rotation.y = PI / 2.0
+		group.add_child(csg)
+	if not carrier:
+		return group
+
+	# shortcut: hole sizes are illustrative, replace with measured sprocket dimensions when available.
+	var radius := pitch_radius(teeth)
+	var plate := CSGCombiner3D.new()
+	plate.name = "PerforatedPlate"
+	group.add_child(plate)
+	var disc := CSGCylinder3D.new()
+	disc.radius = ring_inner_radius(teeth) * 1.01
+	disc.height = thickness * 0.98 # Keep the overlapping plate faces below the ring to avoid z-fighting.
+	disc.sides = 64
+	disc.rotation.z = PI * 0.5
+	disc.material = mat
+	plate.add_child(disc)
+	for i in range(7):
+		var hole := CSGCylinder3D.new()
+		hole.name = "CentreBore" if i == 0 else "LighteningHole%d" % i
+		hole.operation = CSGShape3D.OPERATION_SUBTRACTION
+		hole.radius = radius * (0.40 if i == 0 else 0.12)
+		hole.height = thickness * 2.0
+		hole.sides = 24
+		hole.rotation.z = PI * 0.5
+		if i > 0:
+			var angle := TAU * (i - 1) / 6.0
+			hole.position = Vector3(0, cos(angle) * radius * 0.56, sin(angle) * radius * 0.56)
+		plate.add_child(hole)
+	# shortcut: carrier dimensions are illustrative; replace with measured wheel-hub hardware when available.
+	var carrier_node := CSGCombiner3D.new()
+	carrier_node.name = "WheelCarrier"
+	carrier_node.position.x = -thickness * 1.5
+	group.add_child(carrier_node)
+	var hub := CSGCylinder3D.new()
+	hub.name = "CarrierHub"
+	hub.radius = radius * 0.30
+	hub.height = thickness * 2.0
+	hub.sides = 24
+	hub.rotation.z = PI * 0.5
+	hub.material = mat
+	carrier_node.add_child(hub)
+	var bore := CSGCylinder3D.new()
+	bore.radius = minf(BikeAxles.AXLE_REAR_RADIUS * 1.05, hub.radius * 0.7)
+	bore.height = thickness * 3.0
+	bore.sides = 24
+	bore.rotation.z = PI * 0.5
+	bore.operation = CSGShape3D.OPERATION_SUBTRACTION
+	carrier_node.add_child(bore)
+	for i in 6:
+		var angle := TAU * (float(i) + 0.5) / 6.0
+		var bolt_circle := radius * 0.46
+		var reach := bolt_circle - hub.radius * 0.6
+		var arm := MeshInstance3D.new()
+		arm.name = "CarrierArm%d" % i
+		var arm_mesh := BoxMesh.new()
+		arm_mesh.size = Vector3(thickness, reach, radius * 0.12)
+		arm.mesh = arm_mesh
+		arm.material_override = mat
+		arm.rotation.x = angle
+		arm.position = Vector3(-thickness, cos(angle) * (bolt_circle - reach * 0.5), sin(angle) * (bolt_circle - reach * 0.5))
+		group.add_child(arm)
+		var bolt := MeshInstance3D.new()
+		bolt.name = "MountingBolt%d" % i
+		var bolt_mesh := CylinderMesh.new()
+		bolt_mesh.top_radius = radius * 0.035
+		bolt_mesh.bottom_radius = bolt_mesh.top_radius
+		bolt_mesh.height = thickness * 3.0
+		bolt_mesh.radial_segments = 6
+		bolt.mesh = bolt_mesh
+		bolt.material_override = Materials.steel()
+		bolt.rotation.z = PI * 0.5
+		bolt.position = Vector3(-thickness * 0.25, cos(angle) * bolt_circle, sin(angle) * bolt_circle)
+		group.add_child(bolt)
+	return group

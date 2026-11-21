@@ -31,20 +31,24 @@ static func vram_mb() -> int:
 	return roundi(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0)
 
 
-static func with_commas(value: int) -> String:
+static func group_digits(value: int) -> String:
+	# F62/rule 9: the game's one thousands convention is a space (8 600 rpm), not a comma.
 	var digits := str(absi(value))
 	var out := ""
 	for i in digits.length():
 		if i > 0 and (digits.length() - i) % 3 == 0:
-			out += ","
+			out += " "
 		out += digits[i]
 	return ("-" if value < 0 else "") + out
 
 
-func format_line() -> String:
+func format_line(collapsed := false) -> String:
 	var fps_text := NOT_AVAILABLE if fps == null else "%dfps" % roundi(fps)
 	var time_text := NOT_AVAILABLE if frame_ms == null else "%.2fms" % frame_ms
+	if collapsed:
+		# F14/F28: on a phone the dev strip is one short line that always fits the viewport
+		return "%s  %s" % [fps_text, time_text]
 	var gpu_text := NOT_AVAILABLE if gpu_ms == null else "%.2fms" % gpu_ms
 	return "Frame Rate %s  Time %s  GPU %s  RAM %sMB  VRAM %sMB" % [
-		fps_text, time_text, gpu_text, with_commas(ram_mb()), with_commas(vram_mb()),
+		fps_text, time_text, gpu_text, group_digits(ram_mb()), group_digits(vram_mb()),
 	]

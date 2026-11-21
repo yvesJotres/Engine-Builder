@@ -1,8 +1,11 @@
 class_name PauseMenu
 extends CanvasLayer
 
-# Pause overlay: Resume, Options (graphics quality, fullscreen) and Quit.
+# Pause overlay: one modal plate over the dimmed scene (Resume, Options, Quit), drawn from the shared theme (ui_theme.gd).
 # It only reports choices through signals; main.gd decides what they change.
+
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+const Tutorial := preload("res://scripts/tutorial/tutorial.gd")
 
 signal resume_requested
 signal quality_changed(index: int) # 0 = Low, 1 = High
@@ -13,6 +16,7 @@ signal sound_toggled(on: bool) # the engine sound, on or off
 signal fps_toggled(on: bool) # the frame-rate strip, off by default
 signal fps_cap_changed(index: int) # 0 = 60 fps, 1 = unlimited
 const FPS_CAPS := [60, 0] # frames a second: the panel's own rate, or no cap at all
+signal hud_style_changed(index: int)
 signal hud_changed(index: int)
 
 var settings_path := "user://settings.cfg"
@@ -24,11 +28,16 @@ var _fps_box: CheckBox
 var _hud_mode: OptionButton
 var _fps_cap: OptionButton
 var _probe_button: Button
+var has_unsaved: Callable # set by main: true when leaving would lose edits to the engine on screen
+var _plate: PanelContainer
+var _resume_button: Button
 
 # Diagnostic: the frame cost probe (tools/diagnostics/frame_phases.gd) times one frame of the
 # running app on this device, phase by phase, and writes user://frame_phases.txt. It is the only
 # way to see where a phone's frame time goes without a PC attached to the game.
 signal probe_requested
+signal lesson_requested(id: String) # start one lesson from the Lessons list (scripts/tutorial/tutorial.gd LESSONS)
+signal menu_requested # back to the title screen
 
 func _setting(key: String, fallback: Variant) -> Variant:
 	var value: Variant = _settings.get_value("options", key, fallback)
@@ -45,11 +54,14 @@ func _save_setting(key: String, value: Variant) -> void:
 func _ready() -> void:
 	_settings.load(settings_path)
 	visible = false
-	layer = 2 # above the touch pads (layer 1), so the menu is not cut across by them
+	# R4: the dim has to be above every live surface to be a real scrim. The HUD, the pads and the stats card draw
+	# at layers 1-3 and the dyno at 20; at the old layer 2 the bright cluster kept reading through the pause screen.
+	# The render dialog (25) stays above the menu, so a finished export can still close while paused.
+	layer = 24
 	# dims the scene and the pads behind the menu. It stops taps, so nothing below it (pads, settings panel, 3D view) can be touched
 	# while paused; the menu's own buttons sit above it and still work. Resume or Esc carry on.
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.5)
+	dim.color = UiTheme.SCRIM
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
@@ -57,6 +69,8 @@ func _ready() -> void:
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.follow_focus = true # a pad or Tab can reach a button below a short screen
+	scroll.theme = UiTheme.build()
 	add_child(scroll)
 	var centre := CenterContainer.new()
 	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -64,28 +78,25 @@ func _ready() -> void:
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scroll.add_child(centre)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(380, 0)
-	panel.add_theme_stylebox_override("panel", _box(Color(0.06, 0.06, 0.08, 0.96), 16, 24))
+	panel.theme_type_variation = "PlateBox"
+	_plate = panel
+	_fit_plate()
+	get_viewport().size_changed.connect(_fit_plate) # a rotated phone or a resized window
 	centre.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", UiTheme.SP_2) # one spacing scale in the plate too (rule 6)
 	panel.add_child(box)
 
 	var title := Label.new()
-	title.text = "PAUSED"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 36)
+	title.text = "Paused"
+	title.theme_type_variation = "Heading"
 	box.add_child(title)
 	var hint := Label.new()
-	hint.text = "Tap Resume to continue" if OS.has_feature("mobile") else "Esc to carry on"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_color_override("font_color", Color(0.6, 0.6, 0.66))
+	hint.text = "Tap Resume to continue" if OS.has_feature("mobile") else "Esc, Start or Back to resume"
+	hint.theme_type_variation = "Muted"
 	box.add_child(hint)
 
-	var resume := _button("Resume", box, Color(0.25, 0.55, 0.9))
-	resume.pressed.connect(func() -> void: resume_requested.emit())
-
-	var options := _button("Options", box, Color(0.16, 0.17, 0.21))
+	var options := _button("Options", box, "")
 	var options_box := VBoxContainer.new()
 	options_box.visible = false
 	options_box.add_theme_constant_override("separation", 10)
@@ -100,7 +111,6 @@ func _ready() -> void:
 	quality.add_item("High")
 	quality.custom_minimum_size = Vector2(0, 48)
 	quality.select(clampi(_setting("quality", 0 if OS.has_feature("mobile") else 1), 0, 1))
-	quality.focus_mode = Control.FOCUS_NONE
 	quality.item_selected.connect(func(i: int) -> void:
 		_save_setting("quality", i)
 		quality_changed.emit(i))
@@ -116,7 +126,6 @@ func _ready() -> void:
 		accuracy.add_item("%s steps a second%s" % [rate, suffix])
 	accuracy.custom_minimum_size = Vector2(0, 48)
 	accuracy.select(clampi(_setting("accuracy", 1), 0, PHYSICS_RATES.size() - 1))
-	accuracy.focus_mode = Control.FOCUS_NONE
 	accuracy.item_selected.connect(func(i: int) -> void:
 		_save_setting("accuracy", i)
 		accuracy_changed.emit(i))
@@ -125,9 +134,8 @@ func _ready() -> void:
 
 	var fullscreen := CheckBox.new()
 	fullscreen.text = "Fullscreen (F11)"
-	fullscreen.custom_minimum_size = Vector2(0, 40)
+	fullscreen.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # rule 2: a toggle row is a target too
 	fullscreen.button_pressed = _setting("fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
-	fullscreen.focus_mode = Control.FOCUS_NONE
 	fullscreen.toggled.connect(func(on: bool) -> void:
 		_save_setting("fullscreen", on)
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
@@ -137,9 +145,8 @@ func _ready() -> void:
 
 	var blur := CheckBox.new()
 	blur.text = "Motion blur (costs frame rate)"
-	blur.custom_minimum_size = Vector2(0, 40)
+	blur.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # rule 2: a toggle row is a target too
 	blur.button_pressed = _setting("blur", false) if not OS.has_feature("mobile") else false
-	blur.focus_mode = Control.FOCUS_NONE
 	blur.toggled.connect(func(on: bool) -> void:
 		_save_setting("blur", on)
 		blur_toggled.emit(on))
@@ -149,9 +156,8 @@ func _ready() -> void:
 
 	var sound := CheckBox.new()
 	sound.text = "Sound"
-	sound.custom_minimum_size = Vector2(0, 40)
+	sound.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # rule 2: a toggle row is a target too
 	sound.button_pressed = _setting("sound", true)
-	sound.focus_mode = Control.FOCUS_NONE
 	sound.toggled.connect(func(on: bool) -> void:
 		_save_setting("sound", on)
 		sound_toggled.emit(on))
@@ -160,9 +166,8 @@ func _ready() -> void:
 
 	var fps := CheckBox.new()
 	fps.text = "Show FPS"
-	fps.custom_minimum_size = Vector2(0, 40)
+	fps.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # rule 2: a toggle row is a target too
 	fps.button_pressed = _setting("fps", false)
-	fps.focus_mode = Control.FOCUS_NONE
 	fps.toggled.connect(func(on: bool) -> void:
 		_save_setting("fps", on)
 		fps_toggled.emit(on))
@@ -180,6 +185,17 @@ func _ready() -> void:
 		_save_setting("hud_mode", i)
 		hud_changed.emit(i))
 	options_box.add_child(_hud_mode)
+	var style_label := Label.new()
+	style_label.text = "Cluster style"
+	options_box.add_child(style_label)
+	_hud_style = OptionButton.new()
+	for style_name in ["Dial", "Bar", "Twin gauges"]:
+		_hud_style.add_item(style_name)
+	_hud_style.select(clampi(_setting("hud_style", 0), 0, 2))
+	_hud_style.item_selected.connect(func(i: int) -> void:
+		_save_setting("hud_style", i)
+		hud_style_changed.emit(i))
+	options_box.add_child(_hud_style)
 	# The renderer runs with vsync off, so without this the app draws as fast as the CPU allows: on a
 	# 120 Hz panel that is twice the frames of a 60 Hz one for no visible gain, and twice the heat.
 	var fps_label := Label.new()
@@ -192,7 +208,6 @@ func _ready() -> void:
 	# The phone ships capped (its panel is 60 Hz and its heat budget is small); a desktop, which ran
 	# uncapped before this option existed, keeps that unless the player changes it.
 	fps_cap.select(clampi(_setting("fps_cap", 0 if OS.has_feature("mobile") else 1), 0, FPS_CAPS.size() - 1))
-	fps_cap.focus_mode = Control.FOCUS_NONE
 	fps_cap.item_selected.connect(func(i: int) -> void:
 		_save_setting("fps_cap", i)
 		fps_cap_changed.emit(i))
@@ -200,22 +215,61 @@ func _ready() -> void:
 	_fps_cap = fps_cap
 	# Diagnostic, not an option: it writes the numbers, it changes nothing. Under the Dashboard row so a
 	# player who never opens Options never sees it.
-	_probe_button = _button("Frame cost probe (writes a log)", options_box, Color(0.16, 0.17, 0.21))
-	_probe_button.add_theme_font_size_override("font_size", 16)
+	_probe_button = _button("Frame cost probe (writes a log)", options_box, "")
+	_probe_button.visible = OS.is_debug_build() # a debug tool: a player's build does not show it
 	_probe_button.pressed.connect(func() -> void: probe_requested.emit())
-	var credits := _button("Credits", box, Color(0.16, 0.17, 0.21))
+	var credits := _button("Credits", box, "")
 	var credits_text := Label.new()
 	credits_text.name = "CreditsText"
-	credits_text.text = "Caliper visual reference: KALIPER by nika23, CC BY 4.0.\nRecreated as a simplified model.\nsketchfab.com/3d-models/kaliper-a381d3f640b34dbf8ec48b01f16dc222\ncreativecommons.org/licenses/by/4.0/"
+	credits_text.text = preload("res://scripts/ui/credits.gd").TEXT
 	credits_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	credits_text.custom_minimum_size.x = 360
+	credits_text.custom_minimum_size.x = 260
 	credits_text.visible = false
 	box.add_child(credits_text)
 	credits.pressed.connect(func() -> void: credits_text.visible = not credits_text.visible)
 
-	# Quit takes two taps, so one stray tap cannot end the session
-	var quit := _button("Quit", box, Color(0.45, 0.16, 0.16))
-	quit.pressed.connect(_on_quit_pressed.bind(quit))
+	# The Lessons list: one row per built lesson, its title, minutes and a tick once done; picking a row starts it.
+	# As the old Restart tutorial button did, starting takes a second tap while a lesson is running: the run on screen would be thrown away.
+	_lesson_box = VBoxContainer.new()
+	_lesson_box.add_theme_constant_override("separation", 10)
+	box.add_child(_lesson_box)
+	_build_lessons()
+	# leaving drops the engine as it stands on screen (saved builds stay), so it takes two taps, like Quit
+	menu_button = _button("Main menu", box, "")
+	menu_button.pressed.connect(_on_menu_pressed)
+	# R5: "Main menu" and "Credits" are commands, not lessons. They get their own separator and head, so the
+	# Lessons block ends where its rows end and the row grammar (title — minutes — tick) belongs to lessons alone.
+	_nav_box = VBoxContainer.new()
+	_nav_box.add_theme_constant_override("separation", 10)
+	box.add_child(_nav_box)
+	_nav_box.add_child(VSeparator.new())
+	var nav_head := Label.new()
+	nav_head.text = "Menu"
+	_nav_box.add_child(nav_head)
+	_nav_box.add_child(menu_button)
+	_nav_box.add_child(credits)
+	_nav_box.add_child(credits_text)
+	visibility_changed.connect(_disarm)
+	visibility_changed.connect(func() -> void: if visible: _resume_button.grab_focus.call_deferred()) # Enter or a pad's A resumes
+
+	# Resume (the main choice) on its own full-width row, Quit last: a thumb aimed at Resume cannot land on Quit. Quit takes two taps.
+	var resume := _button("Resume", box, "PrimaryButton")
+	_resume_button = resume
+	resume.pressed.connect(func() -> void: resume_requested.emit())
+	var quit: Button = null
+	if not OS.has_feature("web"):
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(0, 8)
+		box.add_child(gap)
+		quit = _button("Quit", box, "DangerButton")
+		quit.pressed.connect(_on_quit_pressed.bind(quit))
+	# the order: Resume, Options, Lessons, Menu (Main menu/Credits), Quit
+	var order: Array = [title, hint, resume, options, options_box, _lesson_box, _nav_box]
+	for k in order.size():
+		box.move_child(order[k], k)
+	if quit != null:
+		box.move_child(quit.get_parent().get_child(quit.get_index() - 1), box.get_child_count() - 2) # its gap, then Quit itself
+		box.move_child(quit, box.get_child_count() - 1)
 
 
 # Tall buttons so they are easy to tap on a phone; the accent colour marks the main choice.
@@ -224,6 +278,63 @@ func set_fullscreen_checked(on: bool) -> void:
 	if _fullscreen_box:
 		_fullscreen_box.set_pressed_no_signal(on)
 		_save_setting("fullscreen", on)
+
+
+func _fit_plate() -> void:
+	_plate.custom_minimum_size = Vector2(minf(560.0, get_viewport().get_visible_rect().size.x - 32.0), 0)
+
+
+# Leaving drops the engine as it stands on screen (saved builds stay): with edits that are not saved it takes a second tap, and says what is lost.
+func _on_menu_pressed() -> void:
+	if not _menu_armed and has_unsaved.is_valid() and bool(has_unsaved.call()):
+		_menu_armed = true
+		menu_button.text = "Unsaved engine: tap again to leave"
+		return
+	menu_requested.emit()
+
+
+# Opening or closing the menu puts the two-tap buttons back and re-reads the lesson ticks (one may have finished).
+func _disarm() -> void:
+	_menu_armed = false
+	_quit_armed = false
+	if menu_button != null:
+		menu_button.text = "Main menu"
+	_lessons_refresh()
+
+
+func _build_lessons() -> void:
+	var label := Label.new()
+	label.text = "Lessons"
+	_lesson_box.add_child(label)
+	for entry in Tutorial.LESSONS:
+		var id := String((entry as Dictionary)["id"])
+		var b := _button("", _lesson_box, "") # the text is set by _lessons_refresh: title, minutes, tick
+		b.pressed.connect(_on_lesson_pressed.bind(id, b))
+		_lesson_buttons[id] = b
+	_lessons_refresh()
+
+
+# What a row says: the title, the planned length, and a tick once the lesson's done flag is set.
+func _lesson_text(id: String) -> String:
+	var entry := Tutorial.lesson(id)
+	var tick := "  ✓" if Tutorial.lesson_done(id) else ""
+	return "%s — %d min%s" % [entry["title"], int(entry["minutes"]), tick]
+
+
+func _lessons_refresh() -> void:
+	for id in _lesson_buttons:
+		(_lesson_buttons[id] as Button).text = _lesson_text(id)
+	_armed_lesson = null
+
+
+# A lesson running on screen is thrown away by starting one, so the first tap on a row says so and the second starts it.
+func _on_lesson_pressed(id: String, button: Button) -> void:
+	if tutorial_running.is_valid() and bool(tutorial_running.call()) and _armed_lesson != button:
+		_lessons_refresh()
+		_armed_lesson = button
+		button.text = "Start over: tap again"
+		return
+	lesson_requested.emit(id)
 
 
 func _on_quit_pressed(button: Button) -> void:
@@ -236,6 +347,13 @@ func _on_quit_pressed(button: Button) -> void:
 
 var _fullscreen_box: CheckBox
 var _quit_armed := false
+var _menu_armed := false
+var _lesson_box: VBoxContainer
+var _nav_box: VBoxContainer # R5: the Main menu / Credits block, kept out of the Lessons list
+var _lesson_buttons := {} # lesson id -> its row button, so opening the menu can re-read the ticks
+var _armed_lesson: Button # a row waiting for its confirming tap
+var tutorial_running: Callable # set by main: true while the tutorial is on screen
+var menu_button: Button
 
 
 # Keeps the checkbox in step with the Sound button and M, without sending the signal back.
@@ -253,28 +371,18 @@ func apply_settings() -> void:
 	fps_toggled.emit(_fps_box.button_pressed)
 	fps_cap_changed.emit(_fps_cap.selected)
 	hud_changed.emit(_hud_mode.selected)
+	hud_style_changed.emit(_hud_style.selected)
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if _fullscreen_box.button_pressed else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 var _sound_box: CheckBox
+var _hud_style: OptionButton
 
 
-func _button(text: String, parent: Control, fill: Color) -> Button:
+# A tall button (easy to tap on a phone); the variation names the look: "PrimaryButton" hot, "DangerButton" outlined red, "" the neutral button.
+func _button(text: String, parent: Control, variation: String) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, 56)
-	b.add_theme_font_size_override("font_size", 20)
-	b.add_theme_stylebox_override("normal", _box(fill, 10, 10))
-	b.add_theme_stylebox_override("hover", _box(fill.lightened(0.15), 10, 10))
-	b.add_theme_stylebox_override("pressed", _box(fill.darkened(0.2), 10, 10))
-	b.focus_mode = Control.FOCUS_NONE # keeps Space from pressing the focused button
+	UiTheme.menu_button(b, variation)
 	parent.add_child(b)
 	return b
-
-
-func _box(fill: Color, radius: int, margin: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = fill
-	s.set_corner_radius_all(radius)
-	s.set_content_margin_all(margin)
-	return s

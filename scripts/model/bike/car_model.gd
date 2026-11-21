@@ -1,27 +1,54 @@
 class_name CarModel
 extends Node3D
 
-var rear_axle := Vector3.ZERO
+# The car around its engine. It is built in the car's own frame (forward +z, up +y, the rear axle at z = 0) and then moved as a
+# whole so the engine stays where it was built: the crank, the ports, the exhaust layout and the sound all read the engine's
+# frame, in which the crank runs along x. A car's crank runs along the car, so the car is turned a quarter turn about the engine
+# rather than the engine about the car. The flywheel end of the engine (-x) is the rear of the car, so the car's +z is the engine's +x.
+#
+# Without an engine (the old two-argument build) the car stays where it is and has no drivetrain.
+
+const M := Units.M_TO_SCENE
+const MM := Units.MM_TO_SCENE
+
+# The shell (body, glass, lamps) is hidden: the game shows the engine, drivetrain, exhaust and wheels, not a body. The nodes stay, so
+# set_shell_visible(true) brings it back.
+const SHELL_VISIBLE := false
+var _shell: Array[Node3D] = []
+
+var rear_axle := Vector3.ZERO # car frame
 var front_axle := Vector3.ZERO
+var drivetrain: CarDrivetrain = null
+var engine_z := 0.0 # the engine's centre along the car, car frame
 var _wheels: Array[Node3D] = []
 var _wheel_radii: Array[float] = []
+var _wheel_info: Array[Dictionary] = [] # per wheel: node, side (-1 left, +1 right), front, radius, rim radius, tyre width, centre (car frame)
 var _rear_radius := 0.0
 
-func build(spec: EngineSpec, ground_y: float) -> void:
+
+func build(spec: EngineSpec, ground_y: float, engine: EngineModel = null) -> void:
 	for child in get_children():
 		child.queue_free()
 	_wheels.clear()
 	_wheel_radii.clear()
-	var rear_radius := spec.wheel_radius_m * Units.M_TO_SCENE
+	_shell.clear()
+	_wheel_info.clear()
+	drivetrain = null
+	transform = Transform3D.IDENTITY
+	var rear_radius := spec.wheel_radius_m * M
 	_rear_radius = rear_radius
-	var front_radius := spec.front_wheel_radius_m * Units.M_TO_SCENE
-	rear_axle = Vector3(0.0, ground_y + rear_radius, -3.0)
-	front_axle = Vector3(0.0, ground_y + front_radius, rear_axle.z + spec.wheelbase_mm * Units.MM_TO_SCENE)
+	var front_radius := (spec.front_wheel_radius_m if spec.front_wheel_radius_m > 0.0 else spec.wheel_radius_m) * M
+	rear_axle = Vector3(0.0, ground_y + rear_radius, 0.0)
+	front_axle = Vector3(0.0, ground_y + front_radius, spec.wheelbase_mm * MM)
+	var rear_rim := spec.rear_rim_in * 25.4 * 0.5 * MM
+	var front_rim := spec.front_rim_in * 25.4 * 0.5 * MM
 	var tire_material := _material(Color(0.055, 0.06, 0.065), 0.85, 0.0)
 	var rim_material := _material(Color(0.48, 0.5, 0.53), 0.32, 0.65)
 	for side in [-1, 1]:
-		_add_wheel(rear_axle + Vector3(side * spec.rear_track_mm * Units.MM_TO_SCENE * 0.5, 0.0, 0.0), rear_radius, 21.0 * 25.4 * 0.5 * Units.MM_TO_SCENE, spec.rear_tire_width_mm * Units.MM_TO_SCENE, tire_material, rim_material)
-		_add_wheel(front_axle + Vector3(side * spec.front_track_mm * Units.MM_TO_SCENE * 0.5, 0.0, 0.0), front_radius, 20.0 * 25.4 * 0.5 * Units.MM_TO_SCENE, spec.front_tire_width_mm * Units.MM_TO_SCENE, tire_material, rim_material)
+		var rear_at := rear_axle + Vector3(side * spec.rear_track_mm * MM * 0.5, 0.0, 0.0)
+		var front_at := front_axle + Vector3(side * spec.front_track_mm * MM * 0.5, 0.0, 0.0)
+		_add_wheel(rear_at, rear_radius, rear_rim, spec.rear_tire_width_mm * MM, tire_material, rim_material, side, false)
+		_add_wheel(front_at, front_radius, front_rim, spec.front_tire_width_mm * MM, tire_material, rim_material, side, true)
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = _body_mesh(spec, ground_y)
@@ -30,6 +57,7 @@ func build(spec: EngineSpec, ground_y: float) -> void:
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	body.material_override = paint
 	add_child(body)
+	_shell.append(body)
 	var canopy := MeshInstance3D.new()
 	canopy.name = "Canopy"
 	canopy.mesh = _canopy_mesh(spec, ground_y)
@@ -38,6 +66,7 @@ func build(spec: EngineSpec, ground_y: float) -> void:
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	canopy.material_override = glass
 	add_child(canopy)
+	_shell.append(canopy)
 	var light_material := _material(Color(0.9, 0.95, 1.0), 0.2, 0.0)
 	light_material.emission_enabled = true
 	light_material.emission = Color(0.55, 0.7, 0.8)
@@ -47,22 +76,71 @@ func build(spec: EngineSpec, ground_y: float) -> void:
 		light_mesh.size = Vector3(2.4, 0.16, 0.15)
 		light.mesh = light_mesh
 		light.material_override = light_material
-		light.position = Vector3(side * 4.8, ground_y + 4.2, (rear_axle.z + front_axle.z) * 0.5 + spec.vehicle_length_mm * Units.MM_TO_SCENE * 0.42)
+		light.position = Vector3(side * 4.8, ground_y + 4.2, (rear_axle.z + front_axle.z) * 0.5 + spec.vehicle_length_mm * MM * 0.42)
 		add_child(light)
+		_shell.append(light)
+	set_shell_visible(SHELL_VISIBLE)
+	if engine != null:
+		_place_around(spec, engine)
+		drivetrain = CarDrivetrain.new()
+		drivetrain.name = "Drivetrain"
+		add_child(drivetrain)
+		drivetrain.build(spec, self, engine)
 
 
-func update(wheel_rpm: float, delta: float) -> void:
+func set_shell_visible(shown: bool) -> void:
+	for part in _shell:
+		part.visible = shown
+
+
+# Where the engine's centre sits along the car, from the preset, then the car's transform that keeps the engine where it is.
+func _place_around(spec: EngineSpec, engine: EngineModel) -> void:
+	var offset := spec.engine_offset_mm * MM
+	match spec.engine_position:
+		"front":
+			engine_z = front_axle.z - offset
+		"rear":
+			engine_z = rear_axle.z - offset
+		_:
+			engine_z = rear_axle.z + offset
+	var lateral := engine.chassis_envelope().get_center().z # the engine's middle across the car becomes the car's centre line
+	transform = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-engine_z, 0.0, lateral))
+
+
+# A car-frame point in the scene.
+func world_point(p: Vector3) -> Vector3:
+	return global_transform * p if is_inside_tree() else transform * p
+
+
+# A car-frame direction in the scene.
+func world_dir(d: Vector3) -> Vector3:
+	return (global_transform.basis if is_inside_tree() else transform.basis) * d
+
+
+# rear_wheel_rpm: the driven axle's own left and right wheel speeds (rpm) while its tyres slip; Vector2(-1, -1) = the wheels roll with the road.
+func update(wheel_rpm: float, delta: float, rear_wheel_rpm := Vector2(-1.0, -1.0)) -> void:
+	var rear_turn := deg_to_rad(wheel_rpm * 6.0 * delta)
+	var front_turn := rear_turn
+	var left_turn := rear_turn if rear_wheel_rpm.x < 0.0 else deg_to_rad(rear_wheel_rpm.x * 6.0 * delta)
+	var right_turn := rear_turn if rear_wheel_rpm.y < 0.0 else deg_to_rad(rear_wheel_rpm.y * 6.0 * delta)
 	for index in _wheels.size():
 		var turn := deg_to_rad(wheel_rpm * 6.0 * delta * _rear_radius / _wheel_radii[index])
+		if not _wheel_info[index].front:
+			turn = left_turn if _wheel_info[index].side < 0 else right_turn
 		_wheels[index].rotation.x = fposmod(_wheels[index].rotation.x + turn, TAU)
+		if _wheel_info[index].front:
+			front_turn = turn
+	if drivetrain != null:
+		drivetrain.update(rear_turn, front_turn, left_turn, right_turn)
 
 
-func _add_wheel(at: Vector3, radius: float, rim_radius: float, width: float, tire_material: Material, rim_material: Material) -> void:
+func _add_wheel(at: Vector3, radius: float, rim_radius: float, width: float, tire_material: Material, rim_material: Material, side: int, front: bool) -> void:
 	var wheel := Node3D.new()
 	wheel.position = at
 	add_child(wheel)
 	_wheels.append(wheel)
 	_wheel_radii.append(radius)
+	_wheel_info.append({"node": wheel, "side": side, "front": front, "radius": radius, "rim": rim_radius, "width": width, "centre": at})
 	var tire := MeshInstance3D.new()
 	var tire_mesh := TorusMesh.new()
 	tire_mesh.outer_radius = radius
@@ -94,8 +172,8 @@ func _add_wheel(at: Vector3, radius: float, rim_radius: float, width: float, tir
 
 
 func _body_mesh(spec: EngineSpec, ground_y: float) -> ArrayMesh:
-	var length := spec.vehicle_length_mm * Units.MM_TO_SCENE
-	var half_width := spec.vehicle_width_mm * Units.MM_TO_SCENE * 0.5
+	var length := spec.vehicle_length_mm * MM
+	var half_width := spec.vehicle_width_mm * MM * 0.5
 	var centre := (rear_axle.z + front_axle.z) * 0.5
 	var sections := [Vector2(-0.5, 0.18), Vector2(-0.42, 0.8), Vector2(-0.25, 0.98), Vector2(0.0, 1.0), Vector2(0.25, 0.98), Vector2(0.43, 0.8), Vector2(0.5, 0.15)]
 	var rings: Array[PackedVector3Array] = []
@@ -117,11 +195,11 @@ func _body_mesh(spec: EngineSpec, ground_y: float) -> ArrayMesh:
 
 
 func _canopy_mesh(spec: EngineSpec, ground_y: float) -> ArrayMesh:
-	var half_width := spec.vehicle_width_mm * Units.MM_TO_SCENE * 0.31
+	var half_width := spec.vehicle_width_mm * MM * 0.31
 	var centre := (rear_axle.z + front_axle.z) * 0.5 + 2.0
-	var half_length := spec.vehicle_length_mm * Units.MM_TO_SCENE * 0.16
+	var half_length := spec.vehicle_length_mm * MM * 0.16
 	var bottom := ground_y + 5.2
-	var top := ground_y + spec.vehicle_height_mm * Units.MM_TO_SCENE
+	var top := ground_y + spec.vehicle_height_mm * MM
 	var rear_left := Vector3(-half_width, bottom, centre - half_length)
 	var rear_right := Vector3(half_width, bottom, centre - half_length)
 	var front_left := Vector3(-half_width, bottom, centre + half_length)

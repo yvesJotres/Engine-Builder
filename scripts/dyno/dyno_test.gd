@@ -267,7 +267,7 @@ func _merge_bin(b: int, factor: float) -> Dictionary:
 # One physics step: the rider's inputs for the current phase, and moves to the next phase when its time is up.
 func _tick(dt: float, sim: EngineSim, spec: EngineSpec, lambda: float, ignition: bool) -> void:
 	if not ignition:
-		_fail("The kill switch was turned off")
+		_fail("The ignition was turned off")
 		return
 	_phase_time += dt
 	_control(dt, sim, spec)

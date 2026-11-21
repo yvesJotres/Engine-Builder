@@ -1,6 +1,8 @@
 class_name PanelBuilds
 extends RefCounted
 
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+
 # PanelBuilds: panel_builds.gd, moved out of ControlPanel. Each function takes the panel first and works on its members.
 
 static func refresh(panel: ControlPanel, selected := "") -> void:
@@ -14,6 +16,59 @@ static func refresh(panel: ControlPanel, selected := "") -> void:
 	if not selected.is_empty() and names.has(selected):
 		panel._builds.select(names.find(selected))
 	panel._builds.disabled = names.is_empty()
+	_rows(panel, config, names)
+
+
+# The list under the name field: a card per saved build (initials, name, the bike it came from) with Load, Rename and Delete. Each button selects its
+# build in the option button first, so the load, rename and delete code is the same code, whichever way it is reached.
+static func _rows(panel: ControlPanel, config: ConfigFile, names: Array) -> void:
+	for child in panel._build_list.get_children():
+		child.queue_free()
+	for i in names.size():
+		var build_name: String = names[i]
+		var row := PanelContainer.new()
+		row.theme_type_variation = "CardBox"
+		if panel._builds.selected == i:
+			var sel := UiTheme.box(UiTheme.INK_2, UiTheme.R_CARD, 12, 10, UiTheme.HOT)
+			row.add_theme_stylebox_override("panel", sel)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		row.add_child(line)
+		var thumb := Label.new()
+		thumb.text = build_name.substr(0, 2).to_upper()
+		thumb.custom_minimum_size = Vector2(44, 34)
+		thumb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		thumb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		thumb.add_theme_font_override("font", UiTheme.font(UiTheme.Face.NUM, 600))
+		var chosen: bool = panel._builds.selected == i
+		thumb.add_theme_color_override("font_color", UiTheme.HOT_INK if chosen else UiTheme.MUTED)
+		thumb.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.HOT if chosen else UiTheme.INK_4, UiTheme.R_CTL, 0, 0))
+		line.add_child(thumb)
+		var text := VBoxContainer.new()
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.add_theme_constant_override("separation", 0)
+		line.add_child(text)
+		var title := Label.new()
+		title.text = build_name
+		title.clip_text = true
+		title.add_theme_font_override("font", UiTheme.font(UiTheme.Face.UI, 600))
+		text.add_child(title)
+		var sub := Label.new()
+		sub.text = str(config.get_value(build_name, "preset_id", "")).replace("_", " ")
+		sub.theme_type_variation = "Muted"
+		sub.clip_text = true
+		sub.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL - 1)
+		text.add_child(sub)
+		for action in [["Load", "_load_build", ""], ["Rename", "_rename_build", ""], ["Delete", "_delete_build", "DangerButton"]]:
+			var b := Button.new()
+			b.text = action[0]
+			b.focus_mode = Control.FOCUS_NONE
+			b.theme_type_variation = action[2]
+			b.pressed.connect(func() -> void:
+				panel._builds.select(i)
+				panel.call(action[1]))
+			line.add_child(b)
+		panel._build_list.add_child(row)
 
 
 # Saves the bike on screen under the typed name. A name that is already saved asks first, and is replaced only on yes.
@@ -101,6 +156,7 @@ static func write_build(panel: ControlPanel, build_name: String) -> void:
 	var err := config.save(panel.builds_path)
 	panel._build_status.text = "Saved: " + build_name if err == OK else "Could not save build (error %d)." % err
 	if err == OK:
+		panel._saved_controls = panel._snapshot().controls
 		panel._refresh_builds(build_name)
 
 
@@ -125,7 +181,10 @@ static func load_build(panel: ControlPanel) -> void:
 		panel._on_preset_selected(saved_index)
 	var reference: Dictionary = ControlPanel.ENGINE_LIBRARY.get_instance().get_library().get(saved_id, {})
 	panel._vehicle_settings = preset_data.duplicate(true)
-	for key in ["throttle_bore_mm", "throttle_count", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider"]:
+	for key in ["throttle_bore_mm", "throttle_count", "individual_throttles", "throttle_body_length_mm", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider", "wall_heat_capacity_j_k", "coolant_heat_capacity_j_k", "wall_coolant_conductance_w_k", "radiator_conductance_w_k", "oil_heat_capacity_j_k", "oil_cooler_conductance_w_k", "flywheel_draw_diameter_mm"]:
+		if not panel._vehicle_settings.has(key) and reference.has(key):
+			panel._vehicle_settings[key] = reference[key]
+	for key in PanelSpec.OIL_PRESSURE_FIELDS:
 		if not panel._vehicle_settings.has(key) and reference.has(key):
 			panel._vehicle_settings[key] = reference[key]
 	for key in ["wheelbase_mm", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in"]:
@@ -176,4 +235,5 @@ static func load_build(panel: ControlPanel) -> void:
 	panel._refresh_twin()
 	panel._build_name.text = build_name
 	panel._build_status.text = "Loaded: " + build_name
+	panel._saved_controls = panel._snapshot().controls
 	panel.changed.emit()

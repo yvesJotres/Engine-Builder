@@ -5,15 +5,18 @@ extends CanvasLayer
 # Stop ends a running test; Close hides the screen once the test is over.
 
 signal stop_requested
+signal brake_load_changed(fraction: float) # the dyno cell's drum load, 0 to 1
 
-const BUTTON := Color(0.16, 0.17, 0.21)
-const ACCENT := Color(0.25, 0.55, 0.9)
-const DIM := Color(0.62, 0.66, 0.74)
-const TORQUE_COLOUR := Color(1.0, 0.62, 0.2)
-const POWER_COLOUR := Color(0.35, 0.8, 1.0)
+const BRAKE_LOADS := [0.25, 0.5, 0.75, 1.0]
+
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+const DIM := UiTheme.MUTED
+const TORQUE_COLOUR := UiTheme.DATA_TORQUE
+const POWER_COLOUR := UiTheme.DATA_POWER
 const HP_PER_KW := 1.341 # hp per kW: power in hp and kW from the same number
-const PANEL_WIDTH := 760.0
-const ABOVE_DASH := 266.0 # the dashboard occupies the bottom 250px plus a gap
+const PANEL_WIDTH := 1100.0 # the chart on the left, the result column (SIDE_WIDTH) on the right
+const SIDE_WIDTH := 330.0
+const ABOVE_DASH := 266.0 # the dashboard's height plus a gap; main.gd sets the real figure (set_bottom_reserve) when the dash changes size
 const GEAR_ROWS := 10
 const DYNO_GRAPH_SCRIPT := preload("res://scripts/dyno/dyno_graph.gd")
 const ONLINE_DYNO := preload("res://scripts/dyno/online_dyno.gd")
@@ -37,7 +40,8 @@ var _latest_curve: Array = []
 var _reference_button: Button
 var _save_button: Button
 var _save_status: Label
-var _comparison: Label
+var _legend_row: HBoxContainer
+var _reference_status: Label
 var reference_path := "user://dyno_reference.json"
 var _reference_id := ""
 var _online: Dictionary = {}
@@ -45,6 +49,11 @@ var _basis: OptionButton
 var _online_status: Label
 var _last_result: Dictionary = {}
 var _display_redline := 10000.0
+var _gear_view := 0 # 0 shows the whole run; n shows gear n's own pull
+var _gear_tray: Control
+var _gear_count := -1
+var _gear_holder: VBoxContainer
+var _brake_tray: Control
 
 
 func _ready() -> void:
@@ -54,38 +63,89 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE # clicks outside the panel reach the engine
 	_root.visible = false
 	add_child(_root)
+	# R11: the dyno dialog dims the scene behind it like the pause menu (pause_menu.gd:64) and the render
+	# dialog (main.gd:1260) do — same SCRIM token, same full-rect ColorRect grammar. It stays click-through
+	# on purpose: this screen is not a modal, the rider can still work behind it.
+	var dim := ColorRect.new()
+	dim.color = UiTheme.SCRIM
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(dim)
 
 	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", _box(Color(0.06, 0.06, 0.08, 0.95), 12, 14))
+	_panel.theme = UiTheme.build()
+	_panel.add_theme_stylebox_override("panel", UiTheme.plate(UiTheme.R_PLATE, 14, 14, UiTheme.INK_0)) # opaque: the readouts behind must not show through the chart
 	_panel.anchor_left = 1.0
 	_panel.anchor_top = 0.0
 	_panel.anchor_right = 1.0
 	_panel.anchor_bottom = 1.0
 	_panel.offset_left = -PANEL_WIDTH
+	_panel.custom_minimum_size.x = 0.0
 	_panel.offset_top = 16.0
 	_panel.offset_right = -16.0
 	_panel.offset_bottom = -ABOVE_DASH
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(_panel)
 
+	# the layout of docs/ui_design: a title, then the chart on a plate (left) and the result column (right)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	_panel.add_child(outer)
+	var title := Label.new()
+	title.text = "Dyno test"
+	title.theme_type_variation = "Heading"
+	outer.add_child(title)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(body)
+	var chart_plate := PanelContainer.new()
+	chart_plate.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.INK_1, UiTheme.R_CARD, 14, 14, UiTheme.LINE))
+	chart_plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(chart_plate)
+	var chart_col := VBoxContainer.new()
+	chart_col.add_theme_constant_override("separation", 8)
+	chart_plate.add_child(chart_col)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.x = SIDE_WIDTH
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_afford_scroll(scroll, UiTheme.INK_0) # R11: grabber strip + cut-edge fade on the result column
+	body.add_child(scroll)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_panel.add_child(scroll)
 	scroll.add_child(col)
-	var title := Label.new()
-	title.text = "Dyno test"
-	title.add_theme_font_size_override("font_size", 22)
-	col.add_child(title)
+	var result_label := Label.new()
+	result_label.text = "Result"
+	result_label.theme_type_variation = "Muted"
+	col.add_child(result_label)
 	_status = Label.new()
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_status)
-	_comparison = Label.new()
-	_comparison.text = "Torque: orange · Power: blue · Reference torque: grey"
+	var brake_label := Label.new()
+	brake_label.text = "Brake load (live dyno cell)"
+	brake_label.theme_type_variation = "Muted"
+	col.add_child(brake_label)
+	_brake_tray = UiTheme.segmented(["25", "50", "75", "100 %"], 1, func(i: int) -> void: brake_load_changed.emit(BRAKE_LOADS[i]))
+	col.add_child(_brake_tray)
+	var gear_label := Label.new()
+	gear_label.text = "Gear shown"
+	gear_label.theme_type_variation = "Muted"
+	col.add_child(gear_label)
+	_gear_holder = VBoxContainer.new()
+	col.add_child(_gear_holder)
+	# F55: the legend is drawn swatches plus words, not colour-name prose; a dashed sample tells reference from run
+	# F56: the reference entry appears only when there is a reference plotted — no phantom grey series
+	_legend_row = HBoxContainer.new()
+	_legend_row.add_theme_constant_override("separation", UiTheme.SP_1)
+	chart_col.add_child(_legend_row)
+	_reference_status = Label.new()
+	_reference_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reference_status.add_theme_font_size_override("font_size", 13)
+	_reference_status.add_theme_color_override("font_color", UiTheme.TEXT) # nit 7: the fine print under the chart lifted a step
+	_reference_status.visible = false
+	chart_col.add_child(_reference_status)
 	_basis = OptionButton.new()
 	_basis.add_item("Crankshaft")
 	_basis.add_item("Estimated rear wheel · Online dyno comparison")
@@ -98,32 +158,38 @@ func _ready() -> void:
 	_online_status.add_theme_font_size_override("font_size", 13)
 	_online_status.visible = false
 	col.add_child(_online_status)
-	_comparison.add_theme_color_override("font_color", DIM)
-	col.add_child(_comparison)
 	_graph = DYNO_GRAPH_SCRIPT.new()
-	col.add_child(_graph)
+	chart_col.add_child(_graph)
 	_peaks = Label.new()
 	_peaks.add_theme_font_size_override("font_size", 15)
+	_peaks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_head("PEAK RESULTS")) # F63: the result column has a heading per block
 	col.add_child(_peaks)
 	_grid = GridContainer.new()
 	_grid.columns = 6
-	_grid.add_theme_constant_override("h_separation", 10)
+	_grid.add_theme_constant_override("h_separation", 6)
 	_grid.add_theme_constant_override("v_separation", 2)
+	col.add_child(_head("PER GEAR")) # F63
 	col.add_child(_grid)
+	# R11: SP_2 under the table so the block keeps a gap from the column's bottom edge; with the strip's
+	# cut-edge fade below, a mid-run column that ends at the viewport reads as "continues", not jammed.
+	var grid_pad := Control.new()
+	grid_pad.custom_minimum_size.y = UiTheme.SP_2
+	col.add_child(grid_pad)
 	for heading in ["Gear", "N·m", "rpm", "hp", "rpm", "km/h"]:
 		var cell := _cell(heading, DIM)
 		_grid.add_child(cell)
 	for _i in GEAR_ROWS:
 		var row: Array = []
 		for _c in 6:
-			var cell := _cell("", Color(0.9, 0.9, 0.95))
+			var cell := _cell("", UiTheme.TEXT)
 			cell.visible = false
 			_grid.add_child(cell)
 			row.append(cell)
 		_rows.append(row)
 	_empty = Label.new()
 	_empty.text = "No readings yet."
-	_empty.add_theme_color_override("font_color", DIM)
+	_empty.add_theme_color_override("font_color", UiTheme.TEXT) # nit 7: fine print lifted a step (was DIM)
 	col.add_child(_empty)
 	_reference_button = Button.new()
 	_reference_button.text = "Set this run as reference (replaces previous)"
@@ -140,7 +206,7 @@ func _ready() -> void:
 	_save_status = Label.new()
 	_save_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_save_status.add_theme_font_size_override("font_size", 13)
-	_save_status.add_theme_color_override("font_color", DIM)
+	_save_status.add_theme_color_override("font_color", UiTheme.TEXT) # nit 7: fine print lifted a step (was DIM)
 	_save_status.text = "Saves to: %s" % ProjectSettings.globalize_path(GRAPH_FOLDER)
 	_save_status.visible = false
 	col.add_child(_save_status)
@@ -151,6 +217,50 @@ func _ready() -> void:
 	_style_button(_button)
 	_button.pressed.connect(_on_button)
 	col.add_child(_button)
+	var foot := Control.new() # F61: the column ends above its own bottom: no row is sliced by the panel edge
+	foot.custom_minimum_size = Vector2(0, UiTheme.SP_3)
+	col.add_child(foot)
+
+
+# F63: a block heading: small, semibold, muted — one level above body copy without stealing its weight.
+func _head(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_override("font", UiTheme.font(UiTheme.Face.UI, 600))
+	label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+	label.add_theme_color_override("font_color", UiTheme.MUTED)
+	return label
+
+
+# F55: rebuild the legend from entries {t: name, c: colour, dashed: bool}. Colour is never the only carrier: the
+# words name the series and the sample shows its shape (solid for this run, dashed for a reference).
+func _legend(entries: Array) -> void:
+	for child in _legend_row.get_children():
+		child.queue_free()
+	for e in entries:
+		var sample := Control.new()
+		sample.custom_minimum_size = Vector2(18, 14)
+		var c: Color = e["c"]
+		var dashed: bool = bool(e.get("dashed", false))
+		sample.draw.connect(func() -> void: _legend_sample(sample, c, dashed))
+		var word := Label.new()
+		word.text = String(e["t"])
+		word.add_theme_font_size_override("font_size", 13)
+		word.add_theme_color_override("font_color", UiTheme.TEXT)
+		_legend_row.add_child(sample)
+		_legend_row.add_child(word)
+		var gap := Control.new()
+		gap.custom_minimum_size.x = UiTheme.SP_2
+		_legend_row.add_child(gap)
+
+
+func _legend_sample(s: Control, c: Color, dashed: bool) -> void:
+	var y := s.size.y * 0.5
+	if dashed:
+		s.draw_line(Vector2(0, y), Vector2(7, y), c, 2.0)
+		s.draw_line(Vector2(11, y), Vector2(18, y), c, 2.0)
+	else:
+		s.draw_line(Vector2(0, y), Vector2(18, y), c, 3.0)
 
 
 func open() -> void:
@@ -177,8 +287,8 @@ func refresh(dyno) -> void:
 	_last_result = r
 	_save_button.visible = not _running and not r.curve.is_empty()
 	_save_status.visible = _save_button.visible
-	_status.text = ("IN PROGRESS · " if _running else ("COMPLETE · " if r.ok else "INCOMPLETE · ")) + dyno.status_text()
-	_status.add_theme_color_override("font_color", Color(0.9, 0.9, 0.95) if r.ok else Color(1.0, 0.55, 0.45))
+	_status.text = ("IN PROGRESS · " if _running else ("COMPLETE · " if r.ok else "INCOMPLETE · ")) + _group_rpm(dyno.status_text())
+	_status.add_theme_color_override("font_color", UiTheme.TEXT if r.ok else UiTheme.KILL_TEXT)
 	_display_redline = dyno.redline()
 	if _running:
 		_wrote = false
@@ -196,9 +306,23 @@ func _display(r: Dictionary) -> void:
 	var normalization := ONLINE_DYNO.comparison_factor(_online)
 	var shown: Dictionary = ONLINE_DYNO.wheel_result(r, normalization) if wheel else r
 	var gear_factor := normalization * EngineSim.DRIVE_EFFICIENCY if wheel else 1.0
-	_graph.set_curve(shown.curve, _display_redline, shown.gears, gear_factor)
+	_sync_gear_tray(shown.gears.size())
+	if _gear_view > 0 and _gear_view <= shown.gears.size():
+		var pull := []
+		for p in shown.gears[_gear_view - 1].get("curve", []):
+			pull.append({"rpm": p.rpm, "torque": float(p.torque) * gear_factor, "hp": float(p.hp) * gear_factor})
+		_graph.set_curve(pull, _display_redline, [], 1.0)
+	else:
+		_graph.set_curve(shown.curve, _display_redline, shown.gears, gear_factor)
 	_graph.set_reference(ONLINE_DYNO.reference_curve(_online) if wheel else _reference, wheel)
-	_comparison.text = "Torque: orange · Power: blue · Online: grey torque / dashed power" if wheel else "Torque: orange · Power: blue · Saved reference torque: grey"
+	# F55/F56: swatch legend; the reference entry only exists when a reference is actually plotted
+	var legend: Array = [{"t": "Torque", "c": TORQUE_COLOUR}, {"t": "Power", "c": POWER_COLOUR}]
+	var grey := Color("d8d8e2")
+	if wheel and not ONLINE_DYNO.reference_curve(_online).is_empty():
+		legend.append({"t": "Online reference (dashed)", "c": grey, "dashed": true})
+	elif not _reference.is_empty():
+		legend.append({"t": "Saved reference (dashed)", "c": grey, "dashed": true})
+	_legend(legend)
 	_online_status.visible = not _online.is_empty()
 	if not _online.is_empty():
 		_online_status.text = "%s · %.2f wheel hp / %.2f N·m · DIN\nWheel estimate: %.0f%% efficiency × %.4f DIN normalization (model air: 300 K, 101325 Pa). Approximate online curve; fourth-gear roller protocol not reproduced." % [
@@ -235,13 +359,16 @@ func _save_reference() -> void:
 		return
 	var file := FileAccess.open(reference_path, FileAccess.WRITE)
 	if file == null:
-		_comparison.text = "Could not save reference run."
+		_reference_status.text = "Could not save the reference run." # F56: an honest empty state, not a phantom series
+		_reference_status.visible = true
 		return
 	file.store_string(JSON.stringify({"curve": _latest_curve, "reference_id": _reference_id}))
 	file.close()
 	_reference = _latest_curve.duplicate(true)
 	_graph.set_reference(_reference)
-	_comparison.text = "Reference saved · Orange: torque · Blue: power · Grey: reference torque"
+	# F56: say what happened, once. The legend grows its reference entry by itself on the next display.
+	_reference_status.text = "Reference saved."
+	_reference_status.visible = true
 
 
 func _on_button() -> void:
@@ -320,27 +447,103 @@ func _load_reference() -> Array:
 
 
 func _rpm_text(rpm: float) -> String:
-	return "%d" % roundi(rpm)
+	return UiTheme.thousands(roundi(rpm)) # F62/rule 9: 8 600 on the gauge and 8 600 in the results, one convention
+
+
+# R8 (rule 9, view side): the live pull status comes from scripts/dyno/dyno_test.gd as "%d rpm" — the view groups
+# the number so no data file changes: "IN PROGRESS · 14317 rpm" reads "14 317 rpm" like every other big figure.
+func _group_rpm(text: String) -> String:
+	var rx := RegEx.create_from_string("\\d{4,}")
+	var out := ""
+	var last := 0
+	var m := rx.search(text, last)
+	while m != null:
+		var s: int = m.get_start(0)
+		var e: int = m.get_end(0)
+		out += text.substr(last, s - last) + UiTheme.thousands(int(m.get_string(0)))
+		last = e
+		m = rx.search(text, last)
+	return out + text.substr(last)
 
 
 func _cell(text: String, colour: Color) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_font_override("font", UiTheme.font(UiTheme.Face.MONO, 400))
 	label.add_theme_color_override("font_color", colour)
-	label.custom_minimum_size = Vector2(52, 0)
+	label.custom_minimum_size = Vector2(44, 0)
 	return label
 
 
+# The shared theme styles every button; this only says the look it should have.
 func _style_button(b: Button) -> void:
-	b.add_theme_stylebox_override("normal", _box(BUTTON, 8, 8))
-	b.add_theme_stylebox_override("hover", _box(BUTTON.lightened(0.12), 8, 8))
-	b.add_theme_stylebox_override("pressed", _box(ACCENT, 8, 8))
+	b.theme_type_variation = ""
 
 
-func _box(fill: Color, radius: int, margin: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = fill
-	s.set_corner_radius_all(radius)
-	s.set_content_margin_all(margin)
-	return s
+# The dash under the screen changes height with its style: the screen stops above it.
+func set_bottom_reserve(px: float) -> void:
+	if _panel != null:
+		_panel.offset_bottom = -px
+
+
+# The gear buttons follow the bike: All, then one per gear it has (rebuilt only when the count changes).
+func _sync_gear_tray(count: int) -> void:
+	if count == _gear_count:
+		return
+	_gear_count = count
+	if _gear_tray != null:
+		_gear_tray.queue_free()
+	var items := ["All"]
+	for g in count:
+		items.append(str(g + 1))
+	_gear_view = mini(_gear_view, count)
+	_gear_tray = UiTheme.segmented(items, _gear_view, func(i: int) -> void:
+		_gear_view = i
+		_display(_last_result))
+	_gear_holder.add_child(_gear_tray)
+
+
+# Keeps the brake buttons in step with the drum load set elsewhere (the dyno cell's slider): the nearest of the four.
+func set_brake_load(fraction: float) -> void:
+	var best := 0
+	for i in BRAKE_LOADS.size():
+		if absf(BRAKE_LOADS[i] - fraction) < absf(BRAKE_LOADS[best] - fraction):
+			best = i
+	UiTheme.segmented_select(_brake_tray, best)
+
+
+# R11 (scroll affordance), the same local treatment as the panel and the stats card: a fresh Theme derives
+# the VScrollBar width from the minimum size of the "scroll" track stylebox, and the theme's transparent
+# track has none, so the result column cut rows at its edge with no grabber in sight. The strip gets its
+# 12 px from the track margins, the pill a 44 px minimum length from the grabber margins, in the theme's
+# EDGE roles; the built-in scroll hints fade the cut edge. Token colours unchanged, no theme token edits.
+func _afford_scroll(scroll: ScrollContainer, plate: Color) -> void:
+	var bar := scroll.get_v_scroll_bar()
+	var track := StyleBoxFlat.new()
+	track.content_margin_left = 6
+	track.content_margin_right = 6
+	bar.add_theme_stylebox_override("scroll", track)
+	var roles := {"grabber": UiTheme.EDGE, "grabber_highlight": UiTheme.EDGE_HI, "grabber_pressed": UiTheme.HOT}
+	for role in roles:
+		var pill := StyleBoxFlat.new()
+		pill.bg_color = roles[role]
+		pill.set_corner_radius_all(4)
+		pill.content_margin_left = 2
+		pill.content_margin_right = 2
+		pill.content_margin_top = UiTheme.TOUCH_MIN / 2.0
+		pill.content_margin_bottom = UiTheme.TOUCH_MIN / 2.0
+		bar.add_theme_stylebox_override(role, pill)
+	var hint := GradientTexture2D.new()
+	hint.width = 4
+	hint.height = UiTheme.PAD
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	grad.offsets = PackedFloat32Array([0.0, 1.0])
+	hint.gradient = grad
+	hint.fill = GradientTexture2D.FILL_LINEAR
+	hint.fill_from = Vector2(0.0, 0.0)
+	hint.fill_to = Vector2(0.0, 1.0)
+	scroll.add_theme_icon_override("scroll_hint_vertical", hint)
+	scroll.add_theme_color_override("scroll_hint_vertical_color", plate)
+	scroll.scroll_hint_mode = ScrollContainer.SCROLL_HINT_MODE_ALL

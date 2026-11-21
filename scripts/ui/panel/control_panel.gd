@@ -22,18 +22,16 @@ signal render_pressed
 const PANEL_WIDTH := 420.0 # fixed column width: wide enough for the longest rows, and the same on every tab
 const PANEL_FONT := 18 # text size on the panel, up from the default 16
 const PANEL_MARGIN := 16.0 # gap between the panel and the screen edge
-const GAP := 8 # space between sections and rows
-const GAP_TIGHT := 6 # space between the fixed-top rows
-const TAB_COLUMNS := 4
-const TAB_HEIGHT := 36.0
+const GAP := 8 # space between sections and rows (UiTheme.SP_2)
+const TAB_COLUMNS := 3 # F32: nine tabs as an even 3×3 grid, not ragged rows
+const TAB_HEIGHT := UiTheme.TOUCH_MIN # F32: tab targets meet the phone minimum
 const TAB_FONT := 14
-const BOX_RADIUS := 8
-const CONTROL_HEIGHT := 40.0 # minimum height of a spin box, dropdown or button, so they are easy to hit
-const ACCENT := Color(0.25, 0.55, 0.9)
-const BUTTON := Color(0.16, 0.17, 0.21)
-const HEADING := Color(0.55, 0.75, 1.0)
+const CONTROL_HEIGHT := UiTheme.TOUCH_MIN # F18: 44 px: every spin box, dropdown and button is a legal touch target
 const LABEL_WIDTH := 132.0
 const ENGINE_LIBRARY := preload("res://scripts/presets/engine_library.gd")
+const PanelTheme := preload("res://scripts/ui/panel/panel_theme.gd")
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+const HEADING := UiTheme.TEXT # blue is reserved for torque data; section titles are plain text
 
 var compression_ratio := 11.3 # mirrors the "cr" control, so a preset or a saved build carries each bike's own ratio
 var crossplane := false # not on screen, set by the preset
@@ -51,11 +49,14 @@ var _controls := {}
 var _feature_labels := {}
 var _visibility_conditions := {} # key -> condition name, for schema-driven visibility
 var _preset_button: OptionButton
+var _displacement_value: Label # read-only cc under Stroke
 var _library_ready := false
 var _restore_pending := false # the app asked for the previous session's engine; the library was not ready yet
 var _preset_ids: Array = []
 var _preset_keys: Array = []
 var _kill_button: Button
+var _ignition_hint: Label # persistent caption under the rider row while the ignition is OFF
+var _starter_button: Button # HOLD TO START, which the tutorial outlines
 var _twin_label: Label
 var _custom_pin_label: Label
 var _crank_label: Label
@@ -70,9 +71,17 @@ var _firing_rows: Array[Control] = [] # the firing-order rows: only a multi-cyli
 var _warning: Label
 var _row_labels := {} # key -> the Label in front of its control, for the search box
 var _search: LineEdit
+const IrLibrary := preload("res://scripts/audio/ir_library.gd")
+const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 var builds_path := "user://engine_builds.cfg"
 var _build_name: LineEdit
+var builds_toggle: Button # the Builds drawer's button
+var _saved_controls := {} # the controls as they were when a build was last saved or loaded
+var _save_button: Button # the Builds drawer's Save, which the tutorial outlines
+var _scroll: ScrollContainer # the pages' scroll area, so the tutorial can bring a control into view
+var _scroll_host: Control # the plain box the sheet's scroll lives in: it takes the column's leftover height
 var _builds: OptionButton
+var _build_list: VBoxContainer
 var _build_status: Label
 var _overwrite_dialog: ConfirmationDialog
 var _pending_build := ""
@@ -90,24 +99,44 @@ var _pages_root: VBoxContainer
 var _category := 0
 var _changed_pending := false
 
+const TOUCH_KINDS := ["Button", "OptionButton", "MenuButton", "CheckBox", "CheckButton", "LineEdit", "TextEdit",
+	"HSlider", "VSlider", "HSpinBox", "VSpinBox", "ToggleSwitch"]
+
+
+# Rule 2, as a floor rather than 30 hand-written size lines: Godot 4 has no Button minimum_height theme constant, so a
+# control built inline or from a spec row can quietly end up 36-42 px tall. Once the panel is built, every interactive
+# child gets the touch minimum. Panels and labels are untouched — only the listed kinds.
+func _enforce_touch_floor() -> void:
+	for kind in TOUCH_KINDS:
+		for c in find_children("*", kind, true, false):
+			var ctl := c as Control
+			if ctl.custom_minimum_size.y < float(UiTheme.TOUCH_MIN):
+				ctl.custom_minimum_size.y = float(UiTheme.TOUCH_MIN)
+			# R7: the +/- arrows inside a spin box are Buttons too, and the row height made them legal but skinny.
+			# Their hit box gets the same floor on the width; the glyph stays small — the toggle pill's pattern.
+			if ctl.is_class("Button") and ctl.get_parent() != null and (ctl.get_parent().is_class("HSpinBox") or ctl.get_parent().is_class("VSpinBox")):
+				if ctl.custom_minimum_size.x < float(UiTheme.TOUCH_MIN):
+					ctl.custom_minimum_size.x = float(UiTheme.TOUCH_MIN)
+
+
 func _ready() -> void:
+	_enforce_touch_floor.call_deferred() # after the rows exist; a deferred call lands past this function's own build
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	panel.offset_left = PANEL_MARGIN
-	panel.offset_top = PANEL_MARGIN
-	panel.offset_right = PANEL_WIDTH + PANEL_MARGIN
-	panel.offset_bottom = -PANEL_MARGIN
-	panel.add_theme_stylebox_override("panel", _box(Color(0.06, 0.06, 0.08, 0.93), 6, 12))
-	var theme := Theme.new()
-	theme.default_font_size = PANEL_FONT
-	panel.theme = theme
+	_frame = panel
+	panel.add_theme_stylebox_override("panel", PanelTheme.panel_box())
+	panel.theme = PanelTheme.build(PANEL_FONT)
 	add_child(panel)
+	# a column on the left of a wide screen, a bottom sheet on a narrow one; follows the window as it is resized (the phone is landscape-only)
+	_apply_geometry()
+	get_viewport().size_changed.connect(_apply_geometry)
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 6)
+	_shell = root
+	root.add_theme_constant_override("separation", UiTheme.SP_2) # R10: SP_2 minimum between rows, so a focus ring keeps clearance
 	panel.add_child(root)
 	# the fixed top: the rider controls, the preset, the actions and the category tabs. Only the page below them scrolls.
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	_top = box
+	box.add_theme_constant_override("separation", UiTheme.SP_2) # R10: ring clearance (was 6, under the SP_2 floor)
 	root.add_child(box)
 	var heading := Label.new()
 	heading.text = "ENGINE SETUP"
@@ -127,12 +156,18 @@ func _ready() -> void:
 	var rider := HBoxContainer.new()
 	rider.add_theme_constant_override("separation", 8)
 	box.add_child(rider)
+	# the persistent state hint: a dead ignition is invisible until it is explained. Plain MUTED caption, no flash —
+	# it sits under the ignition/start row for as long as the switch is off. Created here so the first _style_kill
+	# call can drive it; added to the box after the row, below the two buttons it explains.
+	_ignition_hint = Label.new()
+	_ignition_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ignition_hint.add_theme_color_override("font_color", UiTheme.MUTED)
 	_kill_button = Button.new()
 	_kill_button.toggle_mode = true
 	_kill_button.focus_mode = Control.FOCUS_NONE
 	_kill_button.custom_minimum_size = Vector2(0, 52)
 	_kill_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_kill_button.tooltip_text = "Engine kill switch (K): RUN to start and run, KILLED to cut the ignition"
+	_kill_button.tooltip_text = "Ignition (K): RUN to start and run, OFF to cut it"
 	_kill_button.toggled.connect(_on_kill_toggled)
 	_style_kill(false)
 	rider.add_child(_kill_button)
@@ -142,8 +177,10 @@ func _ready() -> void:
 	starter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	starter.button_down.connect(func() -> void: starter_changed.emit(true))
 	starter.button_up.connect(func() -> void: starter_changed.emit(false))
+	_starter_button = starter
 	_style_button(starter)
 	rider.add_child(starter)
+	box.add_child(_ignition_hint)
 
 	# preset dropdown, populated immediately from the bundled presets, then refreshed when the library is ready
 	_preset_button = OptionButton.new()
@@ -189,15 +226,15 @@ func _ready() -> void:
 		camera_button.pressed.connect(func() -> void: camera_requested.emit(view))
 		views.add_child(camera_button)
 	var covers := Button.new()
-	covers.text = "Show engine covers"
+	covers.text = "Transparent Engine"
 	covers.toggle_mode = true
+	covers.button_pressed = true
 	covers.focus_mode = Control.FOCUS_NONE
 	covers.custom_minimum_size.y = CONTROL_HEIGHT
-	covers.toggled.connect(func(assembled: bool) -> void:
-		covers.text = "Inspect engine internals" if assembled else "Show engine covers"
-		engine_cover_changed.emit(assembled))
+	covers.toggled.connect(func(transparent: bool) -> void:
+		engine_cover_changed.emit(not transparent))
 	box.add_child(covers)
-	var builds_toggle := Button.new()
+	builds_toggle = Button.new()
 	builds_toggle.text = "Builds"
 	builds_toggle.toggle_mode = true
 	builds_toggle.focus_mode = Control.FOCUS_NONE
@@ -207,7 +244,9 @@ func _ready() -> void:
 	var builds_box := VBoxContainer.new()
 	builds_box.visible = false
 	box.add_child(builds_box)
-	builds_toggle.toggled.connect(func(on: bool) -> void: builds_box.visible = on)
+	builds_toggle.toggled.connect(func(on: bool) -> void:
+		builds_box.visible = on
+		_fit_page_area.call_deferred()) # R11: the drawer changes the fixed top's height; refit the fold
 	var build_row := HBoxContainer.new()
 	builds_box.add_child(build_row)
 	_build_name = LineEdit.new()
@@ -216,29 +255,21 @@ func _ready() -> void:
 	build_row.add_child(_build_name)
 	var save_build := Button.new()
 	save_build.text = "Save"
+	save_build.theme_type_variation = "PrimaryButton"
 	save_build.pressed.connect(_save_build)
+	_save_button = save_build
 	build_row.add_child(save_build)
-	var load_row := HBoxContainer.new()
-	builds_box.add_child(load_row)
+	# the saved builds as rows (PanelBuilds.refresh draws them); the option button keeps the selection and the names for the code and tests
 	_builds = OptionButton.new()
-	_builds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	load_row.add_child(_builds)
-	var load_build := Button.new()
-	load_build.text = "Load"
-	load_build.pressed.connect(_load_build)
-	load_row.add_child(load_build)
-	var rename_build := Button.new()
-	rename_build.text = "Rename"
-	rename_build.tooltip_text = "Renames the selected build to the name typed above"
-	rename_build.pressed.connect(_rename_build)
-	load_row.add_child(rename_build)
-	var delete_build := Button.new()
-	delete_build.text = "Delete"
-	delete_build.tooltip_text = "Deletes the selected build"
-	delete_build.pressed.connect(_delete_build)
-	load_row.add_child(delete_build)
+	_builds.visible = false
+	builds_box.add_child(_builds)
+	_build_list = VBoxContainer.new()
+	_build_list.add_theme_constant_override("separation", UiTheme.GAP)
+	builds_box.add_child(_build_list)
 	_build_status = Label.new()
 	_build_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_status.theme_type_variation = "Muted"
+	_build_status.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
 	builds_box.add_child(_build_status)
 	_refresh_builds()
 
@@ -248,9 +279,9 @@ func _ready() -> void:
 
 	# the category tabs: one page at a time, so the panel is as tall as the page it shows
 	var tab_grid := GridContainer.new()
-	tab_grid.columns = TAB_COLUMNS
-	tab_grid.add_theme_constant_override("h_separation", 4)
-	tab_grid.add_theme_constant_override("v_separation", 4)
+	tab_grid.columns = TAB_COLUMNS # F32: 3×3, every row identical
+	tab_grid.add_theme_constant_override("h_separation", UiTheme.SP_1)
+	tab_grid.add_theme_constant_override("v_separation", UiTheme.SP_1)
 	box.add_child(tab_grid)
 	var tab_group := ButtonGroup.new()
 	for i in CATEGORIES.size():
@@ -264,19 +295,30 @@ func _ready() -> void:
 		tab.add_theme_font_size_override("font_size", TAB_FONT)
 		tab.tooltip_text = CATEGORIES[i]
 		tab.pressed.connect(func() -> void: _select_category(i))
-		_style_button(tab)
+		tab.theme_type_variation = "TabButton"
 		tab_grid.add_child(tab)
 		_tabs.append(tab)
 	_tabs[0].button_pressed = true
 
+	# The scroll lives in a plain host box: the host takes the leftover height of the shell's column
+	# and the scroll fills the host's rect. The box came in with the upright fold's fade (R3); the fade
+	# is gone with the upright presentation (t_bd20d7e2) and the box stays, so the geometry is unchanged.
+	var scroll_host := Control.new()
+	scroll_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scroll_host = scroll_host
+	root.add_child(scroll_host)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
-	root.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_afford_scroll(scroll, UiTheme.PLATE_BG) # R11: the grabber strip
+	_scroll = scroll
+	scroll_host.add_child(scroll)
 	var pages_box := VBoxContainer.new()
 	pages_box.add_theme_constant_override("separation", GAP)
 	pages_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pages_box = pages_box
 	scroll.add_child(pages_box)
 	var pages := VBoxContainer.new()
 	pages_box.add_child(pages)
@@ -323,7 +365,9 @@ func _ready() -> void:
 			var items: Array = def.items
 			if key == "fuel":
 				items = PanelSchema.get_fuel_items()
-			control = _option(grid, def.label, items)
+			elif key == "exhaust_ir_path":
+				items = IrLibrary.items()
+			control = _option(grid, def.label, items, key)
 		elif (def.type == "toggle"):
 			control = ToggleSwitch.new()
 			control.add_item("Off")
@@ -338,6 +382,17 @@ func _ready() -> void:
 			_layout_label = grid.get_child(control.get_index() - 1) # rows are a label and its control, in that order
 		if PanelSchema.is_visible_conditional(key):
 			_visibility_conditions[key] = PanelSchema.visible_condition(key)
+
+	# A read-only displacement row under Stroke: the size of the engine follows bore, stroke and cylinders, and nothing on screen said so.
+	var cc_row_grid: GridContainer = page_by_category["Engine"]
+	_displacement_value = Label.new()
+	_displacement_value.add_theme_color_override("font_color", UiTheme.TEXT)
+	_displacement_value.tooltip_text = "Bore and stroke and the number of cylinders set the size of the engine: bore x bore x stroke x pi / 4 x cylinders."
+	var cc_label := _row(cc_row_grid, "Displacement", _displacement_value)
+	var cc_at: int = (_controls["stroke"] as Control).get_index() + 1
+	cc_row_grid.move_child(cc_label, cc_at)
+	cc_row_grid.move_child(_displacement_value, cc_at + 1)
+	_refresh_displacement()
 
 	# ---- Engine special controls ----
 	var bank := SpinBox.new()
@@ -452,7 +507,7 @@ func _ready() -> void:
 	var refuel := Button.new()
 	refuel.text = "Refuel"
 	refuel.focus_mode = Control.FOCUS_NONE
-	refuel.custom_minimum_size = Vector2(0, 40)
+	refuel.custom_minimum_size = Vector2(0, CONTROL_HEIGHT)
 	_style_button(refuel)
 	refuel.pressed.connect(func() -> void: refuel_pressed.emit())
 	_row(air, "Tank", refuel)
@@ -462,7 +517,7 @@ func _ready() -> void:
 	var timing_hint := Label.new()
 	timing_hint.text = "+ advances, - retards. Past the knock limit the engine knocks."
 	timing_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	timing_hint.add_theme_color_override("font_color", Color(0.6, 0.6, 0.66))
+	timing_hint.add_theme_color_override("font_color", UiTheme.MUTED)
 	timing_page.add_child(timing_hint)
 
 	_controls["idle"].tooltip_text = PanelSchema.get_def("idle").tooltip
@@ -497,7 +552,7 @@ func _ready() -> void:
 		page.add_child(reset_page)
 
 	_warning = Label.new()
-	_warning.modulate = Color(1.0, 0.7, 0.3)
+	_warning.modulate = UiTheme.WARN
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_warning.gui_input.connect(func(event: InputEvent) -> void:
@@ -505,10 +560,16 @@ func _ready() -> void:
 			jump_to_warning())
 	pages_box.add_child(_warning)
 	var help := Label.new()
-	help.text = "W / ↑ throttle  ·  Shift clutch  ·  J start  ·  Space brake\nQ / E shift  ·  T traction  ·  Y ABS  ·  U quickshifter  ·  L launch\n1 / 2 camera  ·  P panel  ·  H hud  ·  M mute  ·  R reset  ·  Tab slow motion\nPAD: RT throttle  ·  LT clutch  ·  A brake  ·  RB up / LB down  ·  Y start  ·  D-pad aids"
+	# F19/F34: keyboard hints are desktop copy; a touch player only gets the pad line, and the block reads at body size
+	var pad_line := "PAD: RT throttle  ·  LT clutch  ·  A brake  ·  RB up / LB down  ·  Y start  ·  D-pad aids"
+	help.text = pad_line if OS.has_feature("mobile") else "W / ↑ throttle  ·  Shift clutch  ·  J start  ·  Space brake\nQ / E shift  ·  T traction  ·  Y ABS  ·  U quickshifter  ·  L launch\n1 / 2 camera  ·  P panel  ·  H hud  ·  M mute  ·  R reset  ·  Tab slow motion\n" + pad_line
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.add_theme_font_size_override("font_size", 14)
+	help.add_theme_font_size_override("font_size", 15)
 	pages_box.add_child(help)
+	# F29/F31: the page ends above the plate edge: a last row or a Reset button is never sliced by the panel bottom
+	var foot := Control.new()
+	foot.custom_minimum_size = Vector2(0, UiTheme.SP_3)
+	pages_box.add_child(foot)
 
 	_refresh_feature_switches()
 	# A dropdown that sizes itself to its longest item is what made the panel jump between tabs: "One shared per
@@ -533,6 +594,99 @@ func _ready() -> void:
 	# pressed again every time the brake was squeezed. Buttons and option buttons therefore never take focus; text
 	# fields keep it, because naming a build needs the keyboard.
 	_no_button_focus(self)
+	_fit_page_area.call_deferred() # R11: the first geometry pass ran before the rows existed; fit once they have
+
+
+var _frame: PanelContainer
+var _shell: VBoxContainer # the panel's own column: fixed top, then the scrolling page area
+var _top: VBoxContainer # the fixed top (search, actions, tabs) while it stays outside the scroll
+var _pages_box: VBoxContainer # the scroll's single child; the top folds into it when the column is short
+var _header_in_scroll := false # true while the fixed top folded into the scroll content
+var _fit_armed := false # one deferred retry while the first sort is still pending
+var compact := false # true while the panel is the bottom sheet
+
+
+# R11 (phone scroll affordance). A fresh Theme hands the vertical scrollbar no width at all: 4.7 derives
+# it from the minimum size of the "scroll" track stylebox, and the theme's transparent track has no content
+# margins, so every overflowing list cut its rows with no grabber in sight (same on the phone sheets). The
+# strip gets its 12 px from the track margins and the pill a 44 px minimum length from the grabber margins
+# (UiTheme.TOUCH_MIN halves), with the theme's own EDGE/EDGE_HI/HOT roles. The built-in scroll hint turns out to
+# draw a small arrow, not a cut-edge fade (look-gate R11: the sheet still hard-sliced the Compression
+# row), so the strip itself has to carry the affordance. Colours come from the tokens unchanged; this
+# touches only this surface's scroll node, no theme token.
+func _afford_scroll(scroll: ScrollContainer, plate: Color) -> void:
+	var bar := scroll.get_v_scroll_bar()
+	var track := StyleBoxFlat.new()
+	track.content_margin_left = 6
+	track.content_margin_right = 6
+	bar.add_theme_stylebox_override("scroll", track)
+	var roles := {"grabber": UiTheme.EDGE, "grabber_highlight": UiTheme.EDGE_HI, "grabber_pressed": UiTheme.HOT}
+	for role in roles:
+		var pill := StyleBoxFlat.new()
+		pill.bg_color = roles[role]
+		pill.set_corner_radius_all(4)
+		pill.content_margin_left = 2
+		pill.content_margin_right = 2
+		pill.content_margin_top = UiTheme.TOUCH_MIN / 2.0
+		pill.content_margin_bottom = UiTheme.TOUCH_MIN / 2.0
+		bar.add_theme_stylebox_override(role, pill)
+	var hint := GradientTexture2D.new()
+	hint.width = 4
+	hint.height = UiTheme.PAD
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	grad.offsets = PackedFloat32Array([0.0, 1.0])
+	hint.gradient = grad
+	hint.fill = GradientTexture2D.FILL_LINEAR
+	hint.fill_from = Vector2(0.0, 0.0)
+	hint.fill_to = Vector2(0.0, 1.0)
+	scroll.add_theme_icon_override("scroll_hint_vertical", hint)
+	scroll.add_theme_color_override("scroll_hint_vertical_color", plate)
+	scroll.scroll_hint_mode = ScrollContainer.SCROLL_HINT_MODE_ALL
+
+
+# R11: on a short column (phone landscape) the fixed top eats the whole panel and the pages' scroll area
+# collapses to nothing, so the setup form under the fold is unreachable. When fewer than three touch rows
+# of page would stay visible, fold the top into the scroll content instead: everything reads and scrolls,
+# the grabber affordance below. A tall column (a desktop window) keeps the fixed top as designed.
+func _fit_page_area() -> void:
+	if _top == null or _scroll == null or _shell == null or _frame == null:
+		return
+	if _frame.size.y <= 0.0:
+		if not _fit_armed:
+			_fit_armed = true
+			_fit_page_area.call_deferred() # the first sort has not landed yet; one more pass once sizes are real
+		return
+	var avail := _frame.size.y - _top.get_combined_minimum_size().y - UiTheme.SP_2
+	if _header_in_scroll:
+		if avail >= 132.0:
+			_pages_box.remove_child(_top)
+			_shell.add_child(_top)
+			_shell.move_child(_top, 0)
+			_header_in_scroll = false
+	elif avail < 132.0:
+		_shell.remove_child(_top)
+		_pages_box.add_child(_top)
+		_pages_box.move_child(_top, 0)
+		_header_in_scroll = true
+
+
+# Places the panel for the current screen: PanelTheme.geometry picks the left column or the bottom sheet.
+func _apply_geometry() -> void:
+	if _frame == null or not is_inside_tree():
+		return
+	var screen := get_viewport().get_visible_rect().size
+	var g := PanelTheme.geometry(screen, PANEL_MARGIN)
+	compact = bool(g["compact"])
+	# the HUD and the stats card are laid out for a wide screen: on a small one they reach under the panel, so it draws over them
+	layer = 3 if compact or screen.x < PanelTheme.WIDE_SCREEN else 1
+	_frame.set_anchors_preset(Control.PRESET_BOTTOM_WIDE if compact else Control.PRESET_LEFT_WIDE)
+	_frame.offset_left = float(g["left"])
+	_frame.offset_right = float(g["right"])
+	_frame.offset_top = float(g["top"])
+	_frame.offset_bottom = float(g["bottom"])
+	_fit_armed = false
+	_fit_page_area.call_deferred() # R11: after this size lands, fold the top into the scroll if the column is short
 
 
 func _no_button_focus(node: Node) -> void:
@@ -817,6 +971,8 @@ func _on_library_ready(library: Dictionary) -> void:
 # library, since the preset is applied by id.
 func restore_last_engine() -> void:
 	_restore_pending = true
+	if not _library_ready: # the bundled library is there already; its ready signal only comes a frame later
+		_on_library_ready(ENGINE_LIBRARY.get_instance().get_library())
 	_try_restore_last_engine()
 
 
@@ -832,12 +988,14 @@ func _on_kill_toggled(killed: bool) -> void:
 	kill_switch_changed.emit(killed)
 
 
-# Green RUN when the engine may run, red KILLED when the ignition is cut.
+# Green RUN when the engine may run, red KILLED when the ignition is cut. F34: the key hint is desktop copy only.
 func _style_kill(killed: bool) -> void:
-	_kill_button.text = "IGNITION: OFF  (K)" if killed else "IGNITION: RUN  (K)"
-	var fill := Color(0.72, 0.13, 0.13) if killed else Color(0.13, 0.46, 0.22)
-	for state in ["normal", "pressed", "hover", "focus"]:
-		_kill_button.add_theme_stylebox_override(state, _box(fill.lightened(0.1) if state == "hover" else fill, 8, 8))
+	_kill_button.text = ("IGNITION: OFF" if killed else "IGNITION: RUN") + ("" if OS.has_feature("mobile") else "  (K)")
+	var fill := UiTheme.KILL_LAMP if killed else UiTheme.OK_DEEP
+	PanelTheme.style_button(_kill_button, fill, fill) # the same colour pressed or not: the label says which state it is
+	# the hint belongs to the state, not to an attempt: it stays up while the ignition is off and clears the moment it is not
+	_ignition_hint.visible = killed
+	_ignition_hint.text = "Ignition is off. " + ("" if OS.has_feature("mobile") else "Press K or ") + "tap IGNITION to turn it on."
 
 
 func _feature_switch(grid: GridContainer, key: String, label_text: String, tooltip: String) -> void:
@@ -894,8 +1052,16 @@ func _emit_changed() -> void:
 	_flush_changed.call_deferred()
 
 
+# The engine's size in cc from the three controls that set it.
+func _refresh_displacement() -> void:
+	if _displacement_value != null:
+		_displacement_value.text = "%.0f cc" % Units.displacement_cc(float((_controls["bore"] as SpinBox).value), float((_controls["stroke"] as SpinBox).value), int((_controls["cyl"] as SpinBox).value))
+
+
 func _flush_changed() -> void:
 	_changed_pending = false
+	_refresh_displacement()
+	_refresh_changed_marks()
 	changed.emit()
 
 
@@ -918,6 +1084,45 @@ func _refresh_categories() -> void:
 	_tabs[6].visible = true # every bike can use the aids; the factory fit only sets the default
 	if not _tabs[_category].visible:
 		_select_category(0)
+
+
+# The control values as the preset set them; a row whose value differs from this is marked changed (a hot square before its label).
+var _baseline := {}
+
+
+func _set_baseline() -> void:
+	_baseline = _snapshot().controls
+	_refresh_changed_marks()
+
+
+# True when a Sound control differs from what the preset (and any saved tuning) put there. Only then is there anything to save: a "changed" signal
+# also fires while the panel is being built or a preset is loading, and saving those values would record the defaults as tuning.
+func sound_changed() -> bool:
+	if _baseline.is_empty():
+		return false
+	var keys: Array = SoundTuning.KEYS.duplicate()
+	keys.append(SoundTuning.IR_KEY)
+	for key in keys:
+		var c = _controls.get(key)
+		var now: Variant = c.value if c is SpinBox else (c.selected if c is OptionButton else null)
+		if now != null and _baseline.has(key) and not is_equal_approx(float(now), float(_baseline[key])):
+			return true
+	return false
+
+
+func _refresh_changed_marks() -> void:
+	for key in _controls:
+		var c = _controls[key]
+		var label := _label_of(c) if c.get_parent() is GridContainer else null
+		if label == null or not _baseline.has(key):
+			continue
+		var now: Variant = c.value if c is SpinBox else (c.selected if c is OptionButton or c is ToggleSwitch else null)
+		var is_changed: bool = now != null and not is_equal_approx(float(now), float(_baseline[key]))
+		if label.has_meta("changed") and label.get_meta("changed") == is_changed:
+			continue
+		label.set_meta("changed", is_changed)
+		label.add_theme_color_override("font_color", UiTheme.TEXT if is_changed else UiTheme.MUTED)
+		label.queue_redraw()
 
 
 # What each control holds, and the preset-set values that are not on screen.
@@ -953,6 +1158,17 @@ func _restore(snap: Dictionary, skip: Array, restore_vars: bool) -> void:
 			set(name, v.duplicate() if v is Array else v)
 
 
+# True when the engine on screen has been changed since the preset was loaded and has not been saved or loaded as a build since: leaving now would lose it.
+func has_unsaved_edits() -> bool:
+	var now: Dictionary = _snapshot().controls
+	return now != _baseline and now != _saved_controls
+
+
+# The panel's plate on screen, for the tutorial to keep its card and outline clear of and inside it.
+func screen_rect() -> Rect2:
+	return _frame.get_global_rect()
+
+
 # Resets one category to the preset: the whole preset is applied, then every other category is put back as it was.
 func _reset_category(index: int) -> void:
 	var keys: Array = CATEGORY_KEYS[CATEGORIES[index]]
@@ -973,7 +1189,10 @@ func _page(host: Control, title: String) -> GridContainer:
 	var title_label := Label.new()
 	title_label.text = title
 	title_label.add_theme_color_override("font_color", HEADING)
+	title_label.theme_type_variation = "Heading"
+	title_label.add_theme_font_size_override("font_size", PANEL_FONT + 3)
 	page.add_child(title_label)
+	page.add_child(HSeparator.new()) # a hairline under the section title
 	return _grid(page)
 
 
@@ -1001,6 +1220,15 @@ func _row(grid: GridContainer, text: String, control: Control) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.custom_minimum_size.x = LABEL_WIDTH # same width in every section, so the values line up
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART # a long label wraps onto a second line instead of widening the panel
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", UiTheme.MUTED) # a row label is secondary to its value
+	var indent := StyleBoxEmpty.new()
+	indent.content_margin_left = 12.0 # room for the changed mark
+	label.add_theme_stylebox_override("normal", indent)
+	label.draw.connect(func() -> void:
+		if label.get_meta("changed", false):
+			label.draw_rect(Rect2(0.0, label.size.y * 0.5 - 3.0, 6.0, 6.0), UiTheme.HOT))
 	grid.add_child(label)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(control)
@@ -1030,10 +1258,10 @@ func _toggle(grid: GridContainer, label: String) -> ToggleSwitch:
 	return toggle
 
 
-func _option(grid: GridContainer, label: String, items: Array) -> OptionButton:
+func _option(grid: GridContainer, label: String, items: Array, key := "") -> OptionButton:
 	var o := OptionButton.new()
 	for item in items:
-		o.add_item(item)
+		o.add_item(PanelSchema.display(key, str(item))) # F33: player words on screen; the stored value stays the enum
 	o.custom_minimum_size.y = CONTROL_HEIGHT
 	o.item_selected.connect(func(_i: int) -> void: _emit_changed())
 	_row(grid, label, o)
@@ -1053,19 +1281,8 @@ func _button(text: String, parent: Control) -> Button:
 
 
 func _style_button(b: Button) -> void:
-	b.add_theme_stylebox_override("normal", _box(BUTTON, BOX_RADIUS, BOX_RADIUS))
-	b.add_theme_stylebox_override("hover", _box(BUTTON.lightened(0.12), BOX_RADIUS, BOX_RADIUS))
-	b.add_theme_stylebox_override("pressed", _box(ACCENT, BOX_RADIUS, BOX_RADIUS)) # lit while held, or while Sound is on
+	PanelTheme.style_button(b) # lit (accent) while held, or while a toggle is on
 
-
-
-# A rounded box used for the panel, the readouts and the buttons.
-func _box(fill: Color, radius: int, margin: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = fill
-	s.set_corner_radius_all(radius)
-	s.set_content_margin_all(margin)
-	return s
 
 
 # Sets a SpinBox without firing value_changed, so a preset causes one rebuild, not one per field.
@@ -1077,7 +1294,8 @@ func _set_quiet(box: SpinBox, value: float) -> void:
 
 func _select_text(option, text: String) -> void:
 	for i in option.item_count:
-		if option.get_item_text(i) == text:
+		# F33: presets speak the stored value; an option may show a player word instead. Match both.
+		if option.get_item_text(i) == text or option.get_item_text(i) == PanelSchema.display_of_raw(text):
 			option.select(i)
 
 
@@ -1093,6 +1311,7 @@ func _save_build() -> void:
 func _confirm_overwrite(build_name: String) -> void:
 	if _overwrite_dialog == null:
 		_overwrite_dialog = ConfirmationDialog.new()
+		_overwrite_dialog.theme = UiTheme.build()
 		_overwrite_dialog.ok_button_text = "Replace"
 		_overwrite_dialog.confirmed.connect(func() -> void: PanelBuilds.write_build(self, _pending_build))
 		add_child(_overwrite_dialog)
@@ -1113,6 +1332,7 @@ func _delete_build() -> void:
 func _confirm_delete(build_name: String) -> void:
 	if _delete_dialog == null:
 		_delete_dialog = ConfirmationDialog.new()
+		_delete_dialog.theme = UiTheme.build()
 		_delete_dialog.ok_button_text = "Delete"
 		_delete_dialog.confirmed.connect(func() -> void: PanelBuilds.delete_build(self, _pending_delete))
 		add_child(_delete_dialog)

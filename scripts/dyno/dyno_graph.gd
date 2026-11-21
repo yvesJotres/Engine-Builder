@@ -7,9 +7,10 @@ const LEFT := 56.0
 const RIGHT := 48.0
 const TOP := 22.0
 const BOTTOM := 42.0
-const TORQUE_COLOUR := Color(1.0, 0.62, 0.2)
-const POWER_COLOUR := Color(0.35, 0.8, 1.0)
-const TEXT_COLOUR := Color(0.78, 0.8, 0.86)
+const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
+const TORQUE_COLOUR := UiTheme.DATA_TORQUE
+const POWER_COLOUR := UiTheme.DATA_POWER
+const TEXT_COLOUR := UiTheme.MUTED
 const GRID := Color(1, 1, 1, 0.1)
 const FONT_SIZE := 13
 
@@ -56,11 +57,11 @@ func set_reference(curve: Array, with_power := false) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.045, 0.06))
+	draw_rect(Rect2(Vector2.ZERO, size), UiTheme.INK_1)
 	var plot := Rect2(LEFT, TOP, size.x - LEFT - RIGHT, size.y - TOP - BOTTOM)
 	if plot.size.x < 40.0 or plot.size.y < 40.0:
 		return
-	var font := get_theme_default_font()
+	var font := UiTheme.font(UiTheme.Face.MONO, 400)
 	var rpm_scale := _scale(_redline, 2000.0 if _redline > 6000.0 else 1000.0)
 	var max_rpm := rpm_scale.y
 	# The axes zoom to the data, as the headless graph does, so small changes in the curve show. Zero is not forced.
@@ -79,12 +80,14 @@ func _draw() -> void:
 	if h_min > h_max:
 		h_min = 0.0
 		h_max = 1.0
+	# F59: both value axes start at zero, so the torque and power curves meet the ground on the same line and any
+	# crossing of the two is a real equality of plotted height, not an artefact of two different windows.
 	var torque_step: float = _scale(t_max - t_min, 0.0).x
 	var hp_step: float = _scale(h_max - h_min, 0.0).x
-	_t_lo = floor(t_min / torque_step) * torque_step
-	_h_lo = floor(h_min / hp_step) * hp_step
-	var max_torque: float = ceil(t_max / torque_step) * torque_step
-	var max_hp: float = ceil(h_max / hp_step) * hp_step
+	_t_lo = 0.0
+	_h_lo = 0.0
+	var max_torque: float = ceil((t_max + 0.0001) / torque_step) * torque_step
+	var max_hp: float = ceil((h_max + 0.0001) / hp_step) * hp_step
 	if max_torque <= _t_lo:
 		max_torque = _t_lo + torque_step
 	if max_hp <= _h_lo:
@@ -119,12 +122,24 @@ func _draw() -> void:
 
 	if _redline < max_rpm:
 		var red_x := plot.position.x + plot.size.x * _redline / max_rpm
-		draw_line(Vector2(red_x, plot.position.y), Vector2(red_x, plot.end.y), Color(0.95, 0.3, 0.25, 0.55), 1.0)
+		draw_line(Vector2(red_x, plot.position.y), Vector2(red_x, plot.end.y), UiTheme.KILL, 1.0)
+		# F58: the limit is named, not a mystery line
+		var rl_font := UiTheme.font(UiTheme.Face.UI, 600)
+		draw_string(rl_font, Vector2(minf(red_x - 62.0, plot.end.x - 62.0), plot.position.y + 12.0), "REDLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.KILL_TEXT)
 	_draw_reference(font, plot, max_rpm, max_torque, max_hp)
 
 	if _curve.is_empty():
 		_centred(font, plot.position + plot.size * 0.5, "No readings yet", TEXT_COLOUR)
 		return
+
+	# F64: the flat region left of the first reading is idle, and says so
+	var first_rpm := INF
+	for p in _curve:
+		first_rpm = minf(first_rpm, float(p.rpm))
+	if first_rpm > 100.0:
+		var idle_x := plot.position.x + plot.size.x * first_rpm / max_rpm
+		draw_dashed_line(Vector2(idle_x, plot.end.y - 14.0), Vector2(idle_x, plot.end.y), UiTheme.TICK, 1.0, 4.0)
+		draw_string(font, Vector2(idle_x + 3.0, plot.end.y - 4.0), "idle", HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, TEXT_COLOUR)
 
 	var torque_runs: Array[PackedVector2Array] = []
 	var power_runs: Array[PackedVector2Array] = []
@@ -164,10 +179,11 @@ func _draw() -> void:
 
 	var torque_text := "%.1f N·m" % peak_torque
 	var power_text := "%.1f hp" % peak_hp
-	var torque_box := _callout_box(font, peak_torque_at, torque_text, plot, true)
-	var power_box := _callout_box(font, peak_hp_at, power_text, plot, true)
+	# F60: a peak near the top gridline gets its callout hung below the dot, so nothing crowds the frame
+	var torque_box := _callout_box(font, peak_torque_at, torque_text, plot, peak_torque_at.y > plot.position.y + 34.0)
+	var power_box := _callout_box(font, peak_hp_at, power_text, plot, peak_hp_at.y > plot.position.y + 34.0)
 	if torque_box.intersects(power_box):
-		power_box = _callout_box(font, peak_hp_at, power_text, plot, false)
+		power_box = _callout_box(font, peak_hp_at, power_text, plot, not (peak_hp_at.y > plot.position.y + 34.0))
 	draw_circle(peak_torque_at, 4.0, TORQUE_COLOUR)
 	draw_circle(peak_hp_at, 4.0, POWER_COLOUR)
 	_paint_callout(font, torque_box, torque_text, TORQUE_COLOUR)
@@ -211,13 +227,8 @@ func _draw_gear_pulls(plot: Rect2, max_rpm: float, max_torque: float, max_hp: fl
 func _stroke(points: PackedVector2Array, colour: Color, plot: Rect2) -> void:
 	if points.size() < 2:
 		return
-	var fill := PackedVector2Array()
-	for point in points:
-		fill.append(point)
-	fill.append(Vector2(points[points.size() - 1].x, plot.end.y))
-	fill.append(Vector2(points[0].x, plot.end.y))
-	draw_colored_polygon(fill, Color(colour, 0.14))
-	draw_polyline(points, colour, 2.5, true)
+	# F57: line only. The two translucent fills used to blend into olive mud wherever the curves crossed.
+	draw_polyline(points, colour, 3.0, true)
 
 
 func _callout_box(font: Font, at: Vector2, text: String, plot: Rect2, above: bool) -> Rect2:
@@ -231,7 +242,7 @@ func _callout_box(font: Font, at: Vector2, text: String, plot: Rect2, above: boo
 
 
 func _paint_callout(font: Font, box: Rect2, text: String, colour: Color) -> void:
-	draw_rect(box, Color(0.04, 0.045, 0.06, 0.92))
+	draw_rect(box, Color(UiTheme.INK_0, 0.92))
 	draw_string(font, box.position + Vector2(4.0, FONT_SIZE + 1.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, colour)
 
 

@@ -9,8 +9,8 @@ extends RefCounted
 # exhaust_clearance.gd prints the numbers, tests/unit/model/pipe/exhaust_clearance_test.gd fails the build when they
 # appear.
 #
-# Deliberately coarse where the model is coarse: the engine is an AABB, so a pipe leaving a port sits ON the box rather
-# than inside the casting. Only a sample whose skin is genuinely buried under the box surface counts, i.e. depth beyond
+# Deliberately coarse where the model is coarse: each engine casting is an oriented box, so a pipe leaving a port sits
+# on the casting. Only a sample whose skin is genuinely buried under the box surface counts, i.e. depth beyond
 # the pipe's own radius. A pipe touching a frame tube by a couple of millimetres counts as a clip, because that is not
 # where anyone routes an exhaust.
 
@@ -19,10 +19,11 @@ const PORT_STUB := 0.30 # a primary starts on its own port, on the engine's surf
 
 
 # Returns {"worst": {obstacle: penetration_units}, "samples": count}. Empty "worst" means the exhaust is clear.
-static func check(drivetrain: Node3D, engine_bounds: AABB, tank_bounds: AABB, layout: ExhaustLayout,
+static func check(drivetrain: Node3D, engine: EngineModel, tank_bounds: AABB, layout: ExhaustLayout,
 		tolerance := 0.02) -> Dictionary:
 	var capsules := _capsules(drivetrain)
 	var discs := _discs(drivetrain)
+	var engine_boxes := _engine_boxes(engine)
 	var worst := {}
 	var hits := 0
 	for pipe in layout.pipes:
@@ -43,14 +44,15 @@ static func check(drivetrain: Node3D, engine_bounds: AABB, tank_bounds: AABB, la
 						hits += 1
 						_note(worst, "%s -> %s" % [pipe.name, cap["name"]], pen)
 				if not at_port:
-					for label in [["engine", engine_bounds], ["tank", tank_bounds]]:
-						var box: AABB = label[1]
-						if box.size == Vector3.ZERO:
-							continue
-						var pen := -_box_signed_distance(p, box) - radius
+					var engine_pen := _engine_penetration(p, radius, engine_boxes)
+					if engine_pen > tolerance:
+						hits += 1
+						_note(worst, "%s -> engine" % pipe.name, engine_pen)
+					if tank_bounds.size != Vector3.ZERO:
+						var pen := -_box_signed_distance(p, tank_bounds) - radius
 						if pen > tolerance:
 							hits += 1
-							_note(worst, "%s -> %s" % [pipe.name, label[0]], pen)
+							_note(worst, "%s -> tank" % pipe.name, pen)
 				for disc in discs:
 					var dx: float = absf(p.x - disc["centre"].x)
 					var radial: float = Vector2(p.y - disc["centre"].y, p.z - disc["centre"].z).length()
@@ -61,6 +63,31 @@ static func check(drivetrain: Node3D, engine_bounds: AABB, tank_bounds: AABB, la
 						hits += 1
 						_note(worst, "%s -> tyre:%s" % [pipe.name, disc["name"]], pen)
 	return {"worst": worst, "samples": hits}
+
+
+static func _engine_boxes(engine: EngineModel) -> Array:
+	var out := []
+	var parts: Array[Node3D] = []
+	parts.append_array(engine._covers)
+	parts.append_array(engine._two_stroke_exterior)
+	for part in parts:
+		var node: Node3D = part.get_node_or_null("Casting") if part is CSGCombiner3D else part
+		if node is MeshInstance3D:
+			out.append({"inverse": node.global_transform.affine_inverse(), "bounds": node.get_aabb()})
+		elif node is CSGBox3D:
+			out.append({"inverse": node.global_transform.affine_inverse(), "bounds": AABB(-node.size * 0.5, node.size)})
+		elif node is CSGCylinder3D:
+			var size := Vector3(node.radius * 2.0, node.height, node.radius * 2.0)
+			out.append({"inverse": node.global_transform.affine_inverse(), "bounds": AABB(-size * 0.5, size)})
+	return out
+
+
+static func _engine_penetration(point: Vector3, radius: float, boxes: Array) -> float:
+	var deepest := 0.0
+	for box in boxes:
+		var local: Vector3 = box.inverse * point
+		deepest = maxf(deepest, -_box_signed_distance(local, box.bounds) - radius)
+	return deepest
 
 
 # Every cylinder on the bike, as a capsule: the frame rails, the fork, the swingarm, the axles, the hoses.
@@ -84,13 +111,12 @@ static func _discs(drivetrain: Node3D) -> Array:
 	for wheel in [drivetrain.get("_front_wheel"), drivetrain.get("_wheel_pivot")]:
 		if wheel == null or not (wheel is Node3D):
 			continue
-		var tyre := (wheel as Node3D).get_node_or_null("Tyre") as MeshInstance3D
-		if tyre == null or not (tyre.mesh is TorusMesh):
+		var tyre := (wheel as Node3D).get_node_or_null("Tyre") as Node3D
+		if tyre == null or not tyre.has_meta("tyre_radius"):
 			continue
-		var torus := tyre.mesh as TorusMesh
-		var width: float = tyre.mesh.get_aabb().size.y * absf(tyre.scale.y) # the torus is only scaled across its axis
+		# a revolved tyre carries its own size: the mesh type is no longer the marker, the meta is
 		out.append({"name": str((wheel as Node3D).name), "centre": tyre.global_position,
-			"outer": torus.outer_radius, "half_width": width * 0.5})
+			"outer": float(tyre.get_meta("tyre_radius")), "half_width": float(tyre.get_meta("tyre_width")) * 0.5})
 	return out
 
 
