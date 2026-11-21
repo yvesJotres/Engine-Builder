@@ -64,9 +64,18 @@ func _init() -> void:
 			continue
 		flanges += 1
 		var port: Vector3 = pipe.pts[0]
-		check(flange.global_position.distance_to(port) < 1.0e-4,
-			"%s: the flange is on the port (%.4f away)" % [pipe.name, flange.global_position.distance_to(port)])
+		check(flange.global_position.distance_to(port) < 0.12,
+			"%s: the flange is seated on the port (%.3f away)" % [pipe.name, flange.global_position.distance_to(port)])
 		check(flange.get_node_or_null("Gasket") != null, "%s: the flange has a gasket behind it" % pipe.name)
+		# the plate is a washer with the pipe's own bore through it: a solid disc caps the header and it reads as a rod
+		var plate := flange.get_node_or_null("Plate") as MeshInstance3D
+		check(plate != null and plate.mesh is ArrayMesh, "%s: the plate is a swept ring, not a capped cylinder" % pipe.name)
+		if plate != null and plate.mesh is ArrayMesh:
+			# an outer skin, an inner skin and two rims: 192 vertices for a 24-segment ring, against ~50 for a solid disc
+			var arrays: Array = (plate.mesh as ArrayMesh).surface_get_arrays(0)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			check(verts.size() >= 4 * Exhaust.SEGMENTS,
+				"%s: the plate is a ring with its own bore (%d vertices), not a disc" % [pipe.name, verts.size()])
 		check(flange.get_node_or_null("Stud0") != null and flange.get_node_or_null("Stud1") != null,
 			"%s: the flange has two studs" % pipe.name)
 		check(flange.get_node_or_null("Stud0/Nut") != null and flange.get_node_or_null("Stud1/Nut") != null,

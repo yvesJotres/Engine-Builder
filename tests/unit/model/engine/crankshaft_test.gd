@@ -48,8 +48,11 @@ func _init() -> void:
 	check(absf(pin_mesh.bottom_radius - EngineSpec.CRANK_PIN_RADIUS * m) < 0.001, "crank pin is the specced Ø27 mm")
 	check(journal_mesh.bottom_radius > pin_mesh.bottom_radius, "the main journal is the larger of the two")
 	check(absf(crank.crank_pins[0].position.y - spec.crank_throw_m() * m) < 0.0005, "the pin sits at the crank radius")
-	var fw_disc := crank.flywheel.get_node("FlywheelDisc") as MeshInstance3D
-	check(absf((fw_disc.mesh as CylinderMesh).bottom_radius - spec.flywheel_radius_m() * m) < 0.001, "the flywheel disc is the specced radius")
+	var fw_disc := crank.flywheel.get_node("FlywheelDisc") as CSGCombiner3D
+	var body := fw_disc.get_child(0) as CSGCylinder3D
+	check(absf(body.radius - spec.rotor_radius_m() * m) < 0.001, "the drawn rotor is the specced radius")
+	check(absf(body.height - spec.flywheel_width_mm * Units.MM_TO_SCENE) < 0.001, "the flywheel has the selected width")
+	check(fw_disc.get_child_count() == 4 + int(spec.flywheel_holes), "the flywheel has a cup, bore and selected number of holes")
 
 	# the pulley sits on the nose, outboard of every journal and web; the flange at the other end, inboard of the flywheel
 	var left_end := 1e9
@@ -81,7 +84,8 @@ func _init() -> void:
 		parts.append(["journal", j.position.x - h * 0.5, j.position.x + h * 0.5])
 	for c in crank.counterweights:
 		# a web is a child of its throw, so its position is along the throw, not the crank
-		var cx: float = (c.get_parent() as Node3D).position.x + c.position.x
+		# the CSG lobe extrudes from its position back by its depth, so its centre is half a depth behind the node
+		var cx: float = (c.get_parent() as Node3D).position.x + c.position.x - c.depth * 0.5
 		parts.append(["web", cx - c.depth * 0.5, cx + c.depth * 0.5])
 	for t in crank.throws.size():
 		var pin := crank.crank_pins[t]

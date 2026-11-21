@@ -45,5 +45,25 @@ func _init() -> void:
 	check(sim.burn_10_90_deg() > 5.0 and sim.burn_10_90_deg() < 80.0, "10-90 burn is %.0f deg" % sim.burn_10_90_deg())
 	check(sim.ivc_temp_c() > 0.0 and sim.ivc_temp_c() < 150.0, "charge at intake closing is %.0f °C" % sim.ivc_temp_c())
 	check(sim.residual_fraction() >= 0.0 and sim.residual_fraction() < 0.3, "residual gas fraction is %.0f%%" % (sim.residual_fraction() * 100.0))
+	for stroke in ["four_stroke", "two_stroke"]:
+		var test_spec := EngineSpec.new()
+		test_spec.stroke_type = stroke
+		var sample := EngineSim.new()
+		sample._build_cylinders(test_spec)
+		for cylinder in sample.cylinders:
+			cylinder.last_imep = 800000.0
+		sample.rpm = 6000.0
+		sample.cycle_brake_torque = 20.0
+		sample.cycle_ready = true
+		var revolutions := 1.0 if stroke == "two_stroke" else 2.0
+		var expected_indicated := 800000.0 * sample.swept_m3() * sample.rpm / (60.0 * revolutions)
+		check(is_equal_approx(sample.indicated_power_w(), expected_indicated), "%s indicated power uses correct cycle frequency" % stroke)
+		var reconstructed := sample.bmep_pa() * sample.swept_m3() * sample.rpm / (60.0 * revolutions)
+		check(is_equal_approx(reconstructed, sample.brake_power_w()), "%s BMEP reconstructs shaft power" % stroke)
+		sample.torque = 10.0
+		sample.cycle_brake_torque = 0.0
+		check(sample.bmep_pa() == 0.0 and sample.brake_power_w() == 0.0, "%s completed zero-torque cycle stays zero" % stroke)
+		sample.cycle_ready = false
+		check(is_equal_approx(sample.brake_power_w(), 10.0 * sample.rpm * TAU / 60.0), "%s uses current torque before the first cycle" % stroke)
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))
 	quit(1 if _fails > 0 else 0)

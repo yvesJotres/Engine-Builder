@@ -130,13 +130,13 @@ func _init() -> void:
 
 	# drivetrain: 130/70-17 tyre, 15T and 45T sprockets at 5/8 inch pitch, 3:1 final drive
 	check(absf(Drivetrain.tire_outer_radius() - 3.069) < 0.01, "130/70-17 outer radius, got %.3f" % Drivetrain.tire_outer_radius())
-	check(absf(Drivetrain.sprocket_radius(15) - 0.305) < 0.005, "15T sprocket pitch radius for 428 chain")
-	check(absf(Drivetrain.sprocket_radius(45) - 0.909) < 0.005, "45T sprocket pitch radius for 428 chain")
+	check(absf(Drivetrain.sprocket_radius(15) - Sprocket.pitch_radius(15)) < 0.005, "15T sprocket pitch radius")
+	check(absf(Drivetrain.sprocket_radius(45) - Sprocket.pitch_radius(45)) < 0.005, "45T sprocket pitch radius")
 	var chain_len := Drivetrain.CHAIN_LINKS * Drivetrain.CHAIN_PITCH
 	var rz := Drivetrain.rear_axle_z(2.0, Drivetrain.sprocket_radius(15), Drivetrain.sprocket_radius(45), chain_len)
 	var c := sqrt(4.0 + rz * rz)
 	check(absf(Drivetrain.loop_length(c, Drivetrain.sprocket_radius(15), Drivetrain.sprocket_radius(45)) - chain_len) < 0.001,
-		"128-link chain closes around both sprockets")
+		"chain closes around both sprockets")
 	check(absf(Drivetrain.FINAL_DRIVE - 3.0) < 0.001, "final drive 45/15")
 	check(absf(Drivetrain.WHEELBASE - 13.1) < 0.0001, "wheelbase 1310 mm is 13.1 scene units")
 	check(absf(Drivetrain.front_tire_outer_radius() - 2.959) < 0.01, "100/80-17 front tyre radius, got %.3f" % Drivetrain.front_tire_outer_radius())
@@ -148,7 +148,7 @@ func _init() -> void:
 			if p.length() > Sprocket.tip_radius(t) + 0.001 or p.length() < Sprocket.pitch_radius(t) - Sprocket.ROLLER_RADIUS * Sprocket.SEAT_SCALE - 0.002:
 				ok = false
 		check(ok, "sprocket %dT outline sits between the seat and the tip radius" % t)
-	check(absf(Sprocket.tip_radius(15) - 0.337) < 0.001, "15T tip radius from P·(0.6+cot(180/N))/2, got %.4f" % Sprocket.tip_radius(15))
+	check(absf(Sprocket.tip_radius(15) - Drivetrain.CHAIN_PITCH * (0.6 + 1.0 / tan(PI / 15.0)) * 0.5) < 0.001, "15T tip radius from P·(0.6+cot(180/N))/2, got %.4f" % Sprocket.tip_radius(15))
 
 	# units: conversions and calculations
 	check(absf(Units.displacement_cc(57.3, 57.8, 1) - 149.05) < 0.1, "CBR displacement from bore and stroke")
@@ -543,7 +543,11 @@ func _test_layout(cbr: EngineSpec) -> void:
 	check(absf(ratio / cbr.primary_ratio - 1.0) < 0.01, "primary gears give the spec ratio %.2f, got %.3f" % [cbr.primary_ratio, ratio])
 	var main := GearboxModel.mainshaft_position(crank, cbr)
 	var counter := GearboxModel.countershaft_position(crank, cbr)
-	check(absf((crank.z - main.z) - GearboxModel.MODULE * (teeth.x + teeth.y) * 0.5) < 0.001, "mainshaft is the primary centre distance behind the crank")
+	check(absf((crank.z - main.z) - GearboxModel.primary_distance(cbr)) < 0.001, "mainshaft is the primary centre distance behind the crank")
+	# the estimated 1.5 mm module is the least the distance can be; the gear stack must also stand behind the crankcase
+	check(crank.z - main.z >= GearboxModel.MODULE * (teeth.x + teeth.y) * 0.5 - 0.001, "the primary distance is at least the estimated-module distance")
+	check(crank.z - main.z >= EngineModel.crankcase_reach(cbr) + GearboxModel.main_tip_radius(cbr), "the mainshaft's biggest gear clears the crankcase, %.3f behind the crank" % (crank.z - main.z))
+	check(absf(GearboxModel.primary_module(cbr) * (teeth.x + teeth.y) * 0.5 - GearboxModel.primary_distance(cbr)) < 1e-6, "the primary gears mesh at the primary distance")
 	check(counter.z < main.z, "the front sprocket sits behind the clutch, so the chain leaves toward the rear wheel")
 	for i in Gearbox.MAIN_TEETH.size():
 		var centre: float = GearboxModel.MODULE * (Gearbox.MAIN_TEETH[i] + Gearbox.COUNTER_TEETH[i]) * 0.5
@@ -559,15 +563,21 @@ func _test_layout(cbr: EngineSpec) -> void:
 	check(absf(model.valve_lift(0) - Cylinder.INTAKE_LIFT * 10.0) < 0.001 and absf(model.valve_lift(2)) < 0.0001, "intake valves reach their peak lift mid-intake, exhaust shut")
 	model.update_crank(0.5 * (Cylinder.EXHAUST_OPEN + Cylinder.EXHAUST_CLOSE))
 	check(absf(model.valve_lift(2) - Cylinder.EXHAUST_LIFT * 10.0) < 0.001 and absf(model.valve_lift(0)) < 0.0001, "exhaust valves reach their peak lift mid-exhaust, intake shut")
-	# the cam lobes are the lift curve: base circle, plus the peak lift at the nose
+	# A flat follower measures support, not the polar radius of a lobe vertex.
 	for intake in [true, false]:
-		var lo := INF
-		var hi := 0.0
-		for p in EngineModel._lobe_outline(intake, EngineSpec.new()):
-			lo = minf(lo, p.length())
-			hi = maxf(hi, p.length())
-		var peak: float = Cylinder.INTAKE_LIFT if intake else Cylinder.EXHAUST_LIFT
-		check(absf(lo - EngineModel.CAM_BASE) < 0.001 and absf(hi - EngineModel.CAM_BASE - peak * 10.0) < 0.01, "%s cam lobe is the base circle plus the valve lift" % ("intake" if intake else "exhaust"))
+		var lobe_spec := EngineSpec.new()
+		lobe_spec.cam_lobe_profile = EngineSpec.CamLobeProfile.HALF_SINE
+		lobe_spec.intake_lobe_profile = -1
+		lobe_spec.exhaust_lobe_profile = -1
+		var lobe := EngineModel._lobe_outline(intake, lobe_spec)
+		var max_error := 0.0
+		for phi in range(0,720,10):
+			var normal := Vector2.UP.rotated(deg_to_rad(phi * 0.5))
+			var support := -INF
+			for point in lobe:
+				support = maxf(support, point.dot(normal))
+			max_error = maxf(max_error,absf(support - EngineModel.CAM_BASE - Cylinder.valve_lift(lobe_spec,intake,phi)*Units.M_TO_SCENE))
+		check(max_error < 0.00001, "flat follower reconstructs %s lift" % ("intake" if intake else "exhaust"))
 	var tank := FuelTankModel.new()
 	var litres := tank.size.x * tank.size.y * tank.size.z # bounding box, not the shaped tank's internal volume
 	check(absf(litres - FuelTank.TANK_LITRES) < 0.3, "the tank's reference bounding volume scales with capacity")

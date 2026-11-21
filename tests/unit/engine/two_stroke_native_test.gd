@@ -56,6 +56,7 @@ const SCRIPT := [
 	[6000.0, 0.9, 1.0, true, false, 1.4, 750.0, 350.0, 40],
 ]
 const DT := 1.0 / 120.0
+const AGED_TURNS := 50.0 # crank turns already on the unwrapped angle in the aged-engine comparison (parity only: the age-invariance itself is two_stroke_runaway_test)
 
 var failures := 0
 
@@ -72,6 +73,13 @@ func _init() -> void:
 		return
 	for port in ["reed", "piston"]:
 		_compare(port)
+	if TwoStrokeKernel.config_size() >= 21:
+		_compare("piston", true)
+	# An engine that has been running for a while has an unwrapped crank angle of many thousand turns. Neither side may read
+	# that angle as a crank speed: the inertia work and the wall film coefficient depend on the speed, not the age.
+	_compare("piston", false, AGED_TURNS * 360.0)
+	if TwoStrokeKernel.config_size() < 21:
+		print("SKIP: installed native kernel has no configurable wall temperature")
 	print("two_stroke_native_test: %s" % ("PASSED" if failures == 0 else "FAILED (%d problems)" % failures))
 	quit(0 if failures == 0 else 1)
 
@@ -107,7 +115,7 @@ func _close(a: float, b: float, tol: float = REL_TOL) -> bool:
 	return absf(a - b) <= tol * maxf(1.0e-9, maxf(absf(a), absf(b)))
 
 
-func _compare(port: String) -> void:
+func _compare(port: String, variable_wall := false, phi_offset := 0.0) -> void:
 	var spec := EngineSpec.new()
 	var p: Dictionary = Presets.PRESETS[PRESET]
 	for key in p.keys():
@@ -116,19 +124,28 @@ func _compare(port: String) -> void:
 	var cyl := TwoStrokeCylinder.new()
 	cyl.setup(spec)
 	cyl.start_at(0.0)
+	cyl.phi += phi_offset
 	var tank := FuelTank.new()
 	var cfg := _config(cyl)
+	if variable_wall:
+		cfg.append(cyl.wall_temp_k)
 	var state := _state(cyl, tank)
 	var step := 0
 	var bad := 0
 	for stage in SCRIPT:
 		var dphi: float = stage[0] * 6.0 * DT
 		for f in int(stage[8]):
+			if variable_wall:
+				cyl.wall_temp_k = 340.0 if step < 120 else 500.0
+				cfg[20] = cyl.wall_temp_k
 			var res: Vector2 = cyl.advance(dphi, DT, stage[1] * P0, 300.0, stage[7], true, tank, stage[2], stage[3], stage[4],
 				stage[5] * P0, stage[6])
 			state = TwoStrokeKernel.advance(state, cfg, dphi, DT, stage[1] * P0, 300.0, stage[7], true, tank.afr, tank.lhv,
 				stage[2], stage[3], stage[4], stage[5] * P0, stage[6])
-			if not _close(res.x, state[STATE.find("out_work")]):
+			# The work is a sum of terms of order P0 * swept (pressure work, piston inertia) that cancel over a step, so a step that
+			# nets about zero has a relative error set by the terms, not by the net. Measured: 1.1e-5 of a -1.3 mJ net at piston step
+			# 86, which is 1e-9 of P0 * swept. The yardstick is the size of the terms, as for the crankcase below.
+			if absf(res.x - state[STATE.find("out_work")]) > REL_TOL * maxf(absf(res.x), P0 * cyl.swept):
 				bad += 1
 				print("FAIL %s step %d work: gdscript %s native %s" % [port, step, str(res.x), str(state[STATE.find("out_work")])])
 			for i in STATE.size():
@@ -156,7 +173,7 @@ func _compare(port: String) -> void:
 				print("FAIL %s step %d fuel consumed: gdscript %s native %s" % [port, step, str(res.y), str(state[STATE.find("out_fuel")])])
 				break
 			# keep phi in 0..360 on both sides
-			if cyl.phi >= 360.0:
+			if cyl.phi >= phi_offset + 360.0:
 				cyl.phi -= 360.0
 				state[0] -= 360.0
 			# Start the next step from the GDScript's state: the model amplifies rounding (sqrt of a pressure difference near zero,
@@ -166,4 +183,4 @@ func _compare(port: String) -> void:
 		if bad > 0:
 			break
 	failures += bad
-	print("%s: %d steps, %d problems" % [port, step, bad])
+	print("%s%s%s: %d steps, %d problems" % [port, " variable wall" if variable_wall else "", " aged" if phi_offset > 0.0 else "", step, bad])

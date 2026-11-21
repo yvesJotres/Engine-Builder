@@ -2,14 +2,12 @@ extends SceneTree
 
 # Gap 14 of docs/physics-validation.md: the measured dyno curves were compared by eye, never by a test.
 #
-# For each bike with a measured curve in assets/dyno/, hold a set of rpm points wide open, take the crank torque, knock
-# it down by the driveline efficiency to the rear wheel, and compare with the digitised chart. The curves are rear-wheel
-# mechanical hp, digitised by hand with about +-1 hp of reading error, so the tolerance is 5% mean and 10% worst point -
-# the band gap 14 asked for - and every point is printed whether it passes or not, because the table is the useful output.
+# For each reference in assets/dyno/, hold rpm wide open, convert crank torque to rear-wheel power, and compare points.
+# Some curves are estimated or averaged, rather than digitised measured runs; correction conditions are often unknown.
+# See research_notes/dyno_reference_provenance.md. The existing 5% mean / 10% worst tolerances are regression targets,
+# not a demonstrated bound on measured accuracy. Every point is printed for inspection.
 #
-# The model's own accuracy ceiling matters here: docs/papers/Qasemian_2020 reports the original Woschni correlation is
-# about 13% off in expansion against a measured trace, so a bike that misses by 5% is inside the heat-transfer model's
-# quoted error and is not proof of a bug. That is why this gate reports a table instead of a single pass/fail number.
+# Correlation error in one published engine does not establish the accuracy of this simulator or another engine.
 #
 # Run: godot --headless --path . -s res://tests/integration/dyno/dyno_regression_test.gd   (exit 1 on failure)
 
@@ -26,6 +24,7 @@ const WORST_TOL := 0.10 # one bad point is allowed to be worse; the mean is the 
 const KW_PER_HP := 0.7457
 
 var _fails := 0
+var _completed := 0
 
 
 func check(ok: bool, msg: String) -> void:
@@ -75,7 +74,7 @@ static func _rear_hp(crank_kw: float) -> float:
 func _bike(path: String) -> void:
 	var text := FileAccess.get_file_as_string(path)
 	if text == "":
-		check(false, "missing measured curve " + path)
+		check(false, "missing reference curve " + path)
 		return
 	var data: Dictionary = JSON.parse_string(text)
 	var id: String = String(data.get("preset_id", ""))
@@ -95,7 +94,7 @@ func _bike(path: String) -> void:
 
 	print("")
 	print("== %s  (%s)" % [id, String(data.get("title", "")).left(70)])
-	print("   %6s %8s %8s %7s" % ["rpm", "measured", "sim", "error"])
+	print("   %6s %8s %8s %7s" % ["rpm", "reference", "sim", "error"])
 	var points := _points(data.get("power_samples", []), spec.redline_rpm)
 	var sum_abs := 0.0
 	var worst := 0.0
@@ -118,15 +117,22 @@ func _bike(path: String) -> void:
 	var mean := sum_abs / maxf(float(points.size()), 1.0)
 	print("   mean |error| %.1f%%, worst %+.1f%% at %.0f rpm (%.2f vs %.2f hp)" % [
 		mean * 100.0, worst * 100.0, worst_at, worst_sim, worst_meas])
-	check(points.size() >= 3, "%s: at least three usable measured points (%d)" % [id, points.size()])
+	check(points.size() >= 3, "%s: at least three usable reference points (%d)" % [id, points.size()])
 	check(mean <= MEAN_TOL, "%s: mean |error| %.1f%% within %.0f%%" % [id, mean * 100.0, MEAN_TOL * 100.0])
 	check(absf(worst) <= WORST_TOL, "%s: worst point %+.1f%% within %.0f%%" % [id, worst * 100.0, WORST_TOL * 100.0])
+	_completed += 1
 
 
 func _init() -> void:
 	await process_frame
+	var sim_script := load("res://scripts/sim/engine_sim.gd") as Script
+	if sim_script == null or not sim_script.can_instantiate():
+		printerr("FAIL: EngineSim did not compile; no dyno points were run")
+		quit(1)
+		return
 	for path in FILES:
 		_bike(path)
+	check(_completed == FILES.size(), "completed %d of %d reference curves" % [_completed, FILES.size()])
 	print("")
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))
 	quit(1 if _fails > 0 else 0)

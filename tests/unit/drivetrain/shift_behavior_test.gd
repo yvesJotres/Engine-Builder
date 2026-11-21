@@ -43,14 +43,19 @@ func _init() -> void:
 	sim.gearbox_load = 0.0
 	sim.rpm = 1000.0
 	main._shift(false)
-	check(sim.gear.gear == 0 and main._pending_shift == -1, "unloaded clutchless downshift waits in neutral for rev matching")
-	var target_ratio: float = main.spec.primary_ratio * float(sim.gear.gear_ratios[0]) * main.spec.final_drive
-	sim.rpm = sim.speed / EngineSim.tire_radius_m() * target_ratio * 60.0 / TAU
 	main._update_shift_request(0.1)
-	check(sim.gear.gear == 1, "rev-matched clutchless downshift engages first while moving")
+	check(sim.gear.gear == 1 and main._pending_shift == 0, "clutchless downshift goes straight to the lower gear, never through neutral")
 	sim.clutch_engage = 0.0
 	main._shift(true)
 	check(sim.gear.gear == 2, "moving upshift goes directly from first to second")
+	# The drum pattern Gearbox.shift_down documents: nothing below first. At a standstill with the clutch in,
+	# Q from first is the stopper, not neutral — neutral sits above first, where E finds it (main.gd:878).
+	sim.gear.gear = 1
+	sim.speed = 0.0
+	main._shift(false)
+	check(sim.gear.gear == 1 and main._pending_shift == 0, "down from first at a standstill hits the drum stopper and stays in first")
+	main._shift(true)
+	check(sim.gear.gear == 0 and main._pending_shift == 0, "up from first at a standstill finds the neutral detent between first and second")
 	sim = EngineSim.new()
 	main._sim = sim
 	sim.gear.gear_ratios = main.spec.gear_ratios
@@ -96,7 +101,7 @@ func _init() -> void:
 		main._update_shift_request(1.0 / 60.0)
 		if sim.gear.gear == 3:
 			break
-	check(saw_neutral and sim.gear.gear == 3, "unloaded downshift engages after a simulated throttle blip")
+	check(not saw_neutral and sim.gear.gear == 3, "unloaded downshift engages straight into 3rd without passing through neutral")
 	main.spec.transmission_type = "dual_clutch"
 	main.spec.gear_ratios = [3.2, 2.1, 1.5, 1.15, 0.92, 0.75, 0.63]
 	sim.gear.gear = 6

@@ -66,10 +66,12 @@ func _init() -> void:
 	drivetrain.build(Ground.Y, Vector3.ZERO, Vector3(0.0, 4.0, 0.0), 1.5)
 	for wheel in [drivetrain._front_wheel, drivetrain._wheel_pivot]:
 		var tyre := wheel.get_node("Tyre") as MeshInstance3D
-		var mesh := tyre.mesh as TorusMesh
 		var width := 100.0 if wheel == drivetrain._front_wheel else Drivetrain.TIRE_WIDTH_MM
-		check(absf(mesh.inner_radius - Drivetrain.RIM_DIAMETER_MM * 0.5 * Drivetrain.MM) < 0.001, "wheel rim matches the 17-inch diameter")
-		check(absf((mesh.outer_radius - mesh.inner_radius) * tyre.scale.y - width * Drivetrain.MM) < 0.001, "tyre width matches its specification")
+		var aspect := 0.80 if wheel == drivetrain._front_wheel else Drivetrain.TIRE_ASPECT
+		var rim_r := Drivetrain.RIM_DIAMETER_MM * 0.5 * Drivetrain.MM
+		var outer := rim_r + width * aspect * Drivetrain.MM
+		check(absf(tyre.get_meta("tyre_radius") - outer) < 0.001, "wheel tyre outer radius matches specification")
+		check(absf(tyre.get_meta("tyre_width") * tyre.scale.y - width * Drivetrain.MM) < 0.001, "tyre width matches its specification")
 		check(wheel.has_node("BrakeRotor"), "brake rotor is attached to its rotating wheel")
 	check(drivetrain.has_node("Chassis/ForkLower-1") and drivetrain.has_node("Chassis/ForkLower1"), "front forks are attached to the chassis")
 	check(drivetrain.has_node("Chassis/Swingarm-1") and drivetrain.has_node("Chassis/Swingarm1"), "rear swingarm is attached to the chassis")

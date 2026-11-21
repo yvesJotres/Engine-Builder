@@ -42,6 +42,24 @@ func render(c: SoundContext, seconds: float, block: int) -> PackedFloat32Array:
 	return all
 
 
+# Renders seconds from a layer configured for spec, with the given cylinder phases held at a fixed crank speed (the phases advance
+# with the crank, as the game does).
+func render_phased(spec: EngineSpec, rpm: float, fire: PackedFloat32Array, seconds: float) -> PackedFloat32Array:
+	var layer = LAYER.new()
+	layer.configure(spec)
+	var c := ctx(rpm)
+	var out := PackedFloat32Array()
+	var crank := 0.0
+	for block in int(seconds * RATE / 441.0):
+		var phases := PackedFloat32Array()
+		for f in fire:
+			phases.append(fposmod(crank + f, 720.0))
+		c.cylinder_phase_deg = phases
+		out.append_array(layer.render(441, c))
+		crank = fposmod(crank + rpm * 6.0 / RATE * 441.0, 720.0)
+	return out
+
+
 func max_abs(s: PackedFloat32Array) -> float:
 	var peak := 0.0
 	for x in s:
@@ -114,6 +132,30 @@ func _init() -> void:
 		phased.append_array(phased_layer.render(441, phased_ctx))
 	check(max_abs(phased) <= 0.25, "phased valve events peak at %s, above 0.25" % str(max_abs(phased)))
 	check(rms(phased) > 0.0, "phased valve events make no sound")
+
+	# 8: an impact is an impulse into a fixed structure, so the sound is linear in the events: two events together sound as the two
+	# sounded alone. A redline far above the test rpm keeps the output well under the soft ceiling, where it is linear to 0.02%.
+	var lin_spec := EngineSpec.new()
+	lin_spec.cylinders = 4
+	lin_spec.valves_per_cylinder = 4
+	lin_spec.redline_rpm = 100000.0
+	var events_a := render_phased(lin_spec, 5000.0, PackedFloat32Array([0.0]), 0.5)
+	var events_b := render_phased(lin_spec, 5000.0, PackedFloat32Array([180.0]), 0.5)
+	var events_ab := render_phased(lin_spec, 5000.0, PackedFloat32Array([0.0, 180.0]), 0.5)
+	var worst := 0.0
+	for i in events_ab.size():
+		worst = maxf(worst, absf(events_ab[i] - events_a[i] - events_b[i]))
+	check(max_abs(events_ab) > 0.0, "the linearity test made no sound")
+	# what is left is the soft ceiling's own curve, about (peak / 0.2)^2 / 3 of the peak; a noise-driven click would differ by far more
+	check(worst < 5e-3 * max_abs(events_ab) + 1e-6, "two events together differ from the two alone by %s (peak %s)" % [str(worst), str(max_abs(events_ab))])
+
+	# 9: the impact goes with the valve's speed, so with rpm: doubling the speed doubles the click and doubles how often it sounds,
+	# a rise of about 9 dB in rms (clicks of one cylinder, far enough apart not to overlap, with the chain off above 5000 rpm)
+	var slow_clicks := render_phased(lin_spec, 5000.0, PackedFloat32Array([0.0]), 1.0)
+	var fast_clicks := render_phased(lin_spec, 10000.0, PackedFloat32Array([0.0]), 1.0)
+	var ratio := rms(fast_clicks) / maxf(rms(slow_clicks), 1e-12)
+	# 2.0 would be amplitude alone; the rate adds up to a further 1.41, less where the ringing of neighbouring clicks overlaps (measured 2.39)
+	check(ratio > 2.0 and ratio < 3.3, "doubling rpm changed the rms by %s times; between 2.0 and 2.83 is expected" % str(ratio))
 
 	print("valvetrain_layer_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(0 if _fails == 0 else 1)

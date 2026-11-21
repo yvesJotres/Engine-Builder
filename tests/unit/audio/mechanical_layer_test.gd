@@ -104,6 +104,19 @@ func _init() -> void:
 	check(p_mesh >= 3.0 * p_off, "3000 Hz power (%f) is at least 3x the 2300 Hz power (%f)" % [p_mesh, p_off])
 
 
+	# 4b. gear whine follows tooth load: at idle load the mesh tone is at least 20 dB (100x in power) under the same tone at full load.
+	# Before, a 0.2 floor left it only 12 dB under, a steady line standing 16 dB above its neighbours in a Ninja 300 idle render.
+	var mesh_hz := 1500.0 / 60.0 * 30.0 # 750 Hz at 1500 rpm with 30 teeth
+	var idle_l: Variant = LAYER.new()
+	var full_l: Variant = LAYER.new()
+	idle_l.configure(spec)
+	full_l.configure(spec)
+	var idle_seg := _render(idle_l, _ctx(1500.0, 0.15), warm + int(RATE_HZ)).slice(warm)
+	var full_seg := _render(full_l, _ctx(1500.0, 1.0), warm + int(RATE_HZ)).slice(warm)
+	var p_idle := _goertzel(idle_seg, mesh_hz)
+	var p_full := _goertzel(full_seg, mesh_hz)
+	check(p_idle * 100.0 <= p_full, "idle whine power (%f) is at least 20 dB under the full-load whine (%f)" % [p_idle, p_full])
+
 	# 5. two fresh instances with the same context render the same samples
 	var a: Variant = LAYER.new()
 	var b: Variant = LAYER.new()

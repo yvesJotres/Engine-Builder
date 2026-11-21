@@ -17,7 +17,7 @@ func check(ok: bool, msg: String) -> void:
 
 func _init() -> void:
 	await process_frame
-	for id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4"]:
+	for id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4", "honda_cbr250rr", "honda_cbr250rr_2020", "honda_cbr250rr_sp_qs", "kawasaki_zx25r", "kawasaki_zx25r_se", "yamaha_rd350"]:
 		var spec := EngineSpec.new()
 		var preset: Dictionary = Presets.PRESETS[id]
 		for key in preset.keys():
@@ -25,7 +25,7 @@ func _init() -> void:
 
 		var model := EngineModel.new()
 		root.add_child(model)
-		model.build(spec)
+		model.build(spec, id)
 		var tank := FuelTankModel.new()
 		root.add_child(tank)
 		tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5)
@@ -35,11 +35,13 @@ func _init() -> void:
 		root.add_child(dt)
 		dt.build(Ground.Y, GearboxModel.countershaft_position(model.crank_position(), spec), tank.outlet_position(),
 			half_width, spec.abs_hardware(), bounds, spec, id)
-		var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle)
+		var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle, model.exhaust_port_directions(), dt._rear_axle_span)
 		await process_frame
 
 		var tank_bounds := _node_aabb(dt.get_node_or_null("Chassis/Tank") as Node3D)
-		var result := ExhaustClearance.check(dt, bounds, tank_bounds, layout)
+		var result := ExhaustClearance.check(dt, model, tank_bounds, layout)
+		var case := model.get_node("CrankcaseCover") as MeshInstance3D
+		check(ExhaustClearance._engine_penetration(case.global_position, 0.01, ExhaustClearance._engine_boxes(model)) > 0.02, "%s: detector catches a pipe inside the crankcase" % id)
 		var worst: Dictionary = result["worst"]
 		var keys := worst.keys()
 		keys.sort_custom(func(x, y): return worst[x] > worst[y])
@@ -53,7 +55,7 @@ func _init() -> void:
 		tank.queue_free()
 		dt.queue_free()
 
-	print("RESULT: " + ("PASS" if _fails == 0 else "%d of %d failed" % [_fails, 2]))
+	print("RESULT: " + ("PASS" if _fails == 0 else "%d failed" % _fails))
 	quit(0 if _fails == 0 else 1)
 
 
