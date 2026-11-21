@@ -30,11 +30,19 @@ const MUFFLER_LOSS := 1.5
 # Anchor routing checks (t_05f22338). Minimum centreline bend radius as a factor of the local tube DIAMETER.
 # ESTIMATE 1.5: mandrel-bent thin-wall exhaust tube is routinely bent at 1D CLR (burnsstainless.com bend guidance);
 # 1.5D keeps the outer-wall thinning and the risk of a kink on the tight side of a hand-routed spline conservative.
-# It is a report threshold, not a fudge on the geometry: a tighter bend is flagged, never silently reshaped.
+# This is an ADVISORY manufacturing number in the report. The pass/fail bend gate is RELATIVE to the automatic design
+# (see _check_anchors): the shipped template's junction hooks and short twin primaries bend below any absolute floor
+# (measured 0.26-1.3D across V4 + twin), so an absolute gate would flag the accepted design itself.
 const MIN_BEND_CLR_FACTOR := 1.5
-# The first 0.30 scene units (3 cm) of a primary is the port stub (same convention as ExhaustClearance.PORT_STUB): it leaves
-# the casting on a drawing hook, so the bend check starts after it. The routed leg, not the stub, is what the anchor placement governs.
-const BEND_PORT_STUB := 0.30
+# Junction-hook exclusion. Every pipe converges into its fittings (port, collector, catalyst, can) through a tight
+# spline hook — a casting/joint feature, not user-routed tube, present identically in the automatic layout. Measured
+# hook extents on the V4 + twin templates: port-exit <3 cm, primary merge ~5 cm, mid-pipe cat-exit 2.3 cm, can-inlet
+# 5.1 cm. ESTIMATE 0.60 scene units (6 cm) covers the largest observed hook with margin; the bend gate guards the
+# routed span BETWEEN hooks. Generalises ExhaustClearance.PORT_STUB (3 cm, primary start) to both ends of every leg.
+const BEND_JUNCTION_HOOK := 0.60
+# Triplets whose circumradius exceeds this are straight for manufacturing purposes: ESTIMATE 50 m gives <0.6 mm
+# sagitta over a 0.5 m chord (<1 deg deviation). Filters float32 noise on nominally straight legs (muffler ~12 km).
+const STRAIGHT_RADIUS_M := 50.0
 
 
 class Pipe:
@@ -129,8 +137,14 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			can_anchor = anchors["muffler"]
 		else:
 			anchor_errors.append("muffler anchor must be an object — automatic placement kept")
-	var anchored_col := not col_anchor.is_empty()
-	var anchored_can := not can_anchor.is_empty()
+	# "anchored" means VALIDLY PLACED, not "an anchor dict was supplied": a malformed anchor records its error and
+	# keeps every automatic heuristic below (including the float64 merge arithmetic), so the geometry stays
+	# byte-identical to the anchor-free build. Reading the flags off dict-nonempty would let a broken anchor
+	# suppress the lateral shift and switch the merge to float32 collector arithmetic — a 1-ULP drift.
+	var col_pos: Variant = _anchor_position(col_anchor, anchor_errors, "collector") if not col_anchor.is_empty() else null
+	var can_pos: Variant = _anchor_position(can_anchor, anchor_errors, "muffler") if not can_anchor.is_empty() else null
+	var anchored_col := col_pos != null
+	var anchored_can := can_pos != null
 	# Aftermarket canister proportions are illustrative, not OEM measurements.
 	var muffler_len := MUFFLER_LEN
 	var muffler_radius := MUFFLER_R
@@ -162,9 +176,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var collector := Vector3(centre_x - 0.35, low_y, crank.z + (-1.1 if sec_pairs else (-0.9 if long_primaries else 0.1)))
 	if anchored_col:
 		# the user placed it: engine-local metres -> scene, origin at the crank centre. No heuristic may move it afterwards.
-		var col_pos: Variant = _anchor_position(col_anchor, anchor_errors, "collector")
-		if col_pos != null:
-			collector = crank + col_pos * M
+		collector = crank + (col_pos as Vector3) * M
 		if col_anchor.has("part") and str(col_anchor["part"]) != "stock":
 			anchor_errors.append("collector part '%s' unknown — stock collector geometry used" % str(col_anchor["part"]))
 	# the pipe must be out beside the tyre before it reaches the tyre's front edge, so with little room (a long header
@@ -312,9 +324,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var dir := Vector3(0.0, MUFFLER_RISE, -1.0).normalized()
 	var m0 := Vector3(muffler_x, low_y + 0.3, minf(axle.z + tyre_r + 0.1, cat_end.z - 1.2))
 	if anchored_can:
-		var can_pos: Variant = _anchor_position(can_anchor, anchor_errors, "muffler")
-		if can_pos != null:
-			m0 = crank + can_pos * M
+		m0 = crank + (can_pos as Vector3) * M
 		dir = _anchor_axis(can_anchor, "axis", dir, anchor_errors, "muffler")
 	var mid_pts: Array[Vector3] = mid_start.duplicate()
 	mid_pts.append_array([
@@ -340,8 +350,14 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		[0.0, TAIL_RECESS + TAIL_LEN], [TAIL_R, TAIL_R])
 	tail.feeders = [layout.pipes.size() - 1]
 	layout.pipes.append(tail)
-	if anchored_col or anchored_can:
-		layout.anchor_report = _check_anchors(layout, ground_y, axle, tyre_r, rear_half, anchor_errors)
+	if not col_anchor.is_empty() or not can_anchor.is_empty():
+		# report whenever an anchor was SUPPLIED — a malformed one keeps automatic geometry but still owes its errors.
+		# The bend gate is relative to the automatic design, so build the anchor-free reference once (its own anchor
+		# dicts are empty, so this recurses exactly one level). duplicate() is shallow but the build only reads.
+		var auto_spec := spec.duplicate()
+		auto_spec.exhaust_anchors = {}
+		var auto_layout := build(auto_spec, ports, crank, ground_y, axle, port_directions, rear_axle_span, car)
+		layout.anchor_report = _check_anchors(layout, auto_layout, ground_y, axle, tyre_r, rear_half, anchor_errors)
 	return layout
 
 
@@ -401,7 +417,7 @@ static func _spline(ctrl: Array, per_seg := 8) -> PackedVector3Array:
 	return out
 
 
-# --- Placement anchors (t_05f22338): parse + per-leg routing verdict. See docs/engine_physics/21_exhaust_anchors.md. ---
+# --- Placement anchors (t_05f22338): parse + per-leg routing verdict. See docs/engine_physics/23_exhaust_anchors.md. ---
 
 # position_m is [x, y, z] in metres, engine-local (origin = crank centre, axes parallel to the scene axes).
 # Returns the position in SCENE units, or null with an error recorded when it is missing/malformed — a malformed
@@ -441,15 +457,33 @@ static func _anchor_axis(anchor: Dictionary, key: String, fallback: Vector3, err
 	return axis.normalized()
 
 
-# Per-leg verdict on the routed geometry. Pure numbers the layout itself knows: bend radius against the local tube
-# diameter, skin clearance above the ground, and the rear tyre envelope. Frame/engine/tank clearance needs the scene
-# nodes and stays with ExhaustClearance.check (the diagnostic harness merges its per-pipe results into the sweep report).
-static func _check_anchors(layout: ExhaustLayout, ground_y: float, axle: Vector3, tyre_r: float, rear_half: float,
-		errors: Array[String]) -> Dictionary:
+# Per-leg verdict on the routed geometry. Pure numbers the layout itself knows: bend radius, skin clearance above the
+# ground, and the rear tyre envelope. Frame/engine/tank clearance needs the scene nodes and stays with
+# ExhaustClearance.check (the diagnostic harness merges its per-pipe results into the sweep report).
+#
+# BEND GATE — relative, not absolute. The routing solver is a fixed spline template with no bend constraint: its
+# junction hooks (primary port-exit, primary merge, mid-pipe cat-exit and can-inlet) bend at ~0.2-1.1 x tube diameter
+# even in the shipped automatic layout (measured: V4 primary 4.3 cm on a 4 cm tube, mid pipe 1.3 cm on 5 cm; twin
+# primary 1.7 cm on 2.9 cm). An absolute manufacturing floor would therefore flag the accepted design itself and no
+# placement could ever pass. The honest gate is a regression constraint: an anchored leg fails bend only if the
+# placement makes its tightest radius SMALLER than the automatic leg's (0.1% slack for float32 noise). The absolute
+# 1.5D CLR numbers (MIN_BEND_CLR_FACTOR, ESTIMATE) are still reported as advisory manufacturing context, and they
+# become the gate only for a leg that was straight in the automatic design (no template bend to regress against).
+static func _check_anchors(layout: ExhaustLayout, auto_layout: ExhaustLayout, ground_y: float, axle: Vector3,
+		tyre_r: float, rear_half: float, errors: Array[String]) -> Dictionary:
 	var legs := {}
 	var ok := errors.is_empty()
 	for pipe in layout.pipes:
 		var bend := _bend_check(pipe)
+		var auto_pipe := _pipe_by_name(auto_layout, pipe.name)
+		if auto_pipe != null:
+			var auto_r: float = _bend_check(auto_pipe)["min_radius_m"]
+			bend["auto_min_radius_m"] = auto_r
+			var b_r: float = bend["min_radius_m"]
+			if auto_r < 0.0:
+				bend["ok"] = b_r < 0.0 or b_r >= bend["required_m"] # straight template: absolute 1.5D floor
+			else:
+				bend["ok"] = b_r < 0.0 or b_r >= auto_r * 0.999 # not tighter than the accepted design
 		var ground := _ground_check(pipe, ground_y)
 		var tyre := _rear_tyre_check(pipe, axle, tyre_r, rear_half)
 		legs[pipe.name] = {"bend": bend, "ground": ground, "rear_tyre": tyre}
@@ -458,23 +492,41 @@ static func _check_anchors(layout: ExhaustLayout, ground_y: float, axle: Vector3
 	return {"ok": ok, "errors": errors, "legs": legs}
 
 
-# Tightest centreline bend on the leg, from the circumradius of consecutive sample triplets
+static func _pipe_by_name(l: ExhaustLayout, pipe_name: String) -> Pipe:
+	for p in l.pipes:
+		if p.name == pipe_name:
+			return p
+	return null
+
+
+# Tightest centreline bend on the ROUTED SPAN of the leg, from the circumradius of consecutive sample triplets
 # (R = abc / 4A, the circle through three points). Straight runs have no bend: min_radius_m = -1 is the sentinel.
-# The port stub of a primary is excluded (BEND_PORT_STUB) — it is the drawing's port hook, not the routed leg.
+# Junction hooks within BEND_JUNCTION_HOOK of either end are excluded (casting/joint features, not routed tube), and
+# triplets above STRAIGHT_RADIUS_M are treated as straight. "ok" here is the absolute 1.5D advisory; _check_anchors
+# overrides it with the relative-to-automatic gate that actually decides pass/fail.
 static func _bend_check(pipe: Pipe) -> Dictionary:
 	var pts := pipe.pts
 	var min_r_m := -1.0
 	var required_at_min_m := 0.0
 	var violated := false
+	if pts.size() < 3:
+		return {"ok": true, "min_radius_m": -1.0, "required_m": 0.0}
+	var total := 0.0
+	var arc: Array[float] = [0.0]
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
+		arc.append(total)
 	for i in range(1, pts.size() - 1):
-		if pipe.kind == "primary" and pts[i].distance_to(pts[0]) < BEND_PORT_STUB:
-			continue
+		if arc[i] < BEND_JUNCTION_HOOK or (total - arc[i]) < BEND_JUNCTION_HOOK:
+			continue # junction hook at either end: a fitting, not the routed leg
 		var ab := pts[i] - pts[i - 1]
 		var bc := pts[i + 1] - pts[i]
 		var area2 := ab.cross(bc).length()
 		if area2 < 1e-12:
 			continue # collinear triplet: straight pipe, infinite radius
 		var r_m := ab.length() * bc.length() * (pts[i - 1] - pts[i + 1]).length() / (2.0 * area2) / M
+		if r_m > STRAIGHT_RADIUS_M:
+			continue # effectively straight: float32 noise on a nominally straight leg
 		var need_m := MIN_BEND_CLR_FACTOR * 2.0 * pipe.radii[i] / M
 		if r_m < need_m:
 			violated = true
