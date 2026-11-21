@@ -41,6 +41,12 @@ public:
 	// Individual throttle bodies: drawn_each is the air each cylinder took, kg/s; node_pressure(i) is the pressure after cylinder i's butterfly.
 	void individual_update(double dt, double throttle, const PackedFloat64Array &drawn_each, double rpm, bool running, double bike_speed_ms);
 	double node_pressure(int i) const { return (i >= 0 && size_t(i) < model.node_pressure.size()) ? model.node_pressure[i] : model.pressure; }
+	double node_drawn(int i) const { return (i >= 0 && size_t(i) < model.node_drawn.size()) ? model.node_drawn[i] : 0.0; }
+	double get_node_plate_area() const { return model.node_plate_area; }
+	double get_node_bypass_each() const { return model.node_bypass_each; }
+	// Coupled ITB path (t_ca171b48): supply side before the cylinders, mass booking after. The node lives in the kernel.
+	void supply_update(double dt, double throttle, double drawn_kg_s, double rpm, bool running, double bike_speed_ms);
+	void individual_book(const PackedFloat64Array &plate_masses, const PackedFloat64Array &bypass_masses, const PackedFloat64Array &drawn, const PackedFloat64Array &node_pressures, double dt);
 
 	double pressure() const { return model.pressure; }
 	double boost_ratio() const { return model.boost_ratio; }

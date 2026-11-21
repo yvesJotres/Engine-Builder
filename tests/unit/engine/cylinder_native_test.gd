@@ -10,8 +10,13 @@ extends SceneTree
 # Prints FAIL lines and exits non-zero on a mismatch. "-- --gd-twice" compares the GDScript path with itself.
 # Run: godot --headless --path . -s tests/unit/engine/cylinder_native_test.gd
 const PRESETS := ["honda_cbr150r", "kawasaki_zx25r", "ducati_panigale_v4"]
-# Measured against the current physics: 106, 51 and 164 frames respectively. Leave margin, not zero.
-const MIN_EXACT := {"honda_cbr150r": 80, "kawasaki_zx25r": 40, "ducati_panigale_v4": 120}
+# Measured against the current physics. Leave margin, not zero. The ITB node (t_ca171b48) adds a stiff butterfly
+# volume that amplifies the editor-vs-extension libm ULP difference faster through the port resonator, shortening
+# the chaotic exact-agreement horizon. Re-measured GD-vs-native: honda 600 (shared manifold, bit-identical),
+# zx25r 103, ducati 102. A GD-vs-GD run perturbed 1e-10 in mixture (--gd-perturb) diverges at 70/58/69 frames, so
+# the native path agrees LONGER than the chaos noise floor: the long-run drift is chaos, not a porting error. The
+# real porting gate is the one-step comparison at ONE_STEP_TOL (1e-9), which now also covers the node orifice.
+const MIN_EXACT := {"honda_cbr150r": 80, "kawasaki_zx25r": 40, "ducati_panigale_v4": 75}
 const REL_TOL := 1.0e-6
 const ONE_STEP_TOL := 1.0e-9
 const ONE_STEP_PHASES := [0.0, 90.0, 180.0, 270.0, 360.0, 450.0, 540.0, 630.0]
@@ -20,7 +25,8 @@ const WOT_FRAMES := 240
 const FIELDS := ["phi", "mass", "temp", "pressure", "burn_energy_left", "burn_energy", "port_p", "runner_q", "exhaust_temp",
 	"peak_temp", "last_peak_temp", "last_lambda", "fuel_unburnt_kg", "backfire_j", "wall_loss_j", "enthalpy_in_j",
 	"enthalpy_out_j", "exhaust_mdot", "exhaust_power", "last_imep", "last_peak_pressure", "last_dp_dtheta", "last_ca10",
-	"last_ca50", "last_ca90", "last_burn_10_90", "last_fresh_kg", "last_ivc_temp", "last_residual_fraction"]
+	"last_ca50", "last_ca90", "last_burn_10_90", "last_fresh_kg", "last_ivc_temp", "last_residual_fraction",
+	"node_p", "node_plate_mass", "node_bypass_mass"]
 
 var failures := 0
 
@@ -116,6 +122,12 @@ func _one_step(spec: EngineSpec, phase: float, native: bool, wall_temp: float = 
 	c._u = c.mass * Cylinder.CV * c.temp
 	c.port_p = 90000.0
 	c.runner_q = 0.0
+	# Exercise the coupled ITB node orifice (t_ca171b48): real supply + plate/bypass areas so the one-step gate
+	# covers the node filling-emptying solve, not just the sealed-node (area=0) algebra. Ignored when node_volume=0.
+	c.node_supply = 95000.0
+	c.node_p = 80000.0
+	c.node_plate_area = 0.0005
+	c.node_bypass_area = 0.00002
 	var tank := FuelTank.new()
 	tank.set_kind(spec.fuel)
 	c.advance(2.0, 1.0 / 6000.0, Cylinder.P0, 300.0, 720.0, true, tank, 1.0, false, false, Cylinder.P0, 300.0)

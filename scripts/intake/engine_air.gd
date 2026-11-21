@@ -38,6 +38,10 @@ var compressor_eff: float = 0.7
 var surge_count: int = 0
 var choke_count: int = 0
 var node_pressure := PackedFloat64Array() # individual throttle bodies: the pressure after each cylinder's butterfly, Pa (empty for a shared manifold)
+var node_drawn := PackedFloat64Array() # kg/s, the draw the last individual_update booked against each body (diagnostic; the conservation gate reads it)
+var node_plate_area := 0.0 # m², plate opening area published by supply_update for the coupled ITB path (t_ca171b48)
+var node_bypass_each := 0.0 # m², one body's share of the idle bypass, published by supply_update (coupled ITB path)
+var total_drawn_kg_s := 0.0 # kg/s, total runner draw booked in the last individual_update / individual_book
 var _each := PackedFloat64Array() # the air each cylinder drew in the last step, kg/s, set by individual_update for manifold_update to use
 var _flow_avg := 0.0 # the engine's air flow averaged over Turbo.FLOW_AVG_TIME, kg/s
 
@@ -70,8 +74,9 @@ func setup(spec: EngineSpec) -> void:
 		choke_count = 0
 
 
-# Moves the manifold for dt seconds: throttle and bypass inflow, drawn_kg_s out to the cylinders.
-func manifold_update(dt: float, throttle: float, drawn_kg_s: float, spec: EngineSpec = null, rpm: float = 0.0, engine_running: bool = true, bike_speed_ms: float = 0.0) -> void:
+# The airbox supply head: boost, intercooler, ram air. Shared by the shared-manifold step and the coupled ITB step
+# (t_ca171b48). Sets supply_pa, charge_temp_k and the compressor state; returns {area_scale, volume_scale}.
+func _supply_head(dt: float, throttle: float, drawn_kg_s: float, spec: EngineSpec, rpm: float, engine_running: bool, bike_speed_ms: float) -> Dictionary:
 	# The mass leaving the manifold must equal what entered the cylinder runners.
 	# Legacy ve_scale multipliers removed/created air without a matching flow.
 	var drawn_scaled := drawn_kg_s
@@ -144,20 +149,28 @@ func manifold_update(dt: float, throttle: float, drawn_kg_s: float, spec: Engine
 			charge_temp_k -= minf(spec.intercooler_effectiveness, 1.0) * (charge_temp_k - T0)
 			effective_boost = 1.0 + (boost_ratio - 1.0) * (1.0 - clampf(spec.intercooler_pressure_drop, 0.0, 1.0))
 	supply_pressure = P0 * effective_boost * ram_air_boost
+	supply_pa = supply_pressure
+	return {"area_scale": area_scale, "volume_scale": volume_scale}
+
+
+# Moves the manifold for dt seconds: throttle and bypass inflow, drawn_kg_s out to the cylinders.
+func manifold_update(dt: float, throttle: float, drawn_kg_s: float, spec: EngineSpec = null, rpm: float = 0.0, engine_running: bool = true, bike_speed_ms: float = 0.0) -> void:
+	var scales := _supply_head(dt, throttle, drawn_kg_s, spec, rpm, engine_running, bike_speed_ms)
+	var area_scale: float = scales.area_scale
+	var volume_scale: float = scales.volume_scale
+	var drawn_scaled := drawn_kg_s
 	if _each.size() > 0 and spec != null:
-		supply_pa = supply_pressure
-		_step_throttle_bodies(dt, throttle, supply_pressure, area_scale, spec)
+		_step_throttle_bodies(dt, throttle, supply_pa, area_scale, spec)
 		_each = PackedFloat64Array()
 		return
 	var inlet_area := THROTTLE_AREA
 	if spec != null:
 		inlet_area = PI * pow(maxf(spec.throttle_bore_mm, 1.0) * 0.0005, 2.0) * maxi(spec.throttle_count, 1)
 	var plate_area := inlet_area * area_scale * (1.0 - cos(clampf(throttle, 0.0, 1.0) * PI / 2.0))
-	plate_inflow = _orifice(plate_area, supply_pressure)
-	bypass_inflow = _orifice(bypass_area, supply_pressure)
-	supply_pa = supply_pressure
+	plate_inflow = _orifice(plate_area, supply_pa)
+	bypass_inflow = _orifice(bypass_area, supply_pa)
 	var inflow := plate_inflow + bypass_inflow
-	pressure = clampf(pressure + R_AIR * charge_temp_k / (MANIFOLD_VOLUME * volume_scale) * (inflow - drawn_scaled) * dt, MIN_PRESSURE, supply_pressure)
+	pressure = clampf(pressure + R_AIR * charge_temp_k / (MANIFOLD_VOLUME * volume_scale) * (inflow - drawn_scaled) * dt, MIN_PRESSURE, supply_pa)
 
 
 # One step with a throttle body per cylinder. drawn_each is the air each cylinder took from its own body, kg/s (its length is the cylinder count). The boost,
@@ -171,7 +184,43 @@ func individual_update(dt: float, throttle: float, drawn_each: PackedFloat64Arra
 	for q in drawn_each:
 		total += q
 	_each = drawn_each
+	node_drawn = drawn_each.duplicate()
+	total_drawn_kg_s = total
 	manifold_update(dt, throttle, total, spec, rpm, engine_running, bike_speed_ms)
+
+
+# Supply side only for the coupled ITB path (t_ca171b48): the per-body node is solved inside the cylinder kernel,
+# so the lead runs this before the cylinders advance to publish supply_pa, charge_temp_k, node_plate_area and
+# node_bypass_each. drawn_kg_s is the previous step's total runner draw (the compressor's slow load).
+func supply_update(dt: float, throttle: float, drawn_kg_s: float, spec: EngineSpec, rpm: float = 0.0, engine_running: bool = true, bike_speed_ms: float = 0.0) -> void:
+	var scales := _supply_head(dt, throttle, drawn_kg_s, spec, rpm, engine_running, bike_speed_ms)
+	var inlet_area := PI * pow(maxf(spec.throttle_bore_mm, 1.0) * 0.0005, 2.0) * maxi(spec.throttle_count, 1)
+	node_plate_area = inlet_area * float(scales.area_scale) * (1.0 - cos(clampf(throttle, 0.0, 1.0) * PI / 2.0))
+	node_bypass_each = maxf(bypass_area, 0.0) / float(maxi(spec.cylinders, 1))
+
+
+# Book the mass the coupled ITB nodes took this step against the airbox (t_ca171b48). plate/bypass masses are the
+# kernel's per-cylinder accumulators (kg this step); drawn is the net runner draw. No node pressure step happens here.
+func individual_book(plate_masses: Array[float], bypass_masses: Array[float], drawn: Array[float], node_pressures: Array[float], dt: float) -> void:
+	var n := maxi(plate_masses.size(), 1)
+	var inv_dt := 1.0 / dt if dt > 1e-9 else 0.0
+	var plate_kg := 0.0
+	var bypass_kg := 0.0
+	var sum := 0.0
+	for ci in range(n):
+		plate_kg += plate_masses[ci] if ci < plate_masses.size() else 0.0
+		bypass_kg += bypass_masses[ci] if ci < bypass_masses.size() else 0.0
+		sum += drawn[ci] if ci < drawn.size() else 0.0
+	plate_inflow = plate_kg * inv_dt # kg/s: the kernel accumulators are kg over the step
+	bypass_inflow = bypass_kg * inv_dt
+	total_drawn_kg_s = sum # drawn is already kg/s
+	node_drawn = PackedFloat64Array(drawn) # per-cylinder draw, for the conservation gate instrument (t_ca171b48)
+	node_pressure = PackedFloat64Array(node_pressures) # the node lives in the kernel; publish it for diagnostics
+	if node_pressures.size() > 0:
+		var pmean := 0.0
+		for p in node_pressures:
+			pmean += p
+		pressure = pmean / float(node_pressures.size()) # mean body pressure: the ECU MAP, fuel and sound read this
 
 
 const FLOW_PROBE_PA := 50.0 # Pa, the step of the finite difference that linearises the orifice flow

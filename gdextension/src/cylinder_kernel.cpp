@@ -128,12 +128,14 @@ constexpr double WALL_TEMP = 420.0;
 constexpr double INTAKE_PORT_AREA = 2.0 * PI_ * 0.0125 * 0.0125;
 constexpr double EXHAUST_PORT_AREA = 2.0 * PI_ * 0.0105 * 0.0105;
 constexpr double RUNNER_AREA = 6.6e-4;
-constexpr double PORT_VOLUME = 0.5e-4;
 constexpr double RUNNER_LOSS = 1.5;
 constexpr double MAX_FLOW_DT = 2.5e-4;
 constexpr double OVERLAP_RETURN_BELOW = 0.9;
 constexpr double PORT_THERMAL_TAU = 3.0; // s of exhaust-flow exposure for the wall to follow its gas, as cylinder.gd
-constexpr double AUTO_IGNITE_K = 900.0;
+constexpr double AUTO_IGNITE_K = 900.0; // K, GAS temp at which a flammable unlit charge lights, ESTIMATE (t_a3336eab G4).
+// Mirrors cylinder.gd: ignition-delay ~ exhaust residence time at ~1 bar (NASA CR-175064, Lefebvre et al. 1986);
+// kept identical to ExhaustGas.IGNITION_K. A GAS temperature, not the port wall — the EVO gate reads the
+// charge/blowdown mix temperature, not port_heat (the legacy wall gate watched a cooled wall that never fired).
 constexpr double BACKFIRE_BURN = 0.5;
 constexpr double RICH_MISFIRE_LAMBDA = 0.65; // below this the charge is too rich to burn fully: the rest leaves unburnt
 constexpr int EXHAUST_FLOW_BINS = 90;
@@ -180,7 +182,9 @@ inline int posmod(int a, int b) {
 struct Cfg {
 	double bore, piston_area, stroke, swept, clearance, recip_kg, rod_ratio;
 	double intake_open, intake_close, exhaust_open, exhaust_close, intake_lift, exhaust_lift;
-	double intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale, valve_cd, runner_area;
+	double intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale, valve_cd, runner_area, wall_temp;
+	double port_throat_area, port_loss_k;
+	double node_volume = 0.0; // ITB node gas volume, m3; 0 = shared manifold (no node)
 	int intake_profile, exhaust_profile;
 	double intake_open_ramp, intake_close_ramp, exhaust_open_ramp, exhaust_close_ramp, intake_dur050, exhaust_dur050;
 	const double *icurve;
@@ -195,13 +199,16 @@ struct Cyl {
 	double phi, mass, temp, pressure, burn_energy_left, burn_energy, port_p, runner_q, exhaust_temp, peak_temp,
 			last_peak_temp, last_lambda;
 	bool fired;
-		double intake_mdot;
 	double fuel_unburnt_kg, port_heat, backfire_j, residual_kg, overlap_out, burnt, wall_loss_j, u, enthalpy_in_j,
 			enthalpy_out_j, exhaust_mdot, exhaust_power, cycle_work, cycle_deg, cycle_peak_p, cycle_max_dp, cycle_p, ca10,
 			ca50, ca90, last_imep, last_peak_pressure, last_dp_dtheta, last_ca10, last_ca50, last_ca90, last_burn_10_90,
 			last_fresh_kg, last_ivc_temp, last_residual_fraction, tank_mass, film_kg;
 	double ivc_p, ivc_v, ivc_t; // intake-closing state, the Woschni reference
 	double residual_temp = 300.0; // K, the burnt gas left at exhaust closing: it is hot, not fresh charge
+	double unlit_kg = 0.0, unlit_j = 0.0; // unlit charge passed into the exhaust (see Cylinder.unlit_charge_kg)
+	// ITB node (t_ca171b48): node_p persists; supply/areas are inputs each advance; plate/bypass mass accumulate out.
+	double node_p = 101325.0, node_supply = 101325.0, node_plate_area = 0.0, node_bypass_area = 0.0;
+	double node_plate_mass = 0.0, node_bypass_mass = 0.0;
 };
 
 double curve_lift(const double *curve, int pairs, double deg) {
@@ -262,16 +269,22 @@ double lobe_lift(double phi_deg, double open_deg, double close_deg, double peak_
 	double check_open = open_deg + rx;
 	double check_close = close_deg - ry;
 	double check_m = minf(CHECK_LIFT_M, peak_m * 0.5);
-	if (rx > 0.05 && p < check_open) {
-		return check_m * (p - open_deg) / rx;
-	}
-	if (ry > 0.05 && p > check_close) {
-		return check_m * (close_deg - p) / ry;
-	}
 	double half = maxf((check_close - check_open) * 0.5, 0.5);
 	double centre = (check_open + check_close) * 0.5;
 	double cos_arg = clampf(2.0 * check_m / peak_m - 1.0, -1.0, 1.0);
 	double omega = std::acos(cos_arg) / half;
+	double velocity = peak_m * 0.5 * omega * std::sin(omega * half);
+	double acceleration = -peak_m * 0.5 * omega * omega * std::cos(omega * half);
+	auto ramp = [&](double t, double duration) {
+		double v = velocity * duration;
+		double acc = acceleration * duration * duration;
+		double a = 10.0 * check_m - 4.0 * v + 0.5 * acc;
+		double b = -15.0 * check_m + 7.0 * v - acc;
+		double c = 6.0 * check_m - 3.0 * v + 0.5 * acc;
+		return t * t * t * (a + t * (b + t * c));
+	};
+	if (rx > 0.05 && p < check_open) return ramp((p - open_deg) / rx, rx);
+	if (ry > 0.05 && p > check_close) return ramp((close_deg - p) / ry, ry);
 	return peak_m * 0.5 * (std::cos(omega * (p - centre)) + 1.0);
 }
 
@@ -313,6 +326,72 @@ inline double mass_flow(double area, double p1, double t1, double p2, double t2)
 		return subsonic(area, p1, t1, p2);
 	}
 	return -subsonic(area, p2, t2, p1);
+}
+
+constexpr int PORT_SOLVE_STEPS = 8;
+
+// Signed mass flow, kg/s, from the intake port into the cylinder through the port passage and the valve in series: the
+// passage's dynamic-pressure loss dp = K·m²/(2·rho·A²) opposes the flow in either direction and is solved together with
+// the valve flow. Mirrors Cylinder.port_valve_flow in scripts/engine/cylinder.gd operation for operation; see the
+// comment there and docs/engine_physics/06 section 6.6.
+double port_valve_flow(double area, double port_p, double tm, double p_cyl, double t_cyl, double throat, double loss_k) {
+	const double m0 = mass_flow(area, port_p, tm, p_cyl, t_cyl);
+	if (m0 == 0.0) {
+		return 0.0;
+	}
+	const double s = m0 > 0.0 ? 1.0 : -1.0;
+	const double c = s * loss_k * R * (m0 > 0.0 ? tm : t_cyl) / (2.0 * port_p * throat * throat);
+	double lo = 0.0;
+	double glo = -m0 * m0;
+	double hi = minf(m0 * m0, (port_p - p_cyl) / c);
+	double f = s * mass_flow(area, port_p - c * hi, tm, p_cyl, t_cyl);
+	double ghi = hi - f * std::fabs(f);
+	double x = hi;
+	int side = 0;
+	for (int i = 0; i < PORT_SOLVE_STEPS; i++) {
+		x = hi - ghi * (hi - lo) / (ghi - glo);
+		f = s * mass_flow(area, port_p - c * x, tm, p_cyl, t_cyl);
+		const double gx = x - f * std::fabs(f);
+		if (gx == 0.0) {
+			break;
+		}
+		if (gx > 0.0) {
+			hi = x;
+			ghi = gx;
+			if (side == 1) {
+				glo *= 0.5;
+			}
+			side = 1;
+		} else {
+			lo = x;
+			glo = gx;
+			if (side == -1) {
+				ghi *= 0.5;
+			}
+			side = -1;
+		}
+	}
+	return s * std::sqrt(x);
+}
+
+// ITB throttle-body node orifice (t_ca171b48): mirrors EngineAir._orifice_between / IntakeModel::orifice_between
+// (CD 0.8, charge temperature t), signed by pressure difference. Couples the node to the runner implicitly.
+constexpr double NODE_CD = 0.8;
+constexpr double NODE_FLOW_PROBE_PA = 50.0; // Pa, finite-difference slope of the orifice law about the node pressure
+inline double node_orifice(double area, double up, double down, double t) {
+	double pr = down / up;
+	if (pr >= 1.0 || area <= 0.0) {
+		return 0.0;
+	}
+	double kk = NODE_CD * area * up / std::sqrt(R * t);
+	double crit = std::pow(2.0 / (G + 1.0), G / (G - 1.0));
+	if (pr <= crit) {
+		return kk * std::sqrt(G * std::pow(2.0 / (G + 1.0), (G + 1.0) / (G - 1.0)));
+	}
+	return kk * std::sqrt(2.0 * G / (G - 1.0) * (std::pow(pr, 2.0 / G) - std::pow(pr, (G + 1.0) / G)));
+}
+inline double node_flow(double area, double upstream, double downstream, double t) {
+	return downstream <= upstream ? node_orifice(area, upstream, downstream, t) : -node_orifice(area, downstream, upstream, t);
 }
 
 // Woschni (1967) gas-side heat transfer coefficient, W/(m²·K), mirrors woschni_h in scripts/engine/cylinder.gd.
@@ -414,20 +493,25 @@ void fuel_charge(const Cfg &c, Cyl &y, double lambda, bool spark, bool limiter_c
 	y.burn_energy = 0.0;
 	y.burn_energy_left = 0.0;
 	y.last_lambda = 1.0;
-	if (limiter_cut) {
-		return;
-	}
-	if (lambda >= MISFIRE_LAMBDA) {
-		return; // too lean to light
-	}
 	double fresh = y.last_fresh_kg;
-	double wanted = fresh / (c.tank_afr * lambda);
 	bool lit = (bool)spark;
-	double sprayed = minf(wanted, y.tank_mass);
-	y.tank_mass -= sprayed;
+	// A fuel cut (deceleration / limiter) stops the INJECTOR, not the port-wall film. Film evaporation is driven
+	// by the port conditions (the Aquino x-tau model), not by the injector pulse, so the film keeps boiling into
+	// the charge through the cut. With the throttle shut there is little fresh air, so that fuel runs far too rich
+	// to light and leaves unlit — the hydrocarbon charge that pops in the hot exhaust on an overrun. Freezing the
+	// film on the cut (the old early-return) left the port dry and made a closed-throttle lift-off silent.
+	double sprayed = 0.0;
+	if (!limiter_cut && lambda < MISFIRE_LAMBDA) {
+		double wanted = fresh / (c.tank_afr * lambda);
+		sprayed = minf(wanted, y.tank_mass);
+		y.tank_mass -= sprayed;
+	}
 	double evap = y.film_kg / FILM_EVAP_CYCLES;
 	y.film_kg += FILM_DEPOSIT * sprayed - evap;
 	double supplied = (1.0 - FILM_DEPOSIT) * sprayed + evap;
+	if (supplied <= 0.0) {
+		return; // cut with a dry port: nothing to burn or carry, charge stays as it was
+	}
 	y.mass += supplied;
 	y.u += supplied * gp_u(y.burnt, y.temp);
 	// The residual is burnt gas at exhaust temperature, not cold air. Mixing the charge at one temperature charges the
@@ -460,7 +544,9 @@ void fuel_charge(const Cfg &c, Cyl &y, double lambda, bool spark, bool limiter_c
 	}
 	y.burn_energy = burnable * c.tank_lhv * COMBUSTION_EFFICIENCY;
 	y.burn_energy_left = y.burn_energy;
-	y.fired = supplied > 0.0;
+	// A fuel-cut cycle burning a trace of film is not a firing event: exhaust_temp is held through the cut (EVO update).
+	// Registering the trace burn as fired snaps exhaust_temp to cool pumped gas and steps the exhaust note into a transient.
+	y.fired = supplied > 0.0 && !limiter_cut;
 }
 
 void load(const double *s, Cyl &y) {
@@ -472,7 +558,6 @@ void load(const double *s, Cyl &y) {
 	y.burn_energy = s[CylinderKernel::S_BURN_ENERGY];
 	y.port_p = s[CylinderKernel::S_PORT_P];
 	y.runner_q = s[CylinderKernel::S_RUNNER_Q];
-	y.intake_mdot = s[CylinderKernel::S_INTAKE_MDOT];
 	y.exhaust_temp = s[CylinderKernel::S_EXHAUST_TEMP];
 	y.peak_temp = s[CylinderKernel::S_PEAK_TEMP];
 	y.last_peak_temp = s[CylinderKernel::S_LAST_PEAK_TEMP];
@@ -512,8 +597,14 @@ void load(const double *s, Cyl &y) {
 	y.ivc_v = s[CylinderKernel::S_IVC_V];
 	y.ivc_t = s[CylinderKernel::S_IVC_T];
 	y.residual_temp = s[CylinderKernel::S_RESIDUAL_TEMP];
+	y.unlit_kg = s[CylinderKernel::S_UNLIT_KG];
+	y.unlit_j = s[CylinderKernel::S_UNLIT_J];
 	y.last_residual_fraction = s[CylinderKernel::S_LAST_RESIDUAL_FRACTION];
 	y.tank_mass = s[CylinderKernel::S_TANK_MASS];
+	y.node_p = s[CylinderKernel::S_NODE_P];
+	y.node_supply = s[CylinderKernel::S_NODE_SUPPLY];
+	y.node_plate_area = s[CylinderKernel::S_NODE_PLATE_AREA];
+	y.node_bypass_area = s[CylinderKernel::S_NODE_BYPASS_AREA];
 }
 
 void store(double *s, const Cyl &y) {
@@ -525,7 +616,6 @@ void store(double *s, const Cyl &y) {
 	s[CylinderKernel::S_BURN_ENERGY] = y.burn_energy;
 	s[CylinderKernel::S_PORT_P] = y.port_p;
 	s[CylinderKernel::S_RUNNER_Q] = y.runner_q;
-	s[CylinderKernel::S_INTAKE_MDOT] = y.intake_mdot;
 	s[CylinderKernel::S_EXHAUST_TEMP] = y.exhaust_temp;
 	s[CylinderKernel::S_PEAK_TEMP] = y.peak_temp;
 	s[CylinderKernel::S_LAST_PEAK_TEMP] = y.last_peak_temp;
@@ -565,8 +655,13 @@ void store(double *s, const Cyl &y) {
 	s[CylinderKernel::S_IVC_V] = y.ivc_v;
 	s[CylinderKernel::S_IVC_T] = y.ivc_t;
 	s[CylinderKernel::S_RESIDUAL_TEMP] = y.residual_temp;
+	s[CylinderKernel::S_UNLIT_KG] = y.unlit_kg;
+	s[CylinderKernel::S_UNLIT_J] = y.unlit_j;
 	s[CylinderKernel::S_LAST_RESIDUAL_FRACTION] = y.last_residual_fraction;
 	s[CylinderKernel::S_TANK_MASS] = y.tank_mass;
+	s[CylinderKernel::S_NODE_P] = y.node_p;
+	s[CylinderKernel::S_NODE_PLATE_MASS] = y.node_plate_mass;
+	s[CylinderKernel::S_NODE_BYPASS_MASS] = y.node_bypass_mass;
 }
 
 } // namespace
@@ -578,6 +673,7 @@ void CylinderKernel::_bind_methods() {
 			&CylinderKernel::advance);
 	ClassDB::bind_static_method("CylinderKernel", D_METHOD("state_size"), &CylinderKernel::state_size);
 	ClassDB::bind_static_method("CylinderKernel", D_METHOD("config_size"), &CylinderKernel::config_size);
+	ClassDB::bind_static_method("CylinderKernel", D_METHOD("supports_smooth_seat_ramps"), &CylinderKernel::supports_smooth_seat_ramps);
 }
 
 PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const PackedFloat64Array &cfg,
@@ -607,6 +703,10 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	c.runner_length = k[C_RUNNER_LENGTH];
 	c.runner_area = cfg.size() > C_RUNNER_AREA ? k[C_RUNNER_AREA] : RUNNER_AREA;
 	c.wall_heat_scale = k[C_WALL_HEAT_SCALE];
+	c.wall_temp = cfg.size() > C_WALL_TEMP ? k[C_WALL_TEMP] : WALL_TEMP;
+	c.port_throat_area = cfg.size() > C_PORT_THROAT_AREA ? k[C_PORT_THROAT_AREA] : INTAKE_PORT_AREA;
+	c.port_loss_k = cfg.size() > C_PORT_LOSS_K ? k[C_PORT_LOSS_K] : RUNNER_LOSS;
+	c.node_volume = cfg.size() > C_NODE_VOLUME ? k[C_NODE_VOLUME] : 0.0;
 	c.valve_cd = k[C_VALVE_CD];
 	c.intake_profile = (int)k[C_INTAKE_PROFILE];
 	c.exhaust_profile = (int)k[C_EXHAUST_PROFILE];
@@ -627,6 +727,8 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	double *s = state.ptrw();
 	Cyl y;
 	load(s, y);
+	y.node_plate_mass = 0.0; // out-accumulators reset each advance (the lead books them against the intake)
+	y.node_bypass_mass = 0.0;
 
 	const int steps = flow_steps(c, y, dphi, dt, pm, tm, p_ex, t_ex);
 	const double sd = dphi / steps;
@@ -653,27 +755,50 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		}
 
 		double v_run = y.runner_q / (c.runner_area * 1.2);
-		double drag = 0.5 * RUNNER_LOSS * 1.2 * v_run * std::fabs(v_run);
-		// fresh air through the intake port loses its dynamic pressure, as the runner does, lagged from the last step
-		double port_v = maxf(y.intake_mdot, 0.0) / (1.2 * INTAKE_PORT_AREA);
-		double port_loss = 0.5 * RUNNER_LOSS * 1.2 * port_v * port_v;
+		double drag = 0.5 * c.port_loss_k * 1.2 * v_run * std::fabs(v_run);
 		double intake_lift_now = intake_lift_at(c, p0);
-		double m_in = mass_flow(minf(2.0 * PI_ * c.intake_valve_d * intake_lift_now, 0.5 * PI_ * c.intake_valve_d * c.intake_valve_d) * c.valve_cd * discharge_cd(intake_lift_now, c.intake_valve_d) / (CD_VALVE * CD_VALVE),
-							  y.port_p - port_loss, tm, y.pressure, y.temp) *
+		// gas through the intake port loses its dynamic pressure, in or out, solved together with the valve flow
+		double m_in = port_valve_flow(minf(2.0 * PI_ * c.intake_valve_d * intake_lift_now, 0.5 * PI_ * c.intake_valve_d * c.intake_valve_d) * c.valve_cd * discharge_cd(intake_lift_now, c.intake_valve_d) / (CD_VALVE * CD_VALVE),
+							  y.port_p, tm, y.pressure, y.temp, c.port_throat_area, c.port_loss_k) *
 				sdt;
-		if (sdt > 0.0) {
-			y.intake_mdot = m_in / sdt;
-		}
 		double exhaust_lift_now = exhaust_lift_at(c, p0);
 		if (m_in < 0.0 && exhaust_lift_now > 0.0) {
 			y.overlap_out -= m_in;
 		}
 		// Solve runner inertia and port pressure together, as in cylinder.gd.
 		double air_a = c.runner_area / c.runner_length * sdt;
-		double port_c = R * tm / PORT_VOLUME;
+		double port_c = R * tm / (c.runner_area * c.runner_length); // runner gas volume A*L, as in cylinder.gd
 		double k = port_c * air_a * sdt;
-		double dp = (port_c * sdt * y.runner_q + k * (pm - y.port_p - drag) - port_c * m_in) / (1.0 + k);
-		y.runner_q += air_a * (pm - y.port_p - drag - dp);
+		// The runner+port solve is linear in the upstream boundary pressure pb: q' = Q0 + Qp*pb. For a shared
+		// manifold pb is the passed pm (bit-identical to before). For an ITB node pb is the node's NEW pressure,
+		// solved implicitly with the node filling-emptying equation so the node conserves mass at any throttle
+		// (t_ca171b48): denominator 1 - Cn*S_in + Cn*Qp > 1 (S_in<=0, Qp>0), unconditionally stable, no floor.
+		// The inflow linearization is f(pn_new) = fp0 + S_in*(pn_new - pn), so the numerator carries -S_in*pn
+		// (t_a23d6af3): without it the fixed point demands fp = Q + |S_in|*pn, a spurious source that choked
+		// WOT to ~0.75 supply while the booked plate mass no longer matched the runner draw.
+		double pb = pm;
+		if (c.node_volume > 0.0) {
+			double m_in_rate = sdt > 0.0 ? m_in / sdt : 0.0;
+			double Q0 = (y.runner_q - air_a * (y.port_p + drag) + k * m_in_rate) / (1.0 + k);
+			double Qp = air_a / (1.0 + k);
+			double pn = y.node_p;
+			double fp0 = node_flow(y.node_plate_area, y.node_supply, pn, tm);
+			double fb0 = node_flow(y.node_bypass_area, y.node_supply, pn, tm);
+			double fp1 = node_flow(y.node_plate_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm);
+			double fb1 = node_flow(y.node_bypass_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm);
+			double sp = (fp1 - fp0) / NODE_FLOW_PROBE_PA;
+			double sb = (fb1 - fb0) / NODE_FLOW_PROBE_PA;
+			double S_in = sp + sb;
+			double Cn = R * tm / c.node_volume * sdt;
+			double pn_new = (pn + Cn * (fp0 + fb0 - S_in * pn - Q0)) / (1.0 - Cn * S_in + Cn * Qp);
+			double d = pn_new - pn;
+			y.node_plate_mass += (fp0 + sp * d) * sdt;
+			y.node_bypass_mass += (fb0 + sb * d) * sdt;
+			y.node_p = pn_new;
+			pb = pn_new;
+		}
+		double dp = (port_c * sdt * y.runner_q + k * (pb - y.port_p - drag) - port_c * m_in) / (1.0 + k);
+		y.runner_q += air_a * (pb - y.port_p - drag - dp);
 		y.port_p = clampf(y.port_p + dp, 1000.0, 3.0 * P0);
 		double m_out = mass_flow(minf(2.0 * PI_ * c.exhaust_valve_d * exhaust_lift_now, 0.5 * PI_ * c.exhaust_valve_d * c.exhaust_valve_d) * c.valve_cd * discharge_cd(exhaust_lift_now, c.exhaust_valve_d) / (CD_VALVE * CD_VALVE),
 							   y.pressure, y.temp, p_ex, t_ex) *
@@ -690,10 +815,17 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		if (crossed(p0, p1, c.exhaust_open)) {
 			if (y.fuel_unburnt_kg > 0.0) {
 				// only what the charge's air can burn pops; the rest passes as hydrocarbons
-				double burnable = fmin(y.fuel_unburnt_kg, y.last_fresh_kg / c.tank_afr);
-				if (y.port_heat > AUTO_IGNITE_K && burnable > 0.0) {
-					y.backfire_j += burnable * c.tank_lhv * BACKFIRE_BURN;
+				const double burnable = std::min(y.fuel_unburnt_kg, y.last_fresh_kg / c.tank_afr);
+				// Gas-state ignition (t_a3336eab G4), twin of cylinder.gd: the unlit charge lights where it meets the
+				// previous cycle's hot blowdown in the port, not off the port wall. Ignition site = the flammability-
+				// boundary pocket (charge fraction 0.5, ExhaustGas.FLAMMABLE_CHARGE_FRACTION / NFPA 69), whose mass-
+				// weighted GAS temp is 0.5*(charge EVO temp + held blowdown exhaust_temp). Mirrors ExhaustGas.IGNITION_K.
+				const double t_mix = 0.5 * (y.temp + y.exhaust_temp);
+				if (t_mix >= AUTO_IGNITE_K && burnable > 0.0) {
+				    y.backfire_j += burnable * c.tank_lhv * BACKFIRE_BURN;
 				}
+				y.unlit_kg += y.fuel_unburnt_kg + y.last_fresh_kg;
+				y.unlit_j += burnable * c.tank_lhv * COMBUSTION_EFFICIENCY;
 				y.fuel_unburnt_kg = 0.0;
 			}
 		}
@@ -735,7 +867,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		double wall_area = 2.0 * c.piston_area + PI_ * c.bore * maxf(liner, 0.0);
 		const bool gas_exchange = in_window(p0, c.intake_open, c.intake_close - c.intake_open) || in_window(p0, c.exhaust_open, c.exhaust_close - c.exhaust_open);
 		const double h_wall = woschni_h(c, y, w, next_volume, y.burnt > 0.0, gas_exchange);
-		double q_loss = h_wall * wall_area * (y.temp - WALL_TEMP) * sdt * c.wall_heat_scale;
+		double q_loss = h_wall * wall_area * (y.temp - c.wall_temp) * sdt * c.wall_heat_scale;
 		y.wall_loss_j += q_loss;
 
 		double h_in = gp_h(y.burnt, m_in >= 0.0 ? tm : y.temp) * m_in;
