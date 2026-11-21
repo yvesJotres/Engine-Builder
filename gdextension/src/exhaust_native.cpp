@@ -13,6 +13,11 @@ void ExhaustNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("port_temperature", "cylinder_index"), &ExhaustNative::port_temperature);
 	ClassDB::bind_method(D_METHOD("apply_valve", "cylinder_index", "mdot", "power"), &ExhaustNative::apply_valve);
 	ClassDB::bind_method(D_METHOD("add_energy", "cylinder_index", "joules"), &ExhaustNative::add_energy);
+	ClassDB::bind_method(D_METHOD("mark_unlit", "cylinder_index", "charge_kg", "q_per_kg"), &ExhaustNative::mark_unlit);
+	ClassDB::bind_method(D_METHOD("unlit_kg"), &ExhaustNative::unlit_kg);
+	ClassDB::bind_method(D_METHOD("burned_j"), &ExhaustNative::burned_j);
+	ClassDB::bind_method(D_METHOD("vented_kg"), &ExhaustNative::vented_kg);
+	ClassDB::bind_method(D_METHOD("set_flame_speed", "v"), &ExhaustNative::set_flame_speed);
 	ClassDB::bind_method(D_METHOD("station_pressure", "pipe_index"), &ExhaustNative::station_pressure);
 	ClassDB::bind_method(D_METHOD("tail_volume_flow"), &ExhaustNative::tail_volume_flow);
 	ClassDB::bind_method(D_METHOD("take_flow"), &ExhaustNative::take_flow);
@@ -50,6 +55,11 @@ double ExhaustNative::port_pressure(int cylinder_index) const { return gas.port_
 double ExhaustNative::port_temperature(int cylinder_index) const { return gas.port_temperature(cylinder_index); }
 void ExhaustNative::apply_valve(int cylinder_index, double mdot, double power) { gas.apply_valve(cylinder_index, mdot, power); }
 void ExhaustNative::add_energy(int cylinder_index, double joules) { gas.add_energy(cylinder_index, joules); }
+void ExhaustNative::mark_unlit(int cylinder_index, double charge_kg, double q_per_kg) { gas.mark_unlit(cylinder_index, charge_kg, q_per_kg); }
+double ExhaustNative::unlit_kg() const { return gas.unlit_kg(); }
+double ExhaustNative::burned_j() const { return gas.burned_j; }
+double ExhaustNative::vented_kg() const { return gas.vented_kg; }
+void ExhaustNative::set_flame_speed(double v) { gas.flame_speed = v; }
 double ExhaustNative::station_pressure(int pipe_index) const { return gas.station_pressure(pipe_index); }
 double ExhaustNative::tail_volume_flow() const { return gas.tail_volume_flow(); }
 

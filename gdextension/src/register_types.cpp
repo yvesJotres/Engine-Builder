@@ -3,6 +3,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "audio_convolver.h"
+#include "carburettor_native.h"
 #include "cylinder_kernel.h"
 #include "engine_sim_clock.h"
 #include "ecu_native.h"
@@ -21,6 +22,7 @@ void initialize_engine_sim_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(AudioConvolver);
+	GDREGISTER_CLASS(CarburettorNative);
 	GDREGISTER_CLASS(CylinderKernel);
 	GDREGISTER_CLASS(EngineSimClock);
 	GDREGISTER_CLASS(ExhaustNative);

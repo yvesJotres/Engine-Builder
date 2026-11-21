@@ -54,7 +54,7 @@ struct Cfg {
 	double transfer_open, transfer_close, exhaust_open, exhaust_close, intake_open, intake_close;
 	double transfer_area, exhaust_area, intake_area, crankcase_volume, oil_ratio;
 	int intake_type;
-	double crank_radius;
+	double crank_radius, wall_temp;
 	double tank_afr, tank_lhv;
 };
 
@@ -169,7 +169,7 @@ PackedFloat64Array TwoStrokeKernel::advance(PackedFloat64Array state, const Pack
 		double intake_p, double intake_temp, double ign_phi, bool running, double tank_afr, double tank_lhv, double lambda,
 		bool spark, bool limiter_cut, double p_ex, double t_ex) {
 	(void)running; // advance takes it but never reads it
-	if (state.size() < S_SIZE || cfg.size() < C_SIZE) {
+	if (state.size() < S_SIZE || cfg.size() < C_WALL_TEMP) {
 		return state;
 	}
 	const double *k = cfg.ptr();
@@ -194,6 +194,7 @@ PackedFloat64Array TwoStrokeKernel::advance(PackedFloat64Array state, const Pack
 	c.oil_ratio = k[C_OIL_RATIO];
 	c.intake_type = (int)k[C_INTAKE_TYPE];
 	c.crank_radius = k[C_CRANK_RADIUS];
+	c.wall_temp = cfg.size() > C_WALL_TEMP ? k[C_WALL_TEMP] : WALL_TEMP;
 	c.tank_afr = tank_afr;
 	c.tank_lhv = tank_lhv;
 
@@ -239,7 +240,8 @@ PackedFloat64Array TwoStrokeKernel::advance(PackedFloat64Array state, const Pack
 	const double sdt = dt / steps;
 	// The flame takes about the same time in milliseconds whatever the speed, so the burn covers more crank degrees the
 	// faster the engine turns. Mirrors TwoStrokeCylinder.advance: burn_duration_deg(abs(dphi) / dt * 60 / TAU).
-	const double rpm_now = dt > 0.0 ? std::fabs(dphi) / dt * 60.0 / (2.0 * PI_) : 0.0;
+	// dphi is in degrees: deg/s over 360 is rev/s (dividing by 2 pi read 57 times the real speed)
+	const double rpm_now = dt > 0.0 ? std::fabs(dphi) / dt / 360.0 * 60.0 : 0.0;
 	const double burn_deg = burn_duration_deg(rpm_now);
 	double work = 0.0;
 	double drawn = 0.0; // air the intake manifold supplies: what the GDScript returns as Vector2.y
@@ -401,9 +403,10 @@ PackedFloat64Array TwoStrokeKernel::advance(PackedFloat64Array state, const Pack
 		// 6. Wall heat transfer
 		double liner = (next_vol - c.clearance) / c.piston_area;
 		double wall_area = 2.0 * c.piston_area + PI_ * c.bore * maxf(liner, 0.0);
-		double w = std::fabs(phi * PI_ / 180.0); // rough crank speed estimate
+		// crank speed, rad/s: phi is the unwrapped crank angle, so |phi| is not a speed (see TwoStrokeCylinder.advance)
+		double w = sdt > 0.0 ? std::fabs(sd) * PI_ / 180.0 / sdt : 0.0;
 		double h_wall = WALL_HEAT * std::pow(maxf(w, 1.0) / WALL_REF_W, 0.8);
-		double q_loss = h_wall * wall_area * (temp - WALL_TEMP) * sdt;
+		double q_loss = h_wall * wall_area * (temp - c.wall_temp) * sdt;
 		wall_loss_j += q_loss;
 		u -= q_loss;
 
@@ -416,7 +419,7 @@ PackedFloat64Array TwoStrokeKernel::advance(PackedFloat64Array state, const Pack
 
 		// Cycle work integral
 		double dtheta = sd * PI_ / 180.0;
-		work += (pressure - P0) * dv;
+		work += pressure * dv + crankcase_pressure * cc_dv; // the piston has the cylinder above it and the crankcase below
 		// Inertia torque (the crank throw is half the stroke; the member crank_radius stayed at 0.0, so this term used
 		// to multiply by zero and the two-stroke had no rod inertia in its work integral at all)
 		const double crank_r = c.stroke * 0.5;

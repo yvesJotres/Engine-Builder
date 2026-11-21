@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace engine_sim {
 
@@ -27,6 +28,7 @@ constexpr double RAM_AIR_RECOVERY = 0.15;
 
 struct IntakeSpec {
     bool electric_compressor = false;
+    bool mechanical_blower = false; // crank-driven: the geometry compressor does not model it yet
     std::string compressor_map_id; // empty = no map
     double max_boost_ratio = 1.0;
     double compressor_battery_wh = 40.0;
@@ -40,7 +42,33 @@ struct IntakeSpec {
     double intake_area_scale = 1.0;
     double throttle_bore_mm = 30.0;
     int throttle_count = 1;
+    bool individual_throttles = false;  // one throttle body per cylinder (see EngineSpec.individual_throttles)
+    double throttle_body_length_mm = 40.0;
+    int cylinders = 1;
     double manifold_volume_scale = 1.0;
+    // Compressor geometry (EngineSpec.compressor_*): 0 (backsweep -1) = not given; used only when all are given.
+    double compressor_exducer_mm = 0.0;
+    double compressor_exit_blade_height_mm = 0.0;
+    double compressor_backsweep_deg = -1.0;
+    double compressor_slip_factor = 0.0;
+    double compressor_efficiency = 0.0;
+    double compressor_inducer_area_mm2 = 0.0;
+    int compressor_count = 0;
+    // Charge cooler (0 = none): outlet = inlet - effectiveness x (inlet - ambient); pressure_drop is the share of the boost pressure rise it loses.
+    double intercooler_effectiveness = 0.0;
+    double intercooler_pressure_drop = 0.0;
+
+    int geometry_count() const {
+        return (compressor_exducer_mm > 0.0) + (compressor_exit_blade_height_mm > 0.0) + (compressor_backsweep_deg >= 0.0) +
+               (compressor_slip_factor > 0.0) + (compressor_efficiency > 0.0) + (compressor_inducer_area_mm2 > 0.0) +
+               (compressor_count > 0);
+    }
+    bool has_geometry() const {
+        return geometry_count() == 7 && compressor_backsweep_deg < 90.0 && compressor_slip_factor <= 1.0 &&
+               compressor_efficiency <= 1.0;
+    }
+    // The geometry compressor runs only when no map and no electric drive take the job.
+    bool uses_geometry() const { return !electric_compressor && !mechanical_blower && compressor_map_id.empty() && has_geometry(); }
 };
 
 struct IntakeModel {
@@ -51,6 +79,10 @@ struct IntakeModel {
     double compressor_charge = 1.0;
     double compressor_load = 0.0;
     double ram_air_boost = 1.0;
+    double plate_inflow = 0.0;              // kg/s through the throttle in the last manifold_update (the carburettor's venturi air)
+    double bypass_inflow = 0.0;             // kg/s through the idle bypass in the last manifold_update
+    double supply_pa = intake::P0;          // pressure in front of the throttle in the last manifold_update, Pa
+    double charge_temp_k = intake::T0;      // air temperature at the manifold inlet: compressor outlet, after the cooler, K
     double exhaust_pa = intake::P0;         // exhaust pressure at the turbine inlet, Pa; set by the sim each step
 
     // Compressor state, written by turbo::update_map
@@ -71,6 +103,16 @@ struct IntakeModel {
 
     // Compressible mass flow through an orifice from atmosphere into the manifold, kg/s.
     double orifice(double area, double upstream_pressure = intake::P0) const;
+    // One step with a throttle body per cylinder: drawn_each is the air each cylinder took from its own body, kg/s. Port of EngineAir.individual_update.
+    // The boost, the cooler and the ram air are worked out as in manifold_update; each body is then a small volume between its butterfly and its runner,
+    // solved implicitly. `pressure` becomes the mean of the bodies.
+    void individual_update(double dt, double throttle, const std::vector<double> &drawn_each, const IntakeSpec *spec, double rpm = 0.0,
+                           bool engine_running = true, double bike_speed_ms = 0.0);
+    std::vector<double> node_pressure;     // the pressure after each cylinder's butterfly, Pa (empty for a shared manifold)
+    std::vector<double> each;              // the air each cylinder drew in the last step, set by individual_update for manifold_update to use
+    double flow_between(double area, double upstream, double downstream) const; // signed: negative when the downstream pressure is the higher
+    double orifice_between(double area, double up, double down) const;
+    void step_throttle_bodies(double dt, double throttle, double supply, double area_scale, const IntakeSpec &spec);
 };
 
 } // namespace engine_sim

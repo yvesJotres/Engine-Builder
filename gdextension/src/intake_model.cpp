@@ -16,6 +16,8 @@ double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? h
 void IntakeModel::setup(const IntakeSpec &spec, std::shared_ptr<const CompressorMap> map) {
     if (!spec.compressor_map_id.empty()) {
         compressor_map = std::move(map);
+    }
+    if (!spec.compressor_map_id.empty() || spec.uses_geometry()) {
         compressor_speed_rpm = 0.0;
         compressor_pr = 1.0;
         compressor_eff = 0.7;
@@ -34,18 +36,24 @@ void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s,
     double area_scale = 1.0;
 
     if (spec != nullptr) {
-        double speed_factor = clampd((rpm - 1500.0) / 3500.0, 0.0, 1.0);
         compressor_load = 0.0;
 
         if (!spec->compressor_map_id.empty()) {
             // Map-based compressor model
             turbo::update_map(*this, dt, *spec, drawn_scaled, throttle, engine_running);
             target_boost = compressor_pr;
-            speed_factor = 1.0; // map handles speed dependence
+        } else if (spec->uses_geometry()) {
+            // Compressor from the preset's own geometry, on the shaft energy balance
+            turbo::update_geometry(*this, dt, *spec, drawn_scaled);
+            target_boost = compressor_pr;
         } else {
-            // Legacy electric compressor model
-            const double available = clampd(compressor_charge / 0.1, 0.0, 1.0);
+            // Only a motor-driven compressor has a battery. Its pressure ratio is the configured one: it needs no shaft inertia,
+            // the drive holds the pressure independent of engine speed, and the battery pays for the compression work. A turbo or a
+            // crank-driven blower draws nothing from a battery, so nothing here may limit it (the charge used to gate every
+            // map-less engine's boost: the H2R's blower lost all of it within two seconds).
+            double available = 1.0;
             if (spec->electric_compressor) {
+                available = clampd(compressor_charge / 0.1, 0.0, 1.0);
                 // Stopped, the motor is off. Running, it holds the configured pressure ratio until the battery runs low,
                 // and then it can only hold what charge is left.
                 target_boost = engine_running
@@ -53,17 +61,22 @@ void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s,
                     : 1.0;
             }
             compressor_load = engine_running ? clampd(throttle, 0.0, 1.0) * available : 0.0;
-            speed_factor = engine_running ? available : 0.0;
-            const double draw = compressor_load * std::max(spec->compressor_power_w, 0.0);
-            const double charging = engine_running ? std::max(spec->compressor_charge_w, 0.0) : 0.0;
-            compressor_charge = clampd(
-                compressor_charge + (charging - draw) * dt / (std::max(spec->compressor_battery_wh, 0.1) * 3600.0),
-                0.0, 1.0);
+            if (spec->electric_compressor) {
+                // at full load the drive takes its rated electrical power; at part load it takes less
+                const double draw = compressor_load * std::max(spec->compressor_power_w, 0.0);
+                const double charging = engine_running ? std::max(spec->compressor_charge_w, 0.0) : 0.0;
+                compressor_charge = clampd(
+                    compressor_charge + (charging - draw) * dt / (std::max(spec->compressor_battery_wh, 0.1) * 3600.0),
+                    0.0, 1.0);
+            }
         }
 
-        if (spec->compressor_map_id.empty() && !spec->electric_compressor) {
-            // Legacy boost spool for non-map turbos
-            target_boost += std::max(spec->max_boost_ratio - 1.0, 0.0) * speed_factor * clampd(throttle, 0.0, 1.0);
+        if (spec->compressor_map_id.empty() && !spec->electric_compressor && !spec->uses_geometry()) {
+            // A turbo or blower without a compressor map has no spool model: it is at its configured boost whenever the engine runs
+            // and the throttle is open, and follows the throttle with the configured time constant. (There was an engine-speed ramp
+            // here, from 1,500 to 5,000 rpm, but it was overwritten for every engine and its two speeds were not sourced: removed.)
+            const double running = engine_running ? 1.0 : 0.0;
+            target_boost += std::max(spec->max_boost_ratio - 1.0, 0.0) * running * clampd(throttle, 0.0, 1.0);
             boost_ratio += (target_boost - boost_ratio) *
                            (1.0 - std::exp(-dt / std::max(spec->boost_spool_time, 0.01)));
         } else {
@@ -84,17 +97,101 @@ void IntakeModel::manifold_update(double dt, double throttle, double drawn_kg_s,
         ram_air_boost = 1.0;
     }
 
-    const double supply_pressure = intake::P0 * boost_ratio * ram_air_boost;
+    // The compressor heats the air: the outlet temperature follows from the pressure ratio and the compressor's efficiency. Without an
+    // efficiency the isentropic rise is used, which is the least heating any compressor can give (a lower bound). A cooler then takes
+    // its effectiveness of the way back to ambient and costs a share of the boost pressure.
+    double effective_boost = boost_ratio;
+    charge_temp_k = intake::T0;
+    if (spec != nullptr && boost_ratio > 1.0) {
+        const double eta = (spec->compressor_efficiency > 0.0 && spec->compressor_efficiency <= 1.0) ? spec->compressor_efficiency : 1.0;
+        charge_temp_k = intake::T0 * (1.0 + (std::pow(boost_ratio, (intake::GAMMA - 1.0) / intake::GAMMA) - 1.0) / eta);
+        if (spec->intercooler_effectiveness > 0.0) {
+            charge_temp_k -= std::min(spec->intercooler_effectiveness, 1.0) * (charge_temp_k - intake::T0);
+            effective_boost = 1.0 + (boost_ratio - 1.0) * (1.0 - std::min(std::max(spec->intercooler_pressure_drop, 0.0), 1.0));
+        }
+    }
+    const double supply_pressure = intake::P0 * effective_boost * ram_air_boost;
+    if (!each.empty() && spec != nullptr) {
+        supply_pa = supply_pressure;
+        step_throttle_bodies(dt, throttle, supply_pressure, area_scale, *spec);
+        each.clear();
+        return;
+    }
     double inlet_area = intake::THROTTLE_AREA;
     if (spec != nullptr) {
         const double r = std::max(spec->throttle_bore_mm, 1.0) * 0.0005;
         inlet_area = kPi * std::pow(r, 2.0) * std::max(spec->throttle_count, 1);
     }
     const double plate_area = inlet_area * area_scale * (1.0 - std::cos(clampd(throttle, 0.0, 1.0) * kPi / 2.0));
-    const double inflow = orifice(plate_area, supply_pressure) + orifice(bypass_area, supply_pressure);
-    pressure = clampd(pressure + intake::R_AIR * intake::T0 / (intake::MANIFOLD_VOLUME * volume_scale) *
+    plate_inflow = orifice(plate_area, supply_pressure);
+    bypass_inflow = orifice(bypass_area, supply_pressure);
+    supply_pa = supply_pressure;
+    const double inflow = plate_inflow + bypass_inflow;
+    pressure = clampd(pressure + intake::R_AIR * charge_temp_k / (intake::MANIFOLD_VOLUME * volume_scale) *
                                      (inflow - drawn_scaled) * dt,
                       intake::MIN_PRESSURE, supply_pressure);
+}
+
+void IntakeModel::individual_update(double dt, double throttle, const std::vector<double> &drawn_each, const IntakeSpec *spec, double rpm,
+                                    bool engine_running, double bike_speed_ms) {
+    double total = 0.0;
+    for (double q : drawn_each) {
+        total += q;
+    }
+    each = drawn_each;
+    manifold_update(dt, throttle, total, spec, rpm, engine_running, bike_speed_ms);
+}
+
+namespace {
+constexpr double FLOW_PROBE_PA = 50.0; // Pa, the step of the finite difference that linearises the orifice flow
+}
+
+void IntakeModel::step_throttle_bodies(double dt, double throttle, double supply, double area_scale, const IntakeSpec &spec) {
+    const size_t n = each.size();
+    const double bore_r = std::max(spec.throttle_bore_mm, 1.0) * 0.0005;
+    const double body_area = kPi * bore_r * bore_r;
+    const double plate_area = body_area * area_scale * (1.0 - std::cos(clampd(throttle, 0.0, 1.0) * kPi / 2.0));
+    const double bypass_each = bypass_area / double(n);
+    const double c = intake::R_AIR * charge_temp_k / (body_area * std::max(spec.throttle_body_length_mm, 1.0) * 0.001);
+    if (node_pressure.size() != n) {
+        node_pressure.assign(n, pressure);
+    }
+    double plate_sum = 0.0, bypass_sum = 0.0, mean = 0.0;
+    for (size_t i = 0; i < n; i++) {
+        const double p = node_pressure[i];
+        const double fp0 = flow_between(plate_area, supply, p);
+        const double fb0 = flow_between(bypass_each, supply, p);
+        const double fp1 = flow_between(plate_area, supply, p + FLOW_PROBE_PA);
+        const double fb1 = flow_between(bypass_each, supply, p + FLOW_PROBE_PA);
+        const double slope = (fp1 + fb1 - fp0 - fb0) / FLOW_PROBE_PA;
+        const double pn = std::max(p + dt * c * (fp0 + fb0 - each[i]) / (1.0 - dt * c * slope), intake::MIN_PRESSURE);
+        const double d = pn - p;
+        plate_sum += fp0 + (fp1 - fp0) / FLOW_PROBE_PA * d;
+        bypass_sum += fb0 + (fb1 - fb0) / FLOW_PROBE_PA * d;
+        node_pressure[i] = pn;
+        mean += pn;
+    }
+    pressure = mean / double(n);
+    plate_inflow = plate_sum;
+    bypass_inflow = bypass_sum;
+}
+
+double IntakeModel::flow_between(double area, double upstream, double downstream) const {
+    return downstream <= upstream ? orifice_between(area, upstream, downstream) : -orifice_between(area, downstream, upstream);
+}
+
+double IntakeModel::orifice_between(double area, double up, double down) const {
+    const double pr = down / up;
+    if (pr >= 1.0 || area <= 0.0) {
+        return 0.0;
+    }
+    const double g = intake::GAMMA;
+    const double k = intake::CD * area * up / std::sqrt(intake::R_AIR * charge_temp_k);
+    const double critical = std::pow(2.0 / (g + 1.0), g / (g - 1.0));
+    if (pr <= critical) {
+        return k * std::sqrt(g * std::pow(2.0 / (g + 1.0), (g + 1.0) / (g - 1.0)));
+    }
+    return k * std::sqrt(2.0 * g / (g - 1.0) * (std::pow(pr, 2.0 / g) - std::pow(pr, (g + 1.0) / g)));
 }
 
 // Compressible mass flow through an orifice from atmosphere into the manifold, kg/s.
@@ -104,7 +201,7 @@ double IntakeModel::orifice(double area, double upstream_pressure) const {
         return 0.0;
     }
     const double g = intake::GAMMA;
-    const double k = intake::CD * area * upstream_pressure / std::sqrt(intake::R_AIR * intake::T0);
+    const double k = intake::CD * area * upstream_pressure / std::sqrt(intake::R_AIR * charge_temp_k);
     const double critical = std::pow(2.0 / (g + 1.0), g / (g - 1.0));
     if (pr <= critical) {
         return k * std::sqrt(g * std::pow(2.0 / (g + 1.0), (g + 1.0) / (g - 1.0)));

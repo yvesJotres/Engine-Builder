@@ -26,6 +26,11 @@ public:
 	double port_temperature(int cylinder_index) const;
 	void apply_valve(int cylinder_index, double mdot, double power);
 	void add_energy(int cylinder_index, double joules);
+	void mark_unlit(int cylinder_index, double charge_kg, double q_per_kg);
+	double unlit_kg() const;
+	double burned_j() const;
+	double vented_kg() const;
+	void set_flame_speed(double v);
 	double station_pressure(int pipe_index) const;
 	double tail_volume_flow() const;
 	PackedFloat32Array take_flow();

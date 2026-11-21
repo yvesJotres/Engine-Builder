@@ -54,6 +54,12 @@ const INTAKE_HZ := 1400.0 # the intake honk, brighter than the muffled exhaust b
 # MAX_DB caps the near field, so the engine is level inside 1.27 m and 1/r from there out; MAX_DISTANCE is Godot's
 # linear cull to silence, placed 100x the reference (40 dB down, 180 m) so it never warps the audible curve.
 const UNIT_SIZE := 18.0
+const SoundTone := preload("res://scripts/audio/sound_tone.gd")
+# Engine-borne sound against distance, pressure ~ r^-ENGINE_MIC_EXPONENT. Two recordings of the same Ninja 300 idle, the mic 0.15 m from the engine and about 1 m away at
+# the exhaust, differ in their engine-borne 1 to 4 kHz level by at least 25 to 29 dB; 1/r gives 16 dB over that ratio of distances, so the exponent is at least 1.8. The distances are
+# estimates (not measured), so this is an estimate too: 2.0.
+const ENGINE_MIC_EXPONENT := 2.0
+const MIC_REFERENCE_M := 1.1 # m, the listener distance the source levels are tuned at: the camera sits about 11 scene units (1.1 m) off the engine
 const MAX_DB := 3.0
 const MAX_DISTANCE := SpatialFalloff.CULL_FACTOR * UNIT_SIZE
 
@@ -76,6 +82,15 @@ var _rasp_scale := 1.0 # from the panel: multiplies the rasp noise level
 var _intake_scale := 1.0 # from the panel: multiplies the intake noise level
 var _intake_a := 0.0
 var _ir := PackedFloat32Array()
+var _ir_amount := 1.0 # panel: how much of a measured exhaust IR is played (1) against the plain pulse (0)
+var _tone := SoundTone.new() # panel: low and high shelf on the final mix
+var _tone_on := false
+var _mic_exhaust := 1.0 # linear gain of the exhaust outlet at the listener, against the tuned listener distance
+var _mic_engine := 1.0 # the same for the engine-borne sources (intake, valvetrain, mechanical, driveline), which sit at the engine
+var _ir_gain := 1.0 # measured IR only: 1 / its energy, so the IR leaves the excitation's broadband power unchanged (the loader's sum-abs scaling would make a resonant IR several times quieter)
+var _layout: ExhaustLayout = null # what setup was given, so the IR can be rebuilt when the picker changes it
+var _ir_path := "" # the exhaust_ir_path the current _ir was loaded for
+var _ir_measured := false # a measured per-bike IR (exhaust_ir_path) is the whole exhaust body: it already holds the direct sound, so nothing bypasses it
 var _conv: Object = null # AudioConvolver, the native full-rate convolution; null falls back to the GDScript kernel
 var _hist := PackedFloat32Array()
 var _hp := 0
@@ -99,6 +114,7 @@ var _layers := LayerBank.new() # valve tick, bottom end, driveline, turbo and kn
 
 func setup(_spec: EngineSpec, layout: ExhaustLayout = null) -> void:
 	stop()
+	_layout = layout
 	_flow = PackedFloat32Array()
 	_intake_flow = PackedFloat32Array()
 	_intake_read = 0
@@ -119,18 +135,8 @@ func setup(_spec: EngineSpec, layout: ExhaustLayout = null) -> void:
 	# The leveler sets the loudness. Volume flow already grows with displacement, and scaling by it
 	# again pushed a large engine past the clipper, which turned the firing ripple into a buzz.
 	_flow_scale = ExhaustSound.BASE_FLOW_SCALE
-	_ir = _load_ir(_spec, layout)
-	if OS.has_feature("mobile") and _ir.size() > MOBILE_TAPS:
-		# Fade the cut end into silence over the last 64 samples, so truncating cannot click.
-		var cut := _ir.slice(0, MOBILE_TAPS)
-		var fade := mini(64, MOBILE_TAPS)
-		for i in fade:
-			cut[MOBILE_TAPS - fade + i] *= float(fade - i) / float(fade)
-		_ir = cut
 	_conv = null
-	if ClassDB.class_exists("AudioConvolver"):
-		_conv = ClassDB.instantiate("AudioConvolver")
-		_conv.set_ir(_ir)
+	_reload_ir(_spec)
 	_hist = PackedFloat32Array()
 	_hist.resize(_fallback_taps())
 	_hp = 0
@@ -147,7 +153,25 @@ func setup(_spec: EngineSpec, layout: ExhaustLayout = null) -> void:
 	unit_size = UNIT_SIZE
 	max_db = MAX_DB
 	max_distance = MAX_DISTANCE
-	attenuation_filter_cutoff_hz = 5000.0
+	# No Godot distance filter: its default is a -24 dB shelf above 5 kHz that closes with distance, thousands of times the real
+	# air absorption (about 0.03 dB/m at 5 kHz, ISO 9613-1), so it dulled the engine long before 1/r made it quiet.
+	attenuation_filter_db = 0.0
+
+
+# Puts the listener (or a microphone) at a distance from each source. A point source's pressure falls as 1/r (SpatialFalloff), so a source
+# nearer than MIC_REFERENCE_M is louder against the rest, and a source farther is quieter. exhaust_m: mic to the tailpipe mouth; engine_m: mic to the
+# engine, where the intake, valvetrain, mechanical and driveline sounds come from. A distance of 0 or less leaves that source at the tuned level.
+func set_mic(exhaust_m: float, engine_m: float, reference_m: float = MIC_REFERENCE_M) -> void:
+	_mic_exhaust = mic_gain(exhaust_m, reference_m)
+	_mic_engine = mic_gain(engine_m, reference_m, ENGINE_MIC_EXPONENT)
+
+
+# exponent 1 is the free-field point source (SpatialFalloff). The engine is not a point: the valve gear, chain and gears are spread over the casing and shadowed
+# by it, and the recordings fall faster than 1/r (see ENGINE_MIC_EXPONENT).
+static func mic_gain(distance_m: float, reference_m: float = MIC_REFERENCE_M, exponent: float = 1.0) -> float:
+	if distance_m <= 0.0:
+		return 1.0
+	return db_to_linear(exponent * SpatialFalloff.free_field_db(distance_m, reference_m))
 
 
 func push_flow(samples: PackedFloat32Array) -> void:
@@ -174,6 +198,8 @@ func set_cylinders(_cylinders: Array[Cylinder]) -> void:
 
 # The sound levels from the panel. Called at setup and whenever the panel changes, so the sliders work while the engine runs.
 func apply_levels(spec: EngineSpec) -> void:
+	if spec.exhaust_ir_path != _ir_path:
+		_reload_ir(spec)
 	_rasp_scale = spec.sound_rasp
 	_intake_scale = spec.sound_intake
 	if _layers != null:
@@ -183,6 +209,37 @@ func apply_levels(spec: EngineSpec) -> void:
 		_layers.set_scale("driveline", spec.sound_driveline)
 		_layers.set_scale("turbo", spec.sound_turbo)
 		_layers.set_scale("knock", spec.sound_knock)
+	set_mic(spec.sound_mic_exhaust_m, spec.sound_mic_engine_m)
+	_ir_amount = spec.sound_ir_amount
+	_tone.set_gains(spec.sound_tone_low_db, spec.sound_tone_high_db, RATE)
+	_tone_on = _tone.active()
+
+
+# Loads the IR for spec.exhaust_ir_path ("" builds one from the pipe layout) and the gain that goes with it. Called by setup and, when the picker changes the path, by apply_levels.
+func _reload_ir(spec: EngineSpec) -> void:
+	_ir = _load_ir(spec, _layout)
+	_ir_path = spec.exhaust_ir_path
+	_ir_measured = _ir_path != ""
+	if OS.has_feature("mobile") and _ir.size() > MOBILE_TAPS:
+		# Fade the cut end into silence over the last 64 samples, so truncating cannot click.
+		var cut := _ir.slice(0, MOBILE_TAPS)
+		var fade := mini(64, MOBILE_TAPS)
+		for i in fade:
+			cut[MOBILE_TAPS - fade + i] *= float(fade - i) / float(fade)
+		_ir = cut
+	_ir_gain = 1.0
+	if _ir_measured:
+		var energy := 0.0
+		for tap in _ir:
+			energy += tap * tap
+		_ir_gain = 1.0 / sqrt(maxf(energy, 1.0e-12))
+	if _conv == null and ClassDB.class_exists("AudioConvolver"):
+		_conv = ClassDB.instantiate("AudioConvolver")
+	if _conv != null:
+		_conv.set_ir(_ir)
+	_hist = PackedFloat32Array()
+	_hist.resize(_fallback_taps())
+	_hp = 0
 
 
 func set_conditions(lambda: float, egt_c: float, backpressure_pa: float) -> void:
@@ -216,13 +273,17 @@ func render(frames: int) -> PackedVector2Array:
 			whine_hz = clampf(whine_hz, 100.0, RATE * 0.45)
 			_compressor_phase = fposmod(_compressor_phase + TAU * whine_hz / RATE, TAU)
 			whine = sin(_compressor_phase) * compressor_load * 0.012
-		direct[i] = intake + whine + layer_mix[i]
+		direct[i] = (intake + whine + layer_mix[i]) * _mic_engine
 	var wet := _convolve(body)
 	for i in frames:
 		# Keep a small direct edge alongside the convolved body.
-		var mix := wet[i] * WET + body[i] * (1.0 - WET) + body[i] * 0.40
+		var plain := wet[i] * WET + body[i] * (1.0 - WET) + body[i] * 0.40
+		var measured := wet[i] * _ir_gain * _ir_amount + body[i] * (1.0 - _ir_amount)
+		var mix := (measured if _ir_measured else plain) * _mic_exhaust
 		var sample := exh.shape(mix + direct[i], drive.running)
-		sample += _pop_sample() # the bang sits on top of the shaped note, after the shaper's gain
+		if _tone_on:
+			sample = _tone.process(sample)
+		sample += _pop_sample() * _mic_exhaust # the bang sits on top of the shaped note, after the shaper's gain
 		_delay[_dp] = sample
 		var side := _delay[(_dp + 18) % 32]
 		_dp = (_dp + 1) % 32

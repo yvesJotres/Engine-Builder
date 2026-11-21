@@ -11,6 +11,9 @@ extends RefCounted
 const SECTION_FRACTIONS := [0.4, 0.2, 0.3, 0.1] # share of the total length in each section
 const SECTION_NAMES := ["diffuser", "baffle", "convergent", "stinger"]
 const SIDE_X := -1.4 # scene units, where the chamber runs back alongside the bike, clear of the rear tyre
+# How far below the port the chamber runs back, scene units. The diffuser swells to 0.8 beside the clutch cover (up to y 0.41 on the
+# RD350), so its axis sits low enough for the belly to pass under the cover; the path length is refitted, so the physics is unchanged.
+const DROP := 2.1
 const FIT_STEPS := 40 # bisection steps when fitting the path to the length
 
 
@@ -41,9 +44,9 @@ static func add_to(layout: ExhaustLayout, port: Vector3, cyl: int, length_m: flo
 		return ExhaustLayout._spline([
 			port,
 			port + Vector3(0.0, -0.5, 0.35),
-			Vector3(mid_x, port.y - 1.0, port.z - 0.3),
-			Vector3(lane, port.y - 1.3, port.z - e * 0.5),
-			Vector3(lane, port.y - 1.3, port.z - e),
+			Vector3(mid_x, port.y - DROP, port.z - 0.3),
+			Vector3(lane, port.y - DROP, port.z - e * 0.5),
+			Vector3(lane, port.y - DROP, port.z - e),
 		])
 	var lo := 0.0
 	var hi := 200.0

@@ -12,11 +12,24 @@ const T0 := 300.0
 const CELL_M := 0.24
 const AUDIO_RATE := 44100.0
 const CFL := 0.85
+# Unlit fresh charge in the pipe (a quickshifter's spark cut, a missed spark): carried as a scalar with the gas (_rf, kg of charge per m3; _rq, its heat of
+# combustion per m3) and burnt as a turbulent deflagration. The unlit charge leaves the valve with the exhaust gas, so the mass is already in the cell; the
+# scalar only marks which part of it can burn.
+const FLAMMABLE_CHARGE_FRACTION := 0.5 # the charge must be at least this share of the cell's gas: diluted with burnt gas the oxygen falls under the limiting oxygen concentration (about 11 vol percent for hydrocarbons, NFPA 69) at about this share
+const IGNITION_K := 900.0 # K, the cell gas temperature at which a flammable cell lights (the hot blowdown of a fired cylinder mixing into the charge); an estimate, the same figure the cylinder used for its wall
+const DEFAULT_FLAME_SPEED := 30.0 # m/s, the turbulent flame speed through the pulsating exhaust gas; an estimate (laminar gasoline-air is 0.4 m/s, turbulence multiplies it by tens)
 
 var _n := 0
 var _rho := PackedFloat32Array()
 var _ru := PackedFloat32Array()
 var _re := PackedFloat32Array()
+var _rf := PackedFloat32Array() # unlit charge density, kg/m3
+var _rq := PackedFloat32Array() # the heat that charge releases burning, J/m3
+var _d_rf := PackedFloat32Array()
+var _d_rq := PackedFloat32Array()
+var flame_speed := DEFAULT_FLAME_SPEED # m/s, settable so the sensitivity of the bang to this estimate can be measured (the simulator uses the default)
+var vented_kg := 0.0 # unlit charge that left through the open end of the tailpipe unburnt, kg (it burns outside as the flame at the pipe mouth)
+var burned_j := 0.0 # heat released by deflagration since the solver was built, J (for the energy balance and to count backfires)
 var _area := PackedFloat32Array()
 var _dx := PackedFloat32Array()
 var _loss := PackedFloat32Array()
@@ -96,6 +109,14 @@ func build(layout: ExhaustLayout) -> void:
 	_rho.resize(total)
 	_ru.resize(total)
 	_re.resize(total)
+	_rf.resize(total)
+	_rf.fill(0.0)
+	_rq.resize(total)
+	_rq.fill(0.0)
+	_d_rf.resize(total)
+	_d_rq.resize(total)
+	burned_j = 0.0
+	vented_kg = 0.0
 	var rho0 := P0 / (R * T0)
 	var e0 := P0 / ((GAMMA - 1.0) * rho0)
 	for i in total:
@@ -139,6 +160,24 @@ func apply_valve(cylinder_index: int, mdot: float, power: float) -> void:
 		return
 	_mdot[cylinder_index] = mdot
 	_power[cylinder_index] = power
+
+
+# Marks `charge_kg` of unlit fresh charge (fuel and its air) in the port cell of a cylinder; each kg releases q_per_kg joules burning.
+func mark_unlit(cylinder_index: int, charge_kg: float, q_per_kg: float) -> void:
+	var cell := _port_cell(cylinder_index)
+	if cell < 0 or charge_kg <= 0.0:
+		return
+	var volume := maxf(_area[cell] * _dx[cell], 1e-8)
+	_rf[cell] += charge_kg / volume
+	_rq[cell] += charge_kg * q_per_kg / volume
+
+
+# Unlit charge still in the pipe, kg.
+func unlit_kg() -> float:
+	var total := 0.0
+	for i in _n:
+		total += _rf[i] * _area[i] * _dx[i]
+	return total
 
 
 func add_energy(cylinder_index: int, joules: float) -> void:
@@ -282,6 +321,8 @@ func _step(dt: float) -> void:
 	_d_rho.fill(0.0)
 	_d_ru.fill(0.0)
 	_d_re.fill(0.0)
+	_d_rf.fill(0.0)
+	_d_rq.fill(0.0)
 	var gm1 := GAMMA - 1.0
 	for f in _nf:
 		var l := _fl[f]
@@ -292,6 +333,8 @@ func _step(dt: float) -> void:
 		var fm: float
 		var fu: float
 		var fe: float
+		var fs := 0.0 # the unlit-charge fluxes ride on the mass flux, upwind
+		var fq := 0.0
 		if kind == 1:
 			var c_l := sqrt(GAMMA * p_l / rho_l)
 			fm = 0.0
@@ -304,6 +347,10 @@ func _step(dt: float) -> void:
 			fm = rho_face * u_l
 			fu = fm * u_l + P0
 			fe = fm * h_face
+			if fm > 0.0:
+				fs = fm * _rf[l] / rho_l
+				fq = fm * _rq[l] / rho_l
+				vented_kg += fs * dt * _area[l]
 		else:
 			var r := _fr[f]
 			var rho_r := maxf(_rho[r], 1.0e-6)
@@ -321,12 +368,20 @@ func _step(dt: float) -> void:
 			var fz_r := fx_r * h_r
 			var s := maxf(absf(u_l) + sqrt(GAMMA * p_l / rho_l), absf(u_r) + sqrt(GAMMA * p_r / rho_r))
 			fm = 0.5 * (fx_l + fx_r) - 0.5 * s * (rho_r - rho_l)
+			if fm >= 0.0: # the unlit charge goes with the mass flux, upwind
+				fs = fm * _rf[l] / rho_l
+				fq = fm * _rq[l] / rho_l
+			else:
+				fs = fm * _rf[r] / rho_r
+				fq = fm * _rq[r] / rho_r
 			fu = 0.5 * (fy_l + fy_r) - 0.5 * s * (rho_r * u_r - rho_l * u_l)
 			fe = 0.5 * (fz_l + fz_r) - 0.5 * s * (e_r - e_l)
 			var sr := _sr[f] * dt
 			_d_rho[r] += fm * sr
 			_d_ru[r] += fu * sr
 			_d_re[r] += fe * sr
+			_d_rf[r] += fs * sr
+			_d_rq[r] += fq * sr
 			# The flux crosses the narrower pipe. The step wall holds the rest of the wider pipe,
 			# so a pipe at rest stays at rest instead of pumping itself up to the pressure clamp.
 			var wide_l := _area[l]
@@ -340,6 +395,8 @@ func _step(dt: float) -> void:
 		_d_rho[l] += fm * sl
 		_d_ru[l] += fu * sl
 		_d_re[l] += fe * sl
+		_d_rf[l] += fs * sl
+		_d_rq[l] += fq * sl
 	# A collector has one upstream pressure face, not one full-area face for
 	# each header. Per-branch wall corrections above otherwise count the same
 	# parent pressure multiple times and accelerate gas even at uniform rest.
@@ -352,6 +409,8 @@ func _step(dt: float) -> void:
 		_rho[i] += _d_rho[i]
 		_ru[i] += _d_ru[i]
 		_re[i] += _d_re[i]
+		_rf[i] = maxf(_rf[i] + _d_rf[i], 0.0)
+		_rq[i] = maxf(_rq[i] + _d_rq[i], 0.0)
 	for cyl in _mdot.size():
 		var cell := _port_cell(cyl)
 		if cell < 0:
@@ -368,6 +427,22 @@ func _step(dt: float) -> void:
 		_re[cell] += energy_in * dt / volume
 		var inflow := _mdot[cyl] / maxf(_rho[cell] * _area[cell], 1.0e-8)
 		_ru[cell] += _mdot[cyl] * inflow * dt / volume
+	# deflagration: a cell whose gas is flammable and hot enough burns its charge at the flame speed (one cell's length over the speed), the heat going
+	# straight into the gas energy; the neighbours then heat past the ignition temperature in their turn, which is how the flame travels
+	for i in _n:
+		if _rf[i] <= 1.0e-9:
+			continue
+		var rho_b := maxf(_rho[i], 1.0e-6)
+		var u_b := _ru[i] / rho_b
+		var p_b := maxf(gm1 * (_re[i] - 0.5 * rho_b * u_b * u_b), 200.0)
+		if _rf[i] / rho_b >= FLAMMABLE_CHARGE_FRACTION and p_b / (rho_b * R) >= IGNITION_K:
+			var share := minf(dt * flame_speed / _dx[i], 1.0)
+			var burnt := _rf[i] * share
+			var heat := _rq[i] * share
+			_re[i] += heat
+			_rf[i] -= burnt
+			_rq[i] -= heat
+			burned_j += heat * _area[i] * _dx[i]
 	var fastest := ambient_sound_speed()
 	var cv_min := R / gm1 * 200.0
 	var cv_max := R / gm1 * 3500.0

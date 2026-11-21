@@ -43,6 +43,11 @@ public:
     static constexpr double CELL_M = 0.24;
     static constexpr double AUDIO_RATE = 44100.0;
     static constexpr double CFL = 0.85;
+    // Unlit fresh charge (see exhaust_gas.gd): carried as a scalar with the gas and burnt as a turbulent deflagration.
+    static constexpr double FLAMMABLE_CHARGE_FRACTION = 0.5; // limiting oxygen concentration (NFPA 69), about 11 vol percent
+    static constexpr double IGNITION_K = 900.0;               // K, estimate
+    static constexpr double DEFAULT_FLAME_SPEED = 30.0;      // m/s, estimate
+    double flame_speed = DEFAULT_FLAME_SPEED;                // settable, for the sensitivity of the bang to the estimate
 
     // Tail samples for the sound. The gas step always runs; the valves breathe that pressure.
     bool record_audio = true;
@@ -53,6 +58,11 @@ public:
     // mdot > 0 is gas leaving the cylinder into the pipe. power is the enthalpy flux, watts, same sign.
     void apply_valve(int cylinder_index, double mdot, double power);
     void add_energy(int cylinder_index, double joules);
+    // Marks charge_kg of unlit fresh charge in the port cell; each kg releases q_per_kg joules burning.
+    void mark_unlit(int cylinder_index, double charge_kg, double q_per_kg);
+    double unlit_kg() const;
+    double vented_kg = 0.0; // unlit charge that left through the open end unburnt, kg
+    double burned_j = 0.0; // heat released by deflagration since build, J
     double station_pressure(int pipe_index) const;
     double tail_volume_flow() const;
     std::vector<float> take_flow();
@@ -65,6 +75,7 @@ private:
     int _npipes = 0;
     double _scene_per_m = 10.0;
     std::vector<float> _rho, _ru, _re;
+    std::vector<float> _rf, _rq, _d_rf, _d_rq; // unlit charge density (kg/m3) and its heat of combustion (J/m3)
     std::vector<float> _area, _dx, _loss;
     std::vector<int> _pipe0, _pipe_n, _parent, _cyl_pipe;
     std::vector<std::vector<int>> _feeders;

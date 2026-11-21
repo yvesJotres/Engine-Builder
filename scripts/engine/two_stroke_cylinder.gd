@@ -79,6 +79,7 @@ var _residual_temp := T0 # K, its temperature: it is hot exhaust the scavenge le
 var _overlap_out := 0.0
 var _burnt := 0.0
 var wall_loss_j := 0.0
+var wall_temp_k := WALL_TEMP
 var _u := 0.0
 var enthalpy_in_j := 0.0
 var enthalpy_out_j := 0.0
@@ -266,7 +267,9 @@ func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_ph
 	# The flame takes about the same time in milliseconds whatever the speed, so the burn covers more crank
 	# degrees the faster the engine turns. The four-stroke works this out the same way; the two-stroke used to
 	# freeze at a nominal 5000 rpm, so its burn never matched the engine it was burning in.
-	var burn_deg := burn_duration_deg(absf(dphi) / maxf(dt, 1.0e-9) * 60.0 / TAU)
+	# dphi is in degrees: deg/s over 360 is rev/s. (It was divided by TAU as if it were radians, which read 57 times the real
+	# speed and stretched the burn over more than a whole revolution, so the charge never built a pressure.)
+	var burn_deg := burn_duration_deg(absf(dphi) / maxf(dt, 1.0e-9) / 360.0 * 60.0)
 
 	for i in steps:
 		var p0 := phi
@@ -396,9 +399,11 @@ func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_ph
 		# 6. Wall heat transfer
 		var liner := (next_vol - clearance) / piston_area
 		var wall_area := 2.0 * piston_area + PI * bore * maxf(liner, 0.0)
-		var w := absf(phi * PI / 180.0) # rough crank speed estimate
+		# crank speed, rad/s. phi is the unwrapped crank angle, so |phi| grows by one turn per revolution for as long as the
+		# engine runs: using it as a speed scaled the piston's inertia work and the wall film coefficient with engine age.
+		var w := absf(sd) * PI / 180.0 / sdt if sdt > 0.0 else 0.0
 		var h_wall := WALL_HEAT * pow(maxf(w, 1.0) / WALL_REF_W, 0.8)
-		var q_loss := h_wall * wall_area * (temp - WALL_TEMP) * sdt
+		var q_loss := h_wall * wall_area * (temp - wall_temp_k) * sdt
 		wall_loss_j += q_loss
 		_u -= q_loss
 
@@ -411,7 +416,7 @@ func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_ph
 
 		# Cycle work integral
 		var dtheta := sd * PI / 180.0
-		work += (pressure - P0) * dv
+		work += pressure * dv + crankcase_pressure * cc_dv # the piston has the cylinder above it and the crankcase below
 		# Inertia torque
 		var phi_r := deg_to_rad(p0)
 		var accel_term := cos(phi_r) + cos(2.0 * phi_r) / rod_ratio

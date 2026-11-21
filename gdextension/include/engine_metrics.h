@@ -35,9 +35,11 @@ struct CylinderMetricsState {
 // The sim-level fields the metrics read from EngineSim.
 struct SimMetricsState {
     std::vector<CylinderMetricsState> cylinders;
+    bool two_stroke = false; // one power cycle per crank revolution
     double rpm = 0.0;
     double torque = 0.0; // N·m
     double cycle_brake_torque = 0.0; // N·m
+    bool cycle_ready = false; // a complete cycle has been averaged
     double fuel_flow = 0.0; // g/s
     double fuel_lhv = 0.0; // J/kg
 };

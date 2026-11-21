@@ -14,14 +14,20 @@ extends RefCounted
 #   contains and would make the exhaust drop off twice as fast as a real one. Both players here therefore use
 #   ATTENUATION_INVERSE_DISTANCE, which is exactly 1/r.
 #
-# THE LAW GODOT ACTUALLY APPLIES (scene/3d/audio_stream_player_3d.cpp in 4.7.2)
-#   attenuation_db = min(max_db, -20*log10(distance / unit_size))
-#   gain           = db_to_linear(attenuation_db) * max(0, 1 - distance / max_distance)      # silence beyond it
+# THE LAW GODOT ACTUALLY APPLIES (scene/3d/audio_stream_player_3d.cpp in 4.7.2-stable: _get_attenuation_db and the
+# listener mix loop; the measurements are written down in docs/engine_physics/18_spatial_audio_falloff.md)
+#   attenuation_db = -20*log10(distance / unit_size)
+#   capped         = min(max_db, attenuation_db + volume_db)   # the ceiling caps the SUM, not attenuation alone
+#   gain           = db_to_linear(capped) * max(0, 1 - distance / max_distance)      # silence beyond it
 #   unit_size is the reference distance where the 1/r term reads 0 dB, so it is the distance the sound is calibrated
 #   at. max_db is a ceiling on the near field: inside the distance where 1/r would exceed it the level is flat, which
 #   is both the right thing to do for a source that is not a point in the first place (1/r runs to infinity at r = 0)
-#   and what keeps a zoomed-in camera from being blasted. max_distance is a linear fade to silence: no acoustic law
-#   does that, it is the mixer's cull. It is kept 100x the reference distance (CULL_FACTOR), which puts the cull 40 dB
+#   and what keeps a zoomed-in camera from being blasted. Because the ceiling caps volume_db + attenuation together,
+#   a player driven at negative volume_db keeps its free-field boost until the SUM reaches max_db: relative to the
+#   player's own volume the ceiling sits at max_db - volume_db. At volume_db = 0 both readings coincide, which is why
+#   the attenuation-only form this file used to carry measured correct on every volume-0 player and wrong on the
+#   clank (driven at CLANK_GAIN_DB + CLANK_PAN_DB). max_distance is a linear fade to silence: no acoustic law does
+#   that, it is the mixer's cull. It is kept 100x the reference distance (CULL_FACTOR), which puts the cull 40 dB
 #   below the reference, so the fade costs well under half a decibel anywhere the sound is still audible.
 #
 # MEASURED, NOT ASSUMED: a mono 3D source is mixed through an equal-power pan law, 1/sqrt(2) per channel (measured at
@@ -39,9 +45,10 @@ static func free_field_db(distance: float, unit_size: float) -> float:
 	return -20.0 * log(maxf(distance, MIN_DISTANCE) / maxf(unit_size, MIN_DISTANCE)) / log(10.0)
 
 
-# 1/r with the near-field ceiling applied.
-static func attenuation_db(distance: float, unit_size: float, max_db: float) -> float:
-	return minf(free_field_db(distance, unit_size), max_db)
+# 1/r with the near-field ceiling applied. Godot caps volume_db + attenuation together (_get_attenuation_db), so
+# relative to the player's own volume the ceiling sits at max_db - volume_db.
+static func attenuation_db(distance: float, unit_size: float, max_db: float, volume_db: float = 0.0) -> float:
+	return minf(free_field_db(distance, unit_size), max_db - volume_db)
 
 
 # The mixer's linear fade to the cull radius: 1.0 well inside it, 0.0 at and beyond it.
@@ -51,12 +58,14 @@ static func cull_gain(distance: float, max_distance: float) -> float:
 	return clampf(1.0 - distance / max_distance, 0.0, 1.0)
 
 
-# Total gain in dB a listener at this distance hears, relative to the player's own volume_db.
-static func gain_db(distance: float, unit_size: float, max_distance: float, max_db: float) -> float:
+# Total gain in dB a listener at this distance hears, relative to the player's own volume_db. The ceiling caps
+# volume_db + attenuation together, so a caller driving the player below 0 dB must pass that volume_db or the
+# near-field boost is wrongly clipped (the clank is driven at CLANK_GAIN_DB + CLANK_PAN_DB, not 0).
+static func gain_db(distance: float, unit_size: float, max_distance: float, max_db: float, volume_db: float = 0.0) -> float:
 	var cull := cull_gain(distance, max_distance)
 	if cull <= 0.0:
 		return -INF
-	return attenuation_db(distance, unit_size, max_db) + linear_to_db(cull)
+	return attenuation_db(distance, unit_size, max_db, volume_db) + linear_to_db(cull)
 
 
 # Where a cull radius should sit for a sound calibrated at unit_size that is to disappear at floor_db below it.

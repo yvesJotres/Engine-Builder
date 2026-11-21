@@ -26,6 +26,7 @@ std::vector<engine_sim::FlowPr> flow_pr(const Array &a) {
 void IntakeNative::set_spec(const Dictionary &d) {
 	spec = engine_sim::IntakeSpec();
 	spec.electric_compressor = d.get("electric_compressor", spec.electric_compressor);
+	spec.mechanical_blower = d.get("mechanical_blower", spec.mechanical_blower);
 	spec.compressor_map_id = str(d.get("compressor_map_id", String()));
 	spec.max_boost_ratio = d.get("max_boost_ratio", spec.max_boost_ratio);
 	spec.compressor_battery_wh = d.get("compressor_battery_wh", spec.compressor_battery_wh);
@@ -39,7 +40,19 @@ void IntakeNative::set_spec(const Dictionary &d) {
 	spec.intake_area_scale = d.get("intake_area_scale", spec.intake_area_scale);
 	spec.throttle_bore_mm = d.get("throttle_bore_mm", spec.throttle_bore_mm);
 	spec.throttle_count = d.get("throttle_count", spec.throttle_count);
+	spec.individual_throttles = d.get("individual_throttles", spec.individual_throttles);
+	spec.throttle_body_length_mm = d.get("throttle_body_length_mm", spec.throttle_body_length_mm);
+	spec.cylinders = d.get("cylinders", spec.cylinders);
 	spec.manifold_volume_scale = d.get("manifold_volume_scale", spec.manifold_volume_scale);
+	spec.compressor_exducer_mm = d.get("compressor_exducer_mm", spec.compressor_exducer_mm);
+	spec.compressor_exit_blade_height_mm = d.get("compressor_exit_blade_height_mm", spec.compressor_exit_blade_height_mm);
+	spec.compressor_backsweep_deg = d.get("compressor_backsweep_deg", spec.compressor_backsweep_deg);
+	spec.compressor_slip_factor = d.get("compressor_slip_factor", spec.compressor_slip_factor);
+	spec.compressor_efficiency = d.get("compressor_efficiency", spec.compressor_efficiency);
+	spec.compressor_inducer_area_mm2 = d.get("compressor_inducer_area_mm2", spec.compressor_inducer_area_mm2);
+	spec.compressor_count = d.get("compressor_count", spec.compressor_count);
+	spec.intercooler_effectiveness = d.get("intercooler_effectiveness", spec.intercooler_effectiveness);
+	spec.intercooler_pressure_drop = d.get("intercooler_pressure_drop", spec.intercooler_pressure_drop);
 }
 
 // Full setup: spec plus the compressor map, and a fresh model. Called at the start of a run and when the map id changes.
@@ -83,7 +96,17 @@ void IntakeNative::manifold_update(double dt, double throttle, double drawn_kg_s
 	model.manifold_update(dt, throttle, drawn_kg_s, &spec, rpm, running, bike_speed_ms);
 }
 
+void IntakeNative::individual_update(double dt, double throttle, const PackedFloat64Array &drawn_each, double rpm, bool running, double bike_speed_ms) {
+	std::vector<double> each(drawn_each.size());
+	for (int64_t i = 0; i < drawn_each.size(); i++) {
+		each[i] = drawn_each[i];
+	}
+	model.individual_update(dt, throttle, each, &spec, rpm, running, bike_speed_ms);
+}
+
 void IntakeNative::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("individual_update", "dt", "throttle", "drawn_each", "rpm", "running", "bike_speed_ms"), &IntakeNative::individual_update);
+	ClassDB::bind_method(D_METHOD("node_pressure", "i"), &IntakeNative::node_pressure);
 	ClassDB::bind_method(D_METHOD("setup", "spec_dict", "map_dict"), &IntakeNative::setup);
 	ClassDB::bind_method(D_METHOD("get_bypass_area"), &IntakeNative::get_bypass_area);
 	ClassDB::bind_method(D_METHOD("set_bypass_area", "v"), &IntakeNative::set_bypass_area);
@@ -102,8 +125,16 @@ void IntakeNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_exhaust_pa", "v"), &IntakeNative::set_exhaust_pa);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "exhaust_pa"), "set_exhaust_pa", "get_exhaust_pa");
 	ClassDB::bind_method(D_METHOD("get_pressure"), &IntakeNative::get_pressure);
+	ClassDB::bind_method(D_METHOD("get_plate_inflow"), &IntakeNative::get_plate_inflow);
+	ClassDB::bind_method(D_METHOD("get_bypass_inflow"), &IntakeNative::get_bypass_inflow);
+	ClassDB::bind_method(D_METHOD("get_charge_temp_k"), &IntakeNative::get_charge_temp_k);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "charge_temp_k"), "", "get_charge_temp_k");
+	ClassDB::bind_method(D_METHOD("get_supply_pa"), &IntakeNative::get_supply_pa);
 	// read-only values the simulator reads as plain variables (the getters are the methods bound above)
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "pressure"), "", "get_pressure");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "plate_inflow"), "", "get_plate_inflow");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "bypass_inflow"), "", "get_bypass_inflow");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "supply_pa"), "", "get_supply_pa");
 	ClassDB::bind_method(D_METHOD("get_compressor_pr"), &IntakeNative::get_compressor_pr);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "compressor_pr"), "", "get_compressor_pr");
 	ClassDB::bind_method(D_METHOD("get_compressor_speed_rpm"), &IntakeNative::get_compressor_speed_rpm);
