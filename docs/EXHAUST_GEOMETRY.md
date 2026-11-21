@@ -24,31 +24,33 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 
 | preset | pipes | total length | primary | collector | catalyst | canister | outlet |
 |---|---|---|---|---|---|---|---|
-| honda_cbr250rr | 7 | 1707 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_zx25r | 9 | 2383 mm | 27.0 | 33.8 | 64.0 | 110.0 | 56.0 |
-| kawasaki_ninja_300 | 7 | 1816 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
-| yamaha_mt07 | 7 | 1895 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| honda_cbr1000rrr_sp | 9 | 2789 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
-| yamaha_yzf_r1m | 9 | 2808 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
-| ducati_panigale_v4 | 9 | 3012 mm | 40.0 | 50.0 | 64.0 | 110.0 | 56.0 |
-| honda_v3r900 | 8 | 2494 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_h2r | 9 | 3220 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
-| harley_sportster_883 | 7 | 2193 mm | 44.5 | 55.6 | 64.0 | 110.0 | 56.0 |
-| honda_trx520 | 5 | 1369 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr | 7 | 1767 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| kawasaki_zx25r | 11 | 2878 mm | 27.0 | 33.8 | 64.0 | 110.0 | 56.0 |
+| kawasaki_ninja_300 | 7 | 1877 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
+| yamaha_mt07 | 7 | 1933 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
+| honda_cbr1000rrr_sp | 11 | 3207 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
+| yamaha_yzf_r1m | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
+| ducati_panigale_v4 | 11 | 3314 mm | 40.0 | 50.0 | 64.0 | 110.0 | 56.0 |
+| honda_v3r900 | 8 | 2646 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
+| kawasaki_h2r | 9 | 3305 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
+| harley_sportster_883 | 7 | 2282 mm | 44.5 | 55.6 | 64.0 | 110.0 | 56.0 |
+| honda_trx520 | 5 | 1384 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
 | yamaha_rd350 | 8 | 2200 mm | — | — | — | — | — |
 
 ## `honda_cbr1000rrr_sp` in full
 
 | kind | length | bore in → out | area | loss | feeds |
 |---|---|---|---|---|---|
-| primary | 467 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| primary | 442 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| primary | 455 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| primary | 497 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| collector | 70 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 4 |
-| catalyst | 155 mm | 48.8 → 48.8 mm | 29.9 cm² | 4.00 /m | 1 |
-| mid | 254 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 1 |
-| muffler | 380 mm | 48.8 → 84.0 mm | 88.3 cm² | 1.50 /m | 1 |
+| primary | 532 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
+| primary | 522 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
+| primary | 522 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
+| primary | 540 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
+| secondary | 71 mm | 46.3 → 46.3 mm | 16.8 cm² | 0.25 /m | 2 |
+| secondary | 93 mm | 46.3 → 46.3 mm | 16.8 cm² | 0.25 /m | 2 |
+| collector | 70 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 2 |
+| catalyst | 165 mm | 48.8 → 48.8 mm | 29.9 cm² | 4.00 /m | 1 |
+| mid | 242 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 1 |
+| muffler | 380 mm | 48.8 → 84.0 mm | 56.4 cm² | 1.50 /m | 1 |
 | tail | 70 mm | 56.0 → 56.0 mm | 24.6 cm² | 0.25 /m | 1 |
 
 ## Fitted hardware
@@ -70,13 +72,13 @@ One build of `honda_cbr1000rrr_sp`, counted from the node tree:
 | MufflerHanger | 1 |
 | MufflerSpring<n> | 2 |
 | MufflerStrap<n> | 2 |
-| Pipe_<name> | 9 |
-| Pipe_<name>_Bore | 9 |
+| Pipe_<name> | 11 |
+| Pipe_<name>_Bore | 11 |
 | Wire | 1 |
 
 ## Mesh budget
 
-The exhaust is **32 meshes / 30104 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
+The exhaust is **36 meshes / 32824 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
 
 ## Clearances
 

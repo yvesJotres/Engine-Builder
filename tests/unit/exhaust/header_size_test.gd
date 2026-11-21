@@ -8,6 +8,9 @@ extends SceneTree
 
 const MIN_OD := 24.0
 const MAX_OD := 52.0
+# Pipe radii are stored as float32 (ExhaustLayout.Pipe.radii), so a 24.0 mm primary reads back as
+# 23.9999995 mm. The band is a physical plausibility check, not a bit-exact one: allow storage noise.
+const OD_EPS := 0.01 # mm
 const BAND_LO := 0.35 # primary OD as a share of bore
 const BAND_HI := 0.62
 
@@ -54,7 +57,7 @@ func _init() -> void:
 		_checked += 1
 		var od: float = primary.radii[0] * 200.0 # scene radius -> mm diameter
 		var bore: float = spec.bore_mm
-		check(od >= MIN_OD and od <= MAX_OD, "%s: primary %.1f mm is outside %.0f-%.0f mm" % [id, od, MIN_OD, MAX_OD])
+		check(od >= MIN_OD - OD_EPS and od <= MAX_OD + OD_EPS, "%s: primary %.1f mm is outside %.0f-%.0f mm" % [id, od, MIN_OD, MAX_OD])
 		if bore > 0.0:
 			check(od >= bore * BAND_LO and od <= bore * BAND_HI,
 				"%s: primary %.1f mm is %.2f of its %.1f mm bore (allowed %.2f-%.2f)" % [id, od, od / bore, bore, BAND_LO, BAND_HI])
@@ -86,6 +89,9 @@ func _init() -> void:
 		if not file.ends_with(".json"):
 			continue
 		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/engines/" + file))
+		# a two-stroke wears an expansion chamber, not a header: header_primary_mm does not apply
+		if String(data.get("geometry", {}).get("stroke_type", "")) == "two_stroke":
+			continue
 		check(float(data.get("valvetrain", {}).get("header_primary_mm", 0.0)) > 0.0,
 			"%s has no header_primary_mm of its own" % file)
 
