@@ -68,6 +68,14 @@ static var _generated_irs := {} # per-engine bodies built from the base IR + Exh
 
 var starved := false
 var rpm := 900.0
+# t_010212fa: latched when the live gate closes (clear_pending). While set, incoming
+# flow is dropped — the consumer is paused and nothing drains the queue, so pushing
+# would age into a stale backlog that replays ahead of the first fired pulse on
+# restart. Cleared once the engine spins again (rpm > 1). Godot ignores
+# stream_paused=true on a STOPPED player, so the pause flag alone cannot signal the
+# stall hold; this latch can. Offline rendering never calls clear_pending, so it is
+# never set there.
+var _gate_closed := false
 var audio_enabled := true # the convolution runs only while something is listening
 var exh := ExhaustSound.new() # the exhaust pulse: edge, rasp and level
 
@@ -175,13 +183,29 @@ static func mic_gain(distance_m: float, reference_m: float = MIC_REFERENCE_M, ex
 
 
 func push_flow(samples: PackedFloat32Array) -> void:
+	if rpm > 1.0:
+		_gate_closed = false # engine spinning again: the gate is open, accept flow
 	if samples.is_empty():
+		return
+	# t_010212fa: drop while the consumer is gated off. clear_pending() flushes once
+	# at gate-down, but the live app keeps pushing every frame through the stall
+	# hold; with the player paused nothing drains the queue, so those samples would
+	# age into a stale backlog replaying ahead of the first fired pulse on restart
+	# (the "sound delay after stalling"). _gate_closed covers the stall hold —
+	# stream_paused cannot, because Godot drops stream_paused=true on a STOPPED
+	# player; stream_paused covers user-pause / sound-off while playing. The sim
+	# keeps its own state; the offline renderer never pauses, so it is unaffected.
+	if _gate_closed or stream_paused:
 		return
 	exh.push(samples)
 
 
 func push_intake_flow(samples: PackedFloat32Array) -> void:
+	if rpm > 1.0:
+		_gate_closed = false
 	if samples.is_empty():
+		return
+	if _gate_closed or stream_paused: # t_010212fa: see push_flow — no backlog while gated off
 		return
 	if _intake_read > 4096:
 		_intake_flow = _intake_flow.slice(_intake_read)
@@ -368,6 +392,7 @@ func _pop_noise() -> float:
 
 func clear_pending() -> void:
 	stop()
+	_gate_closed = true # t_010212fa: gate is down; drop incoming flow until the engine spins again
 	_flow = PackedFloat32Array()
 	_intake_flow = PackedFloat32Array()
 	_intake_read = 0
