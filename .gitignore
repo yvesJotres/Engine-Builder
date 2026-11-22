@@ -59,3 +59,35 @@ assets/engines/*.blend1
 # Stray downloads (not project artifacts)
 assets/National_Security_Study_Memorandum_200.pdf
 sound/*.mp4
+
+# Draft tutorial voice-over: a cloned game-character voice, private preview only (see its README)
+assets/tutorial/vo_draft/
+
+# ---- commit-sweep ignore rules (leader rulings t_037616bc, executed by t_219d47e0) ----
+
+# Personal and copyrighted reference audio with no licence on file. Never in git, never
+# in an export. The WhatsApp captures that used to sit loose in assets/ were moved here.
+/reference_sounds/
+
+# Rebuild backups left behind when a card swaps gdextension/bin DLLs in place.
+gdextension/bin/*.locked-*
+gdextension/bin/*.old-*
+gdextension/bin/*.pre-*
+
+# One-off build scripts written by card-scoped GDExtension rebuilds.
+gdextension/build_g4.bat
+gdextension/build_a3336eab_cmake.bat
+gdextension/build_t_a23d6af3.bat
+gdextension/build_t_a3336eab.bat
+
+# Windows redirect artifact: a mistyped `> nul` writes a real 72-byte file named nul.
+/nul
+
+# Untagged scratch backfire probes — no card owns them. Ignored only; physical deletion
+# is reserved for Yves (t_037616bc comment 202 sweep not executed).
+tools/diag_backfire_gate*.gd
+tools/diag_backfire_gate*.gd.uid
+
+# gdextension/godot-cpp/build/ is untracked dirt INSIDE a submodule, so a superproject
+# .gitignore cannot reach it. Silenced durably by `ignore = untracked` in .gitmodules,
+# which still reports modified content and any real pointer bump. Pointer unchanged.
