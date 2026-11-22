@@ -19,6 +19,10 @@ const STEEL_DENSITY := 7800.0 # kg/m³
 const STUB := 0.45 # scene units, crank shaft past the outer cylinder's throw on each side, holds the flywheel and the primary gear
 const CAM_BASE := 0.12 # scene units, cam base circle radius, 12 mm, estimate
 const LOBE_WIDTH := 0.08 # scene units, estimate
+# SOHC (cam_layout "sohc"): one camshaft per bank on the bank centreline, a finger follower per valve pivoting OUTBOARD of the
+# valve, so the lever is [pivot | valve | cam]. ESTIMATE: no source gives these dimensions; the pivot-to-valve length reuses the
+# illustrative finger length, and the cam-to-pivot length follows from putting the cam on the centreline. Timing and lift are untouched.
+const SOHC_PIVOT_VALVE := 0.24 # scene units, pivot to valve tip (CamProfile.FINGER_LENGTH)
 const CamProfile = preload("res://scripts/model/engine/cam_profile.gd")
 const SideCover = preload("res://scripts/model/engine/side_cover.gd")
 var _cam_profiles: Dictionary = {}
@@ -115,6 +119,7 @@ var _port_directions: Array[Vector3] = []
 var _cams: Array[Dictionary] = [] # each: node, intake flag, cylinder index
 var _rotation_direction := -1.0
 var _preset_id := ""
+var _sohc_hw := {} # the SOHC lever geometry for the cylinder being built; empty for any other layout
 var _timing_chains: Array[Dictionary] = []
 var _timing_last_angle := 0.0
 var _timing_crank_travel := 0.0
@@ -894,7 +899,7 @@ func head_half_depth(bore: float) -> float:
 func _valve_inclination(z: float, head_h: float, port = null) -> float:
 	if not _inclined_head():
 		return 0.0
-	var hw: Dictionary = VALVETRAIN_HARDWARE.get(_preset_id, {})
+	var hw: Dictionary = _hw()
 	# sourced per-side angles from the cylinder axis; never mix them with an included angle.
 	# bank mirroring (outboard) flips z's sign, so with a known port the tilt follows the PORT.
 	if hw.has("intake_angle_deg") and not is_zero_approx(z):
@@ -1225,7 +1230,10 @@ func _make_two_stroke_barrel(bank: Node3D, x: float, bore: float, bottom: float,
 func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: float, index: int, mat: Material, bank: Node3D, outboard := 1.0) -> void:
 	var vpc := maxi(2, _spec.valves_per_cylinder)
 	var n_in := int(ceilf(vpc * 0.5))
-	var hw: Dictionary = VALVETRAIN_HARDWARE.get(_preset_id, {})
+	if _sohc():
+		# the cam sits on the bank centreline: the cam-to-pivot length is the valve's own offset plus the pivot-to-valve length
+		_sohc_hw = {"archetype": "finger", "pivot_valve": SOHC_PIVOT_VALVE, "pivot_cam": SOHC_PIVOT_VALVE + bore * 0.22 * absf(outboard)}
+	var hw: Dictionary = _hw()
 	var base := _cam_base()
 	var lobe_w := _lobe_width()
 	for intake in [true, false]:
@@ -1244,22 +1252,30 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			# the sourced two-lever law stands the cam axis (b - a) off the valve axis,
 			# between the valve tip and the rocker shaft: [centreline | valve | cam | pivot]
 			cam.position += Basis(Vector3.RIGHT, inclination) * Vector3(0.0, 0.0, finger_side * _cam_lateral())
+		if _sohc():
+			cam.position.z = 0.0 # one shaft on the bank centreline serves both valve groups
+			if not intake:
+				cam.position.y = (_cams[_cams.size() - 1].node as Node3D).position.y # level with the intake lobes
 		bank.add_child(cam)
 		cam.name = "Camshaft%d%s" % [index, "Intake" if intake else "Exhaust"]
-		var shaft := _add_cyl(cam, 0.06, pitch, Vector3.ZERO, mat)
-		shaft.rotation.z = PI / 2.0
-		var bearing_x := x + pitch * 0.45
-		var bearing := MeshInstance3D.new()
-		bearing.name = "CamBearing%d%s" % [index, "Intake" if intake else "Exhaust"]
-		var bearing_mesh := TorusMesh.new()
-		bearing_mesh.inner_radius = 0.06
-		bearing_mesh.outer_radius = 0.09
-		bearing.mesh = bearing_mesh
-		bearing.material_override = mat
-		bearing.position = Vector3(bearing_x, cam.position.y, cam.position.z)
-		bearing.rotation.z = PI * 0.5
-		bank.add_child(bearing)
-		BikeChassis.add_member(bank, "CamBearingSupport%d%s" % [index, "Intake" if intake else "Exhaust"], Vector3(bearing_x, deck + head_h * 0.70, cam.position.z), Vector3(bearing_x, cam.position.y - 0.07, cam.position.z), 0.045, mat)
+		# SOHC: the intake cam node draws the one shared shaft, bearing and support; the exhaust cam node only carries its lobes
+		if not (_sohc() and not intake):
+			var shaft := _add_cyl(cam, 0.06, pitch, Vector3.ZERO, mat)
+			shaft.rotation.z = PI / 2.0
+			if _sohc():
+				shaft.name = "SharedCamshaft%d" % index
+			var bearing_x := x + pitch * 0.45
+			var bearing := MeshInstance3D.new()
+			bearing.name = "CamBearing%d%s" % [index, "Intake" if intake else "Exhaust"]
+			var bearing_mesh := TorusMesh.new()
+			bearing_mesh.inner_radius = 0.06
+			bearing_mesh.outer_radius = 0.09
+			bearing.mesh = bearing_mesh
+			bearing.material_override = mat
+			bearing.position = Vector3(bearing_x, cam.position.y, cam.position.z)
+			bearing.rotation.z = PI * 0.5
+			bank.add_child(bearing)
+			BikeChassis.add_member(bank, "CamBearingSupport%d%s" % [index, "Intake" if intake else "Exhaust"], Vector3(bearing_x, deck + head_h * 0.70, cam.position.z), Vector3(bearing_x, cam.position.y - 0.07, cam.position.z), 0.045, mat)
 		_cams.append({"node": cam, "intake": intake, "cyl": index})
 		# The envelope and its ride come first: the follower sizes below follow the measured footprint.
 		var profile_key := Vector2(int(intake), finger_side)
@@ -1351,6 +1367,9 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			lobe.basis = Basis(Vector3.RIGHT, inclination) * Basis(Vector3.UP, PI / 2.0) # extrude along x
 			# CSG extrusion runs toward negative X, so offset its plane to center it over the valve.
 			lobe.position = Vector3(offs + lobe_w * 0.5, 0.0, 0.0)
+			if _sohc():
+				# intake and exhaust lobes share one shaft, so they sit side by side along it instead of on top of each other
+				lobe.position.x += (-1.0 if intake else 1.0) * lobe_w * 0.65
 			cam.add_child(lobe)
 
 
@@ -1564,7 +1583,7 @@ func _build_desmo_closers() -> void:
 	# the opening phase automatically.
 	if not _desmodromic():
 		return
-	var hw: Dictionary = VALVETRAIN_HARDWARE[_preset_id]
+	var hw: Dictionary = _hw()
 	var base_c := float(hw.closer_base)
 	var pad_lat := float(hw.closer_pad_lat)
 	var hook := float(hw.closer_hook)
@@ -1703,29 +1722,45 @@ func _desmodromic() -> bool:
 	return _archetype() == "desmo"
 
 
+func _sohc() -> bool:
+	return _spec != null and _spec.cam_layout == "sohc"
+
+
+# The hardware table that applies to THIS build. The per-preset table (sourced dimensions for a DOHC engine) applies only to the
+# layout it was sourced for: a preset switched to SOHC must not inherit another layout's dimensions, so it gets the SOHC table
+# (or the class defaults for any other layout) instead.
+func _hw() -> Dictionary:
+	if _sohc():
+		return _sohc_hw
+	if _spec != null and _spec.cam_layout != "dohc":
+		return {}
+	return VALVETRAIN_HARDWARE.get(_preset_id, {})
+
+
 func _archetype() -> String:
-	return String(VALVETRAIN_HARDWARE.get(_preset_id, {}).get("archetype", "bucket"))
+	return String(_hw().get("archetype", "bucket"))
 
 
 func _cam_base() -> float:
-	return float(VALVETRAIN_HARDWARE.get(_preset_id, {}).get("cam_base", CAM_BASE))
+	return float(_hw().get("cam_base", CAM_BASE))
 
 
 func _lobe_width() -> float:
-	return float(VALVETRAIN_HARDWARE.get(_preset_id, {}).get("lobe_width", LOBE_WIDTH))
+	return float(_hw().get("lobe_width", LOBE_WIDTH))
 
 
 func _lever_finger() -> bool:
-	var hw: Dictionary = VALVETRAIN_HARDWARE.get(_preset_id, {})
+	var hw: Dictionary = _hw()
 	return hw.has("pivot_cam") and hw.has("pivot_valve")
 
 
 func _cam_lateral() -> float:
-	# the lever law's cam-axis offset from the valve axis, b - a, scene units
+	# the lever law's cam-axis offset from the valve axis, b - a, scene units. Signed: positive puts the cam outboard of the
+	# valve ([valve | cam | pivot], the RR-R and V4 fingers), negative puts it inboard ([pivot | valve | cam], the SOHC rocker).
 	if not _lever_finger():
 		return 0.0
-	var hw: Dictionary = VALVETRAIN_HARDWARE[_preset_id]
-	return absf(float(hw.pivot_valve) - float(hw.pivot_cam))
+	var hw: Dictionary = _hw()
+	return float(hw.pivot_valve) - float(hw.pivot_cam)
 
 
 func _build_follower(bank: Node3D, rest: Vector3, axis: Vector3, stem: float, inclination: float, side: float, mat: Material, cam_profile: Dictionary = {}) -> Dictionary:
@@ -1803,7 +1838,7 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, _stroke: 
 		var hub := _add_cyl(_crank_node, minf(crank_r * 0.86, shaft_radius * 1.06), 0.12, Vector3(x, 0, 0), material)
 		hub.name = "TimingCrankHub%d" % bank_index
 		hub.rotation.z = PI * 0.5
-	for i in 2:
+	for i in (1 if _sohc() else 2): # SOHC: the two cam nodes share one shaft, so one pulley
 		var cam: Node3D = _cams[_cams.size() - 2 + i].node
 		var shaft_end := _span * 0.5 + bore * PITCH_FACTOR * 0.5
 		if x > shaft_end:
