@@ -1,3 +1,6 @@
 [submodule "gdextension/godot-cpp"]
 	path = gdextension/godot-cpp
 	url = https://github.com/godotengine/godot-cpp.git
+	# CMake/MSBuild output lands in gdextension/godot-cpp/build/ on every rebuild.
+	# Hide untracked dirt only: modified content and pointer changes are still reported.
+	ignore = untracked
