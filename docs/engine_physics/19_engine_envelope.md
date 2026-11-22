@@ -2,7 +2,7 @@
 
 [Index](README.md) · Physics reference
 
-**Status: DRAFT FOR APPROVAL.** Owner: @physics. Written 2026-11-21 for kanban task `t_7aec7509` (S2).
+**Status: APPROVED by Yves 2026-11-22 (see §16 approval record).** Owner: @physics. Written 2026-11-21 for kanban task `t_7aec7509` (S2).
 Yves approves this envelope before S4 starts. **No model code was changed to produce this document.**
 Rev 2 (2026-11-21, `t_6586d21c`): §13 and §16.3 re-synced to `engine_model.gd` after valvetrain R4
 (`t_77ec4bec`) — doc rows only, no model edits; re-grepped and re-gated on the current tree.
@@ -551,6 +551,12 @@ that policy unchanged.
 ---
 
 ## 16. What Yves is approving
+
+> **APPROVAL RECORD (2026-11-22).** Yves Caesario approved the section 16 decisions in full,
+> direct confirmation to the leader in chat: "envelope approved (the section 16 decisions in
+> 19_engine_envelope.md)". Recorded by @steve the same day. The S4 approval gate is satisfied.
+> Arc sequencing ratified in the same exchange: arc B (`t_56abb0ae`) first, then re-measure,
+> then arc A (`t_b4665b87`).
 
 By approving this envelope before S4:
 
