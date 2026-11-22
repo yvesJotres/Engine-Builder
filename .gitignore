@@ -91,3 +91,9 @@ tools/diag_backfire_gate*.gd.uid
 # gdextension/godot-cpp/build/ is untracked dirt INSIDE a submodule, so a superproject
 # .gitignore cannot reach it. Silenced durably by `ignore = untracked` in .gitmodules,
 # which still reports modified content and any real pointer bump. Pointer unchanged.
+
+# Narrow exception, ordered last so it beats the blanket `tools/diagnostics/out/*` above:
+# the placement editor's before/after evidence (t_3342ec92, doc 23 / docs/exhaust_placement_editor.md)
+# is the one capture set under out/ that is a deliverable, so it is tracked. The directory keeps
+# its .gdignore, so Godot still imports nothing from out/ and no .import files appear.
+!tools/diagnostics/out/placement_*.png
