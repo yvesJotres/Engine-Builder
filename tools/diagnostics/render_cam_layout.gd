@@ -25,7 +25,7 @@ func _init() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.current = true
 	world.add_child(camera)
-	for layout in ["dohc", "sohc"]:
+	for layout in ["dohc", "sohc", "ohv"]:
 		var spec := EngineSpec.new()
 		for key in Presets.PRESETS[id]:
 			spec.set(key, Presets.PRESETS[id][key])

@@ -14,7 +14,7 @@ extends Resource
 @export var stroke_type := "four_stroke" # "four_stroke" | "two_stroke"
 @export var final_drive_style := "chain" # visual option: chain or belt
 @export var cam_drive_style := "chain" # visual option for four-stroke engines
-@export var cam_layout := "dohc" # visual/mechanical option for four-stroke engines: dohc | sohc. Valve timing and lift are unchanged.
+@export var cam_layout := "dohc" # visual/mechanical option for four-stroke engines: dohc | sohc | ohv (pushrods). Valve timing and lift are unchanged.
 @export var induction := "injection" # how the fuel gets in: "injection" (a nozzle per cylinder) | "carburettor" (a bell with a float bowl, two-strokes)
 @export var wheelbase_mm := 1310.0
 # Car layout, for the drawing only (the sim does not read these): where the engine sits, which wheels it drives, and what the
