@@ -111,10 +111,56 @@ which let a closed throttle feed full air. Start-up now holds ~2,300 rpm on the 
 | Gearbox ratios + efficiency | `scripts/model/bike/gearbox_model.gd` | ❌ none | DRIVE_EFFICIENCY=0.93 (crank→wheel) | ❌ |
 | **Wheel slip ratio** | `scripts/sim/wheel.gd:26` | ✅ `tests/unit/sim/drivetrain_formulas_test.gd` — rolling 0, locked -1, spin +1 clamped, crawl floor | s = (ω·r - v)/v; clamp -1..1; MIN_SPEED=0.5 m/s | ✅ `[closed]` |
 | **Tire μ(slip) curve** | `wheel.gd:34` | ✅ `drivetrain_formulas_test.gd` — μ(0)=0, peak 1.05 at 0.12, decaying to the 0.75 asymptote, symmetric | Peak 1.05 at 0.12 slip; locked 0.75 (simple peak model) | ✅ `[hand]` |
-| **Pacejka Magic Formula (MF 6.2)** | ❌ not implemented | ❌ none | Fz, κ, α → Fx, Fy, Mz (tire data needed) | ❌ |
+| **Pacejka Magic Formula (MF 6.2), pure Fx** | `scripts/sim/wheel.gd` (`_pacejka_Fx`, `tyre_mu`; flag `physics/pacejka_enabled`) | ✅ `tests/unit/sim/pacejka_test.gd` — Fx(0.12)/Fz = 1.050000 (target 1.05 ±5 %), Fx(1.0)/Fz = 0.749898 (target 0.75 ±5 %), peak at κ = 0.1200 ±0.01, off-nominal μ bounded (PVX2 blow-up guard), flag-off bit-identical to legacy; independent Python MF agrees to 6 dp | Plan targets (`NATURAL_FEEL_PLAN.md` Task 1.1) checked as written; Pacejka 2012 Eq. 4.E1–4.E9; ruling set 2026-11-20: PDX1 = 1.05, PKX1 = 25.0212 (derived from κ_peak = 0.12), PVX2 = 0. Doc: `engine_physics/17_pacejka_tyre_model.md` | ✅ `[hand]` `[ind]` |
+| **Driven-axle tyre routing (rear drive, same flag)** | `scripts/sim/driven_axle.gd` (`_tyre_force`; flag `physics/pacejka_enabled`) | ✅ `tests/unit/sim/driven_axle_pacejka_test.gd` — flag OFF bit-identical: 600-step traces of both differentials on split grip replayed with exact float equality (raw-float64 fixtures, pre-change capture); flag ON: force == signf(s)·tyre_mu(s)·(grip·load) at every slipping step, μ(0.12) = 1.061133 @500 N → 1.017645 @1500 N (load sensitivity live) | Same ruling MF 6.2 set as the braked wheels, no new coefficients; Fz = effective load (grip×load); stick cap stays `TYRE_MU_PEAK` under both flags (documented simplification). Doc: `engine_physics/17_pacejka_tyre_model.md` § Driven-axle routing | ✅ `[hand]` `[ind]` |
 | **Dynamic load transfer** | `engine_sim.gd:1030` | ❌ none | ΔFz = ±m·a·h/L; h=0.62m, front_static=0.48 | ❌ |
 | **ABS controller (hysteresis)** | `scripts/sim/abs_controller.gd` | ✅ `tests/unit/sim/abs_controller_test.gd` — apply slew, release faster than apply, cycles counted, lever handed back under the cutoff | Release at 1.15×target, reapply at 0.8×target; slew: release 60k, apply 12k N·m/s | ✅ `[hand]` (spec constants, not measured wheel data) |
 | Brake torque (per wheel) | `engine_sim.gd:1040` | ❌ none | front: brake·brake_torque_nm; rear: ×0.35 share | ❌ |
+
+**Pacejka gate record (2026-11-20, task t_0707bf3e, Yves's ruling).** Measured on the current tree with
+`tests/unit/sim/pacejka_test.gd` (Fz = Fz0 = 1000 N): Fx(0.12)/Fz = **1.050000** vs target 1.05, tolerance **±5 %**
+(band [0.9975, 1.1025]), delta −0.000 %; Fx(1.0)/Fz = **0.749898** vs target 0.75, tolerance **±5 %**
+(band [0.7125, 0.7875]), delta −0.014 %; true peak μ = 1.050000 at κ = 0.1200 (location check ±0.01). Tolerances
+are the plan's as written — none widened. Coefficients: PDX1 = 1.05 (documented target), PKX1 = 25.0212 (derived
+from κ_peak = 0.12; the 18.5 floated earlier measured +5.10 % on the locked point and was rejected), PVX2 = 0
+(defect fix). Regression: `run_test.bat --physics`, TEST_JOBS=1 serial, twice on the same tree — flag OFF baseline
+117 ok / 12 fail, flag ON 117 ok / 12 fail, **failure sets identical** (`diff` empty), zero SCRIPT ERROR / TIMEOUT /
+NO LOG in either run. The 12 are pre-existing and unrelated to the tyre path (5 engine incl. view/parts tests,
+1 exhaust header_size, sim clutch_margin = missing `EngineSim.CLUTCH_SAFETY_FACTOR` parse error, sim golden_trace =
+honda_cbr150r rpm/torque/fuel/intake_pa drift with no brake fields, 4 dyno reference-band failures). Dyno and golden
+trace cannot see the flag by construction: `_brake_force` returns 0 with no brake input (`engine_sim.gd:1326-1327`),
+wheel `advance()` is only called inside it (:1346-1347), the golden fixture has zero brake frames, and the driven
+axle uses static `Wheel.mu`. Flag default **ON** as of this record; rollback = `physics/pacejka_enabled=false` in
+project.godot, no code revert. Full derivation: `engine_physics/17_pacejka_tyre_model.md`. Post-sweep note: a
+concurrent `engine_model.gd` refactor (`_build_follower` signature/call out of sync, :1214/:1377) subsequently broke
+dependent tests with parse errors — flag-independent, not tyre-related; `pacejka_test` and `wheel_test` re-verified
+PASS on that tree with the flag ON.
+
+**Driven-axle routing gate record (2026-11-21, task t_9f33f769, Task 1.1 follow-up).** Closes the gap left by the
+record above ("the driven axle uses static `Wheel.mu`"). `driven_axle.gd` `_tyre_force` now branches on
+`physics/pacejka_enabled`: OFF = the legacy arithmetic verbatim; ON = the same `Wheel.tyre_mu` / `_pacejka_Fx` path
+as the braked wheels, evaluated at Fz = grip×load (the axle's already-computed effective load), same ruling
+coefficients, no new constants. The stick/slip cap deliberately stays `Wheel.TYRE_MU_PEAK` under both flags
+(documented simplification: at Fz0 it coincides with the MF peak; off-nominal it differs by the load sensitivity).
+Measured: flag OFF **bit-identical** — 600-step traces of the open and locked differentials on split grip
+(4000 N vs 800 N effective), captured on the untouched tree pre-change and replayed with exact float equality
+(stuck hold, spin-up, spin-down through zero into engine braking, weak-side re-stick, post-re-stick hold). Trace
+fixtures are raw float64 bytes (base64): GDScript decimal-literal parsing measured 1-ulp lossy
+(`102.03211486205527` → neighbour double), so decimal fixtures cannot prove bit-identity; the capture probe was
+verified deterministic across processes. Flag ON — force == signf(s)·tyre_mu(s)·(grip·load) **exactly at every
+slipping step** of both differentials (slip sampled pre-step as `advance()` evaluates it), plus grid equality,
+odd-in-slip, zero-load guard and live-toggle checks; drive-tyre μ(0.12) = **1.061133** at 500 N, **1.017645** at
+1500 N (MF load sensitivity live, matches `pacejka_test` off-nominal values). TDD: the test was RED before the edit
+(8 flag-on failures, flag-off checks already green) and GREEN after. Regression: `run_test.bat --physics`,
+TEST_JOBS=1 serial, A/B on the same tree — flag OFF (via temporary `override.cfg`, removed afterwards) **119 ok /
+12 fail**, flag ON **118 ok / 13 fail**. Sweep A's 12 are **exactly the pre-existing set** listed above; the sim-group
+failure set is identical in A and B (`clutch_margin`, `golden_trace`). B's +1
+(`unit/engine/crank_valve_connections_test.gd`) is transient builder-refactor state, not flag-dependent and not
+tyre-related: the test has no tyre/driven-axle references, its file was edited 00:19:32 between the two sweeps'
+engine groups, and it passes standalone with the flag ON after that edit. Zero SCRIPT ERROR / TIMEOUT / NO LOG in
+either sweep. Flag default ON verified restored after the override removal. Test:
+`tests/unit/sim/driven_axle_pacejka_test.gd`; derivation: `engine_physics/17_pacejka_tyre_model.md`
+§ Driven-axle routing.
 
 **References:** Moto-Braking-Dynamics (Pacejka, load transfer, thermal fade); Heywood Ch.10 (vehicle dynamics).
 
@@ -192,6 +238,15 @@ which let a closed throttle feed full air. Start-up now holds ~2,300 rpm on the 
 | `docs/cbr250rr_references/local/sim_graphs/woschni_native.png` | Heat transfer comparison | Woschni validation |
 | `docs/cbr250rr_references/local/atg/*.mr` + C++ source | ATG engine-sim | Cross-reference implementation |
 
+**Fireblade dyno validation status [D, 2026-11-21, t_4054abd5]: NOT validated (red).**
+Gate mean |error| 23.0% (was 24.7%), worst +50.9% @4000 rpm; target 5%. Stop-condition
+report with per-rpm deltas: `reports/fireblade_calibration/README.md`. Landed: spec-driven
+intake port throat/loss (§6.8 of doc 06) + Fireblade port geometry from published valve
+size; other four bikes' gate means unchanged. Residual is a data gap, not a fudge gap:
+2020 stock cam card, exhaust low-rpm valve schedule, measured header/runner geometry are
+unpublished. Required VE ~0.61 @4000 -> ~1.13 @13900; model ceiling 0.966 with all
+legitimate levers (HRC-2024 cam events verified but not applicable to the 2020 bike).
+
 ---
 
 ## 12. Gaps Ranked by Impact (Dyno Accuracy → Realism)
@@ -251,6 +306,25 @@ python -m pytest tests/unit/engine/orifice_flow_test.py -v
 python -m pytest tests/unit/exhaust/open_end_reflection_test.py -v
 python -m pytest tests/integration/dyno/dyno_regression_test.py --tolerance=0.05
 ```
+
+---
+
+## 13. Cam Lobe / Valvetrain Geometry
+
+Owner: physics (`scripts/model/engine/cam_profile.gd`). Derivation `docs/engine_physics/16_cam_lobe_geometry.md`. Evidence `reports/cam_accuracy/verify_production.log`, `rebaseline_validity.log`, `rebuild_build.log` (headless `-s`, isolated; full suite serial `TEST_JOBS=1`). Card `t_a7926a97`, brief `t_45c3de4e`.
+
+| Model | Source in Code | Test | Reference Value | Status |
+|-------|----------------|------|-----------------|--------|
+| Flat-face convex envelope (bucket + finger) | `cam_profile.gd` `synthesize`/`from_spec` | ✅ `cam_profile_realizable_test.gd`, `cam_profile_geometry_test.gd` | 52/52 lobes `valid`, 0 schematic, contact inside face, PA ≤ limit | ✅ `[hand]` |
+| Metric split diagnostics (constructible ≠ breathes) | `cam_profile.gd` `env_peak_lift`/`prog_peak_lift`/`lift_area_loss_frac`/`max_loss_crank_deg` | ✅ `cam_profile_accuracy_test.gd` | RR-R default undercut 1.905 mm, 13.2 % area lost; buckets ≤0.36 mm ramp-local | ✅ `[hand]` |
+| Realized curvature / min_rho sign convention | `cam_profile.gd` `rho_nose`/`min_rho_env` | ✅ `cam_profile_accuracy_test.gd` + realizable convex-turn gate | program min_rho −121..−290 mm = concave ramp (expected); envelope convex; RR-R rho_nose +4.1 mm | ✅ `[hand]` |
+| Sourced two-lever finger (opt-in) | `cam_profile.gd` `finger_turn_lever`, `from_spec(...,pivot_cam,pivot_valve)` | ✅ `cam_profile_lever_test.gd` | a=20/b=34 mm (brief §2.2 ESTIMATE): RR-R undercut 1.905→0.209 mm, area 13.2→1.5 %, PA 22.3→16.3°, valve program unchanged | ✅ `[hand]` (ESTIMATE arms) |
+| Dyno zero-regression (breathing untouched) | `Cylinder.valve_lift` unchanged | ✅ `dyno_regression_test.gd` mean/worst byte-identical to `reports/cam_implementation/dyno_baseline.log` | torque/power/BSFC/lambda/EGT means unchanged | ✅ `[ind]` |
+| Numerics gate | cylinder closed loop | ✅ `closed_cylinder_energy_test.gd`, `intake_conservation_test.gd`, `cylinder_native_test.gd` | energy/mass conserved, native parity | ✅ `[hand]` |
+| RR-R default finger lift delivery | illustrative `finger_turn` (valve tip on cam axis) | 🟡 `cam_profile_accuracy_test.gd` records it | drawn lobe delivers 7.48 of 8.21 mm pad peak; NOT acceptable as accuracy claim; fix = opt-in lever (builder switch) | 🟡 gap |
+| CAM_CARD join continuity | `cylinder.gd` `seat_ramps`/`valve_lift` | ✅ `probe_accuracy.gd` (report) | C2: v/a continuous ~1e-11; jerk jumps seat 2.4–3.1, check 1.9–2.5 m/cam-rad³ (~1e9 m/s³ @redline) | 🟡 gap (C3 needs approval) |
+| V4 desmodromic opener/closer geometry | not modeled (bucket approximation) | ❌ none | brief §4.2; preset lift 6.0/5.0 vs sourced 12.40/10.80 mm (~2× low) | ❌ pending sourcing + data ownership |
+| Per-engine sourced lift/timing wiring | previewed in memory only | ❌ preset JSON unedited | V4/RR-R divergences flagged to @steve (charter §3 data ownership) | ❌ pending decision |
 
 ---
 
