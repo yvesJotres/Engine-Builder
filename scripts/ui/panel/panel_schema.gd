@@ -103,7 +103,7 @@ const CATEGORY_KEYS := {
 		"header", "muffler_style", "live_exhaust_physics",
 	],
 	"Valvetrain": [
-		"in_dur", "in_lift", "in_centre", "ex_dur", "ex_lift", "ex_centre", "cam_drive_style",
+		"in_dur", "in_lift", "in_centre", "ex_dur", "ex_lift", "ex_centre", "cam_drive_style", "cam_layout",
 	],
 	"Ignition": [
 		"timing", "idle", "power_mode",
@@ -230,6 +230,12 @@ const CONTROLS := {
 		"items": ["chain", "belt"], "default_index": 0,
 		"spec_field": "cam_drive_style", "preset_key": "cam_drive_style",
 		"tooltip": "Visual drive for the four-stroke camshafts.",
+	},
+	"cam_layout": {
+		"label": "Cam layout", "type": "option", "category": "Valvetrain",
+		"items": ["dohc", "sohc"], "default_index": 0,
+		"spec_field": "cam_layout", "preset_key": "cam_layout",
+		"tooltip": "DOHC: a camshaft over each valve group. SOHC: one camshaft on the bank centreline, a rocker per valve. Valve timing and lift do not change.",
 	},
 	"bank_angle": {
 		"label": "Bank angle (°)",

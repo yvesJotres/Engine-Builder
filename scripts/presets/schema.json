@@ -103,7 +103,8 @@
         "intake_lift_mm": { "type": "number", "minimum": 2, "maximum": 15 },
         "exhaust_centre_deg": { "type": "number", "minimum": 120, "maximum": 360 },
         "exhaust_duration_deg": { "type": "number", "minimum": 150, "maximum": 300 },
-        "exhaust_lift_mm": { "type": "number", "minimum": 2, "maximum": 15 }
+        "exhaust_lift_mm": { "type": "number", "minimum": 2, "maximum": 15 },
+        "cam_layout": { "type": "string", "enum": ["dohc", "sohc"], "default": "dohc" }
       }
     },
     "drivetrain": {

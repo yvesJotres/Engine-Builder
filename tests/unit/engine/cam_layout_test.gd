@@ -1,0 +1,74 @@
+extends SceneTree
+
+# The cam layout option (spec.cam_layout): dohc is today's drawing, sohc puts one camshaft per bank on the centreline.
+# This checks the structure, not cam-to-follower contact: the SOHC lever dimensions are ESTIMATE (see SOHC_PIVOT_VALVE).
+# Valve timing and lift must not depend on the layout, and a preset's sourced hardware (the V4's desmodromic dimensions) must
+# not leak into a layout it was not sourced for.
+# Run: godot --headless -s tests/unit/engine/cam_layout_test.gd (exit code 1 on failure)
+
+const PRESETS := ["honda_cbr1000rrr_sp", "ducati_panigale_v4", "honda_cbr150r", "yamaha_mt07"]
+
+var _fails := 0
+
+
+func check(ok: bool, msg: String) -> void:
+	if not ok:
+		_fails += 1
+		print("FAIL " + msg)
+
+
+func _build(id: String, layout: String) -> EngineModel:
+	var spec := EngineSpec.new()
+	var preset: Dictionary = Presets.PRESETS[id]
+	for key in preset:
+		spec.set(key, preset[key])
+	spec.cam_layout = layout
+	var model := EngineModel.new()
+	root.add_child(model)
+	model.build(spec, id)
+	return model
+
+
+func _count(model: Node, prefix: String) -> int:
+	var n := 0
+	var stack: Array = [model]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node.name.begins_with(prefix):
+			n += 1
+		stack.append_array(node.get_children())
+	return n
+
+
+func _init() -> void:
+	await process_frame
+	for id in PRESETS:
+		var dohc := _build(id, "dohc")
+		var sohc := _build(id, "sohc")
+		await process_frame
+		var cyl: int = dohc._spec.cylinders
+		check(_count(dohc, "SharedCamshaft") == 0, "%s: dohc draws no shared shaft" % id)
+		check(_count(sohc, "SharedCamshaft") == cyl, "%s: sohc draws one shared camshaft per cylinder (%d)" % [id, _count(sohc, "SharedCamshaft")])
+		check(_count(dohc, "Camshaft") == 2 * cyl and _count(sohc, "Camshaft") == 2 * cyl, "%s: both layouts keep the intake/exhaust cam bookkeeping (2 per cylinder)" % id)
+		check(_count(sohc, "CamBearing") == _count(dohc, "CamBearing") / 2, "%s: sohc draws half the cam bearings" % id)
+		# every sohc cam node sits on the bank centreline; the exhaust lobes are level with the intake lobes
+		for i in sohc._cams.size():
+			check(is_zero_approx(sohc._cams[i].node.position.z), "%s: sohc cam %d is on the bank centreline" % [id, i])
+		for i in range(0, sohc._cams.size(), 2):
+			check(is_equal_approx(sohc._cams[i].node.position.y, sohc._cams[i + 1].node.position.y), "%s: sohc intake and exhaust cams share a height" % id)
+		# a sohc engine uses rockers (finger followers) and never a desmodromic closer or a preset's sourced hardware
+		check(not sohc._desmodromic(), "%s: sohc is not desmodromic" % id)
+		check(sohc._finger_followers(), "%s: sohc uses finger/rocker followers" % id)
+		check(is_equal_approx(sohc._valves.size(), dohc._valves.size()), "%s: the valve count does not depend on the layout" % id)
+		# timing and lift are the preset's, not the layout's
+		for lobe_check in [0.0, 120.0, 400.0]:
+			check(is_equal_approx(Cylinder.valve_lift(dohc._spec, true, lobe_check), Cylinder.valve_lift(sohc._spec, true, lobe_check)), "%s: intake lift at %.0f deg does not depend on the layout" % [id, lobe_check])
+		dohc.queue_free()
+		sohc.queue_free()
+		await process_frame
+	# the Panigale's desmodromic hardware belongs to its DOHC layout only
+	var v4 := _build("ducati_panigale_v4", "dohc")
+	check(v4._desmodromic(), "ducati_panigale_v4: dohc keeps its sourced desmodromic hardware")
+	v4.queue_free()
+	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))
+	quit(1 if _fails > 0 else 0)
