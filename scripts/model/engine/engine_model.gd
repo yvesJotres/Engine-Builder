@@ -23,6 +23,12 @@ const LOBE_WIDTH := 0.08 # scene units, estimate
 # valve, so the lever is [pivot | valve | cam]. ESTIMATE: no source gives these dimensions; the pivot-to-valve length reuses the
 # illustrative finger length, and the cam-to-pivot length follows from putting the cam on the centreline. Timing and lift are untouched.
 const SOHC_PIVOT_VALVE := 0.24 # scene units, pivot to valve tip (CamProfile.FINGER_LENGTH)
+# OHV (cam_layout "ohv"): a camshaft per valve group low in the block beside the barrel, a flat lifter on each lobe, a pushrod up the
+# side of the barrel and a rocker over each valve. ESTIMATE: no source gives these dimensions or the rocker ratio. The lobe lift is
+# the valve lift divided by the rocker ratio; the valve itself still follows the preset's lift, so timing and lift are untouched.
+const OHV_RATIO := 1.5 # rocker ratio, valve arm / pushrod arm
+const OHV_CAM_DROP := 0.40 # cam axis height as a fraction of the deck height
+const OHV_CAM_SIDE := 0.42 # scene units, the lifter and pushrod line stands this far outside the bore wall
 const CamProfile = preload("res://scripts/model/engine/cam_profile.gd")
 const SideCover = preload("res://scripts/model/engine/side_cover.gd")
 var _cam_profiles: Dictionary = {}
@@ -1252,6 +1258,9 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			# the sourced two-lever law stands the cam axis (b - a) off the valve axis,
 			# between the valve tip and the rocker shaft: [centreline | valve | cam | pivot]
 			cam.position += Basis(Vector3.RIGHT, inclination) * Vector3(0.0, 0.0, finger_side * _cam_lateral())
+		if _ohv():
+			# the cam is low in the block, beside the barrel on its valve group's side; the valve hardware stays in the head
+			cam.position = Vector3(x, deck * OHV_CAM_DROP, signf(z) * (bore * 0.5 + OHV_CAM_SIDE))
 		if _sohc():
 			cam.position.z = 0.0 # one shaft on the bank centreline serves both valve groups
 			if not intake:
@@ -1264,6 +1273,8 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			shaft.rotation.z = PI / 2.0
 			if _sohc():
 				shaft.name = "SharedCamshaft%d" % index
+			elif _ohv():
+				shaft.name = "BlockCamshaft%d%s" % [index, "Intake" if intake else "Exhaust"]
 			var bearing_x := x + pitch * 0.45
 			var bearing := MeshInstance3D.new()
 			bearing.name = "CamBearing%d%s" % [index, "Intake" if intake else "Exhaust"]
@@ -1275,13 +1286,16 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			bearing.position = Vector3(bearing_x, cam.position.y, cam.position.z)
 			bearing.rotation.z = PI * 0.5
 			bank.add_child(bearing)
-			BikeChassis.add_member(bank, "CamBearingSupport%d%s" % [index, "Intake" if intake else "Exhaust"], Vector3(bearing_x, deck + head_h * 0.70, cam.position.z), Vector3(bearing_x, cam.position.y - 0.07, cam.position.z), 0.045, mat)
+			if not _ohv(): # a block cam sits in the crankcase, there is no post up to the head
+				BikeChassis.add_member(bank, "CamBearingSupport%d%s" % [index, "Intake" if intake else "Exhaust"], Vector3(bearing_x, deck + head_h * 0.70, cam.position.z), Vector3(bearing_x, cam.position.y - 0.07, cam.position.z), 0.045, mat)
 		_cams.append({"node": cam, "intake": intake, "cyl": index})
 		# The envelope and its ride come first: the follower sizes below follow the measured footprint.
 		var profile_key := Vector2(int(intake), finger_side)
 		if not _cam_profiles.has(profile_key):
 			var profile: Dictionary
-			if finger_side != 0.0 and _lever_finger():
+			if _ohv():
+				profile = _ohv_profile(intake, base) # a flat lifter in the block: lift is the valve lift over the rocker ratio
+			elif finger_side != 0.0 and _lever_finger():
 				# the opt-in sourced two-lever law (cam_profile.gd owns the kinematics)
 				profile = CamProfile.from_spec(_spec, intake, base, _rotation_direction, finger_side, float(hw.pivot_cam), float(hw.pivot_valve))
 				profile["pivot_cam"] = float(hw.pivot_cam)
@@ -1323,7 +1337,7 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			var follower: Dictionary = {}
 			if _finger_followers():
 				follower = _build_follower(bank, valve.position, axis, head_h * 1.1, inclination, signf(z), mat, cam_profile)
-			else:
+			elif not _ohv(): # an OHV valve stem is pressed by a rocker, not a bucket
 				var bucket := _add_cyl(valve, bucket_radius, bucket_height, Vector3(0.0, head_h * 1.1 - bucket_height * 0.5, 0.0), mat)
 				bucket.name = "ValveTappet"
 			var retainer_r := maxf(d * 0.34, guide_r * 1.3)
@@ -1358,6 +1372,8 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 					var inner := _add_valve_spring(valve, axis, inclination, seat_y, inner_base, spring_top - 0.004, d * 0.6, "ValveSpringInner%d%s%d" % [index, "Intake" if intake else "Exhaust", j], mat)
 					springs.append({"node": inner, "base": inner_base, "top_bias": -0.004})
 			_valves.append({"node": valve, "seat": seat_y, "intake": intake, "cyl": index, "spring": spring, "springs": springs, "spring_base": spring_base, "retainer_offset": retainer_offset, "retainer_r": retainer_r, "axis": axis, "rest": valve.position, "follower": follower, "closer": {}, "stem_length": stem_length, "profile": profile_key})
+			if _ohv():
+				_build_ohv_hardware(bank, _valves[_valves.size() - 1], cam, base, head_h, mat, "%d%s%d" % [index, "Intake" if intake else "Exhaust", j])
 			var lobe := CSGPolygon3D.new()
 			lobe.set_meta("contact_validated", cam_profile.valid)
 			lobe.polygon = cam_profile.polygon # always the true convex envelope; no schematic fallback
@@ -1365,6 +1381,8 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			lobe.depth = lobe_w
 			lobe.material = mat
 			lobe.basis = Basis(Vector3.RIGHT, inclination) * Basis(Vector3.UP, PI / 2.0) # extrude along x
+			if _ohv():
+				lobe.basis = Basis(Vector3.UP, PI / 2.0) # the lifter stands upright above the block cam, not along the inclined valve
 			# CSG extrusion runs toward negative X, so offset its plane to center it over the valve.
 			lobe.position = Vector3(offs + lobe_w * 0.5, 0.0, 0.0)
 			if _sohc():
@@ -1433,6 +1451,8 @@ func _bake_valvetrain_ride() -> void:
 			p0 = Vector2(pivot3.y, pivot3.z)
 		else:
 			var axisv: Vector3 = v.axis
+			if _ohv():
+				axisv = Vector3.UP # the lifter is upright above the block cam, whatever the valve inclination is
 			m0 = Vector2(-axisv.y, -axisv.z).normalized() # from cam axis toward the crown
 		var bucket_lat := 0.0
 		var pad_lo := INF
@@ -1507,6 +1527,13 @@ func _bake_valvetrain_ride() -> void:
 			var want := bucket_lat + 0.02
 			for vv in _valves:
 				if vv.profile != k or not vv.follower.is_empty():
+					continue
+				if _ohv():
+					# no bucket on an OHV valve: the lifter's foot is what has to cover the measured contact
+					var lifter_mesh := (vv.ohv.lifter as MeshInstance3D).mesh as CylinderMesh
+					if want > lifter_mesh.top_radius:
+						lifter_mesh.top_radius = want
+						lifter_mesh.bottom_radius = want
 					continue
 				var bnode := vv.node.get_node("ValveTappet") as MeshInstance3D
 				var bm := bnode.mesh as CylinderMesh
@@ -1726,6 +1753,18 @@ func _sohc() -> bool:
 	return _spec != null and _spec.cam_layout == "sohc"
 
 
+func _ohv() -> bool:
+	return _spec != null and _spec.cam_layout == "ohv"
+
+
+# The lobe envelope for a flat lifter in the block: the preset's valve lift divided by the rocker ratio.
+func _ohv_profile(intake: bool, base: float) -> Dictionary:
+	var lifts := PackedFloat64Array()
+	for i in CamProfile.SAMPLES:
+		lifts.append(Cylinder.valve_lift(_spec, intake, 720.0 * i / CamProfile.SAMPLES) * Units.M_TO_SCENE / OHV_RATIO)
+	return CamProfile.synthesize(lifts, base, _rotation_direction, 0.0)
+
+
 # The hardware table that applies to THIS build. The per-preset table (sourced dimensions for a DOHC engine) applies only to the
 # layout it was sourced for: a preset switched to SOHC must not inherit another layout's dimensions, so it gets the SOHC table
 # (or the class defaults for any other layout) instead.
@@ -1761,6 +1800,37 @@ func _cam_lateral() -> float:
 		return 0.0
 	var hw: Dictionary = _hw()
 	return float(hw.pivot_valve) - float(hw.pivot_cam)
+
+
+# OHV valve gear for one valve: a lifter on the lobe, a pushrod up the side of the barrel, and a rocker pivoting between the
+# pushrod end and the valve tip. The valve arm is OHV_RATIO times the pushrod arm, so the valve moves OHV_RATIO times as far
+# as the lifter. Stored on the valve's record (`ohv`, `ratio`) so update_crank poses it from the same baked lift table.
+func _build_ohv_hardware(bank: Node3D, v: Dictionary, cam: Node3D, base: float, head_h: float, mat: Material, tag: String) -> void:
+	var tip: Vector3 = v.rest + v.axis * (head_h * 1.1) # the stem top, where the rocker presses
+	var s := signf(cam.position.z - tip.z) # which way the pushrod line lies from the valve
+	var span := absf(cam.position.z - tip.z)
+	var a := span / (1.0 + OHV_RATIO) # pivot to pushrod end, the short arm
+	var b := a * OHV_RATIO # pivot to valve tip
+	var pivot := Vector3(tip.x, tip.y + 0.05, tip.z + s * b)
+	var rocker := Node3D.new()
+	rocker.name = "OhvRocker" + tag
+	rocker.position = pivot
+	bank.add_child(rocker)
+	_add_box(rocker, Vector3(0.07, 0.05, a + b), Vector3(0.0, 0.0, s * (a - b) * 0.5), mat).name = "Arm"
+	var pin := _add_cyl(bank, 0.03, 0.12, pivot, mat)
+	pin.name = "OhvPivotPin" + tag
+	pin.rotation.z = PI * 0.5
+	var lifter_h := 0.14
+	var lifter_y := cam.position.y + base + lifter_h * 0.5 # the lifter's foot rests on the base circle
+	var lifter := _add_cyl(bank, 0.07, lifter_h, Vector3(tip.x, lifter_y, cam.position.z), mat)
+	lifter.name = "OhvLifter" + tag
+	var rod_bottom := lifter_y + lifter_h * 0.5
+	var rod_len := maxf((pivot.y - 0.025) - rod_bottom, 0.05)
+	var rod_y := rod_bottom + rod_len * 0.5
+	var pushrod := _add_cyl(bank, 0.02, rod_len, Vector3(tip.x, rod_y, cam.position.z), mat)
+	pushrod.name = "OhvPushrod" + tag
+	v["ohv"] = {"rocker": rocker, "lifter": lifter, "pushrod": pushrod, "lifter_y": lifter_y, "rod_y": rod_y, "a": a, "side": s}
+	v["ratio"] = OHV_RATIO
 
 
 func _build_follower(bank: Node3D, rest: Vector3, axis: Vector3, stem: float, inclination: float, side: float, mat: Material, cam_profile: Dictionary = {}) -> Dictionary:
@@ -2046,12 +2116,18 @@ func update_crank(crank_deg: float) -> void:
 		# the drawing rides the convex envelope: the follower sits on the lobe's tangent plane, never on air
 		var prof: Dictionary = _cam_profiles[v.profile]
 		var lift_scene: float = _ride_at(prof.ride_lift, phi)
-		v.node.position = v.rest - v.axis * lift_scene
+		var valve_scene: float = lift_scene * float(v.get("ratio", 1.0)) # OHV: the valve moves OHV_RATIO times as far as the lifter
+		v.node.position = v.rest - v.axis * valve_scene
+		var ohv: Dictionary = v.get("ohv", {})
+		if not ohv.is_empty():
+			ohv.lifter.position.y = float(ohv.lifter_y) + lift_scene
+			ohv.pushrod.position.y = float(ohv.rod_y) + lift_scene
+			ohv.rocker.rotation.x = -float(ohv.side) * asin(clampf(lift_scene / float(ohv.a), 0.0, 1.0))
 		if not v.follower.is_empty():
 			var f: Dictionary = v.follower
 			f.node.rotation.x = f.inclination + _ride_at(prof.ride_turn, phi)
 		for sp in v.springs:
-			var sp_top: float = float(v.seat) - lift_scene + float(v.retainer_offset) + float(sp.top_bias)
+			var sp_top: float = float(v.seat) - valve_scene + float(v.retainer_offset) + float(sp.top_bias)
 			sp.node.position = v.rest + v.axis * ((float(sp.base) + sp_top) * 0.5 - float(v.seat))
 			sp.node.scale.x = maxf(sp_top - float(sp.base), 0.001) / 0.1
 		if not v.closer.is_empty():
@@ -2059,7 +2135,7 @@ func update_crank(crank_deg: float) -> void:
 			# the bearing pin keeps its distance to the collar underside plane measured
 			# ALONG THE VALVE AXIS (the plane normal): P cos t + Q sin t = P - lift.
 			var f_c: Dictionary = v.closer
-			var turn_c := float(f_c.psi) - signf(float(f_c.psi)) * acos(clampf((float(f_c.p_n) - lift_scene) / float(f_c.arm), -1.0, 1.0))
+			var turn_c := float(f_c.psi) - signf(float(f_c.psi)) * acos(clampf((float(f_c.p_n) - valve_scene) / float(f_c.arm), -1.0, 1.0))
 			f_c.node.rotation.x = turn_c
 	for c in _cams:
 		c.node.rotation.x = deg_to_rad(_rotation_direction * fposmod(crank_deg + _pin_phase[c.cyl], 720.0) * 0.5)

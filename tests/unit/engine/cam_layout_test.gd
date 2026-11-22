@@ -66,6 +66,37 @@ func _init() -> void:
 		dohc.queue_free()
 		sohc.queue_free()
 		await process_frame
+	# OHV: block cams, a lifter + pushrod + rocker per valve, no overhead cam, no bucket and no finger follower
+	for id in PRESETS:
+		var ohv := _build(id, "ohv")
+		await process_frame
+		var cyl: int = ohv._spec.cylinders
+		var valves: int = ohv._valves.size()
+		check(_count(ohv, "SharedCamshaft") == 0, "%s: ohv draws no shared head camshaft" % id)
+		check(_count(ohv, "BlockCamshaft") == 2 * cyl, "%s: ohv draws a block camshaft per valve group (%d)" % [id, _count(ohv, "BlockCamshaft")])
+		check(_count(ohv, "OhvLifter") == valves and _count(ohv, "OhvPushrod") == valves and _count(ohv, "OhvRocker") == valves, "%s: ohv has a lifter, pushrod and rocker per valve (%d valves)" % [id, valves])
+		check(_count(ohv, "ValveTappet") == 0 and _count(ohv, "FingerFollower") == 0, "%s: ohv has no bucket tappet or finger follower" % id)
+		check(_count(ohv, "CamBearingSupport") == 0, "%s: a block cam has no support post up to the head" % id)
+		check(not ohv._desmodromic() and not ohv._finger_followers(), "%s: ohv is not desmodromic and uses no finger follower" % id)
+		for c in ohv._cams:
+			check(c.node.position.y < float(ohv._valves[0].seat), "%s: ohv cam %d is below the valve seats, in the block" % [id, ohv._cams.find(c)])
+		# the valve travels the rocker ratio times as far as the lifter, at the crank angle of maximum lift
+		var best_deg := 0.0
+		var best_lift := -1.0
+		for deg in range(0, 720, 10):
+			var lift: float = Cylinder.valve_lift(ohv._spec, true, float(deg))
+			if lift > best_lift:
+				best_lift = lift
+				best_deg = float(deg)
+		ohv.update_crank(best_deg)
+		var v: Dictionary = ohv._valves[0]
+		var rise: float = v.ohv.lifter.position.y - float(v.ohv.lifter_y)
+		var travel: float = (v.rest - v.node.position).length()
+		check(rise > 0.0, "%s: the lifter rises at peak lift (%.4f)" % [id, rise])
+		check(absf(travel - EngineModel.OHV_RATIO * rise) < 1e-4, "%s: the valve travels the rocker ratio times the lifter rise (%.4f vs %.4f)" % [id, travel, EngineModel.OHV_RATIO * rise])
+		check(not is_zero_approx(float(v.ohv.rocker.rotation.x)), "%s: the rocker has turned at peak lift" % id)
+		ohv.queue_free()
+		await process_frame
 	# the Panigale's desmodromic hardware belongs to its DOHC layout only
 	var v4 := _build("ducati_panigale_v4", "dohc")
 	check(v4._desmodromic(), "ducati_panigale_v4: dohc keeps its sourced desmodromic hardware")

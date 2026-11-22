@@ -233,9 +233,9 @@ const CONTROLS := {
 	},
 	"cam_layout": {
 		"label": "Cam layout", "type": "option", "category": "Valvetrain",
-		"items": ["dohc", "sohc"], "default_index": 0,
+		"items": ["dohc", "sohc", "ohv"], "default_index": 0,
 		"spec_field": "cam_layout", "preset_key": "cam_layout",
-		"tooltip": "DOHC: a camshaft over each valve group. SOHC: one camshaft on the bank centreline, a rocker per valve. Valve timing and lift do not change.",
+		"tooltip": "DOHC: a camshaft over each valve group. SOHC: one camshaft on the bank centreline, a rocker per valve. OHV: camshafts in the block, pushrods and rockers. Valve timing and lift do not change.",
 	},
 	"bank_angle": {
 		"label": "Bank angle (°)",
