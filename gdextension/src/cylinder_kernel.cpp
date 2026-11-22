@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include <godot_cpp/core/class_db.hpp>
 
@@ -418,21 +419,32 @@ inline double volume_at(const Cfg &c, double phi_deg) {
 
 int flow_steps(const Cfg &c, const Cyl &y, double dphi, double dt, double pm, double tm, double p_ex, double t_ex) {
 	double max_deg = c.runner_area > RUNNER_AREA ? minf(c.flow_step_deg, LARGE_RUNNER_STEP_DEG) : c.flow_step_deg;
-	int steps = maxi(1, maxi(ceili(std::fabs(dphi) / max_deg), ceili(dt / MAX_FLOW_DT)));
-	if (dt <= 0.0 || y.mass < 1e-7) {
-		return steps;
-	}
+	// Boundedness (t_70e61aba), twin of cylinder.gd: one advance never resolves more flow subdivisions than
+	// the exhaust bank has cells per 720 deg cycle. Cap = EXHAUST_FLOW_BINS (bank geometry). The crank-angle
+	// term was uncapped in dphi -> absurd crank speed made the substep count and frame cost unbounded. Normal
+	// dphi and the frame-clock dt term sit far below the cap. minf before ceili keeps the int cast defined for
+	// any finite input; non-finite / zero max_deg takes the cap explicitly (ceili(INF/NaN) is UB).
+	int angle_steps = EXHAUST_FLOW_BINS;
+	if (std::isfinite(dphi) && max_deg > 0.0) angle_steps = ceili(minf(std::fabs(dphi) / max_deg, (double)EXHAUST_FLOW_BINS));
+	int dt_steps = 0;
+	if (std::isfinite(dt)) dt_steps = ceili(minf(dt / MAX_FLOW_DT, (double)EXHAUST_FLOW_BINS));
+	int steps = maxi(1, maxi(angle_steps, dt_steps));
+	if (dt <= 0.0 || y.mass < 1e-7) return steps;
 	double mid = y.phi + dphi * 0.5;
 	double end = y.phi + dphi;
 	double cd = c.valve_cd / CD_VALVE;
 	double ex_area = maxf(exhaust_valve_area(c, y.phi), maxf(exhaust_valve_area(c, mid), exhaust_valve_area(c, end))) * cd;
 	double in_area = maxf(intake_area(c, y.phi), maxf(intake_area(c, mid), intake_area(c, end))) * cd;
 	int finer = steps;
+	// Extra splits clamped in float BEFORE ceili, twin-identical with cylinder.gd: the final
+	// mini(finer, maxi(steps, 24)) already bounds the result, so clamping the argument to that same
+	// ceiling changes no reachable value and keeps the int cast defined for absurd-but-finite state.
+	const double lim = (double)maxi(steps, 24);
 	double mdot = std::fabs(mass_flow(ex_area, maxf(y.pressure, p_ex), maxf(y.temp, 250.0), minf(y.pressure, p_ex), t_ex));
 	mdot = maxf(mdot, std::fabs(mass_flow(in_area, maxf(y.port_p, pm), maxf(tm, 250.0), minf(y.pressure, pm), y.temp)));
 	double cap = 0.1 * y.mass;
 	if (mdot * dt > cap * (double)finer) {
-		finer = maxi(finer, ceili(mdot * dt / cap));
+		finer = maxi(finer, ceili(minf(mdot * dt / cap, lim)));
 	}
 	double opening = maxf(ex_area, in_area);
 	if (opening > 0.0) {
@@ -440,7 +452,7 @@ int flow_steps(const Cfg &c, const Cyl &y, double dphi, double dt, double pm, do
 		double wave = std::sqrt(G * R * maxf(y.temp, 250.0));
 		double dt_ok = 0.2 * vol / (opening * wave);
 		if (dt_ok > 0.0) {
-			finer = maxi(finer, ceili(dt / dt_ok));
+			finer = maxi(finer, ceili(minf(dt / dt_ok, lim)));
 		}
 	}
 	return mini(finer, maxi(steps, 24));
@@ -803,12 +815,29 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		double m_out = mass_flow(minf(2.0 * PI_ * c.exhaust_valve_d * exhaust_lift_now, 0.5 * PI_ * c.exhaust_valve_d * c.exhaust_valve_d) * c.valve_cd * discharge_cd(exhaust_lift_now, c.exhaust_valve_d) / (CD_VALVE * CD_VALVE),
 							   y.pressure, y.temp, p_ex, t_ex) *
 				sdt;
-		if (sdt > 0.0) {
-			int first_bin = floori(p0 * EXHAUST_FLOW_BINS / 720.0);
-			int last_bin = floori(p1 * EXHAUST_FLOW_BINS / 720.0);
-			for (int bin_index = first_bin; bin_index <= last_bin; bin_index++) {
-				// stored as a 32-bit float, as the GDScript PackedFloat32Array does
-				s[S_BINS + posmod(bin_index, EXHAUST_FLOW_BINS)] = (double)(float)(m_out / sdt);
+		if (sdt > 0.0 && std::isfinite(p0) && std::isfinite(p1)) {
+			// Boundedness (t_70e61aba), twin of cylinder.gd: a >= 720 deg window writes every bin the same flow,
+			// so a single fill is the EXACT final state of the walk (>= BINS+1 consecutive indices cover every
+			// residue mod BINS). Span checked in double before any int cast; cap = bank cell count. Absurd
+			// accumulated phase reduced mod 720 first (reducing p by 720 shifts floor(p*BINS/720) by exactly
+			// BINS -> posmod-identical). Index computed as p*BINS/720 in the ORIGINAL order -> bit-identical
+			// to the pre-cap walk in range.
+			double pp0 = p0, pp1 = p1;
+			if (std::fabs(pp0) > 7.0e18 || std::fabs(pp1) > 7.0e18) {
+				pp0 = std::fmod(pp0, 720.0); if (pp0 < 0.0) pp0 += 720.0;
+				pp1 = pp0 + (p1 - p0);
+			}
+			const double fb = pp0 * EXHAUST_FLOW_BINS / 720.0, lb = pp1 * EXHAUST_FLOW_BINS / 720.0;
+			// stored as a 32-bit float, as the GDScript PackedFloat32Array does
+			const double v = (double)(float)(m_out / sdt);
+			if (lb - fb >= (double)EXHAUST_FLOW_BINS) {
+				for (int b = 0; b < EXHAUST_FLOW_BINS; b++) s[S_BINS + b] = v;
+			} else {
+				const int64_t first_bin = (int64_t)std::floor(fb);
+				const int64_t last_bin = (int64_t)std::floor(lb);
+				for (int64_t bi = first_bin; bi <= last_bin; bi++) {
+					s[S_BINS + (int)((bi % EXHAUST_FLOW_BINS + EXHAUST_FLOW_BINS) % EXHAUST_FLOW_BINS)] = v;
+				}
 			}
 		}
 

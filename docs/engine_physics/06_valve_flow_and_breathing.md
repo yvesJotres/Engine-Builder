@@ -109,3 +109,36 @@ Gate after change: other four bikes byte-identical means (13.4 / 4.3 / 12.2 / 24
 Fireblade 24.7% -> 23.0% — still red; see `reports/fireblade_calibration/README.md` for the
 residual-gap stop-condition report (missing 2020 cam card, exhaust valve schedule, header
 and runner geometry).
+
+## 6.9 Exhaust-flow history bank — numerical boundedness [D, 2026-11-22]
+
+The cylinder records exhaust mass flow into a fixed bank of **90 cells per 720 deg cycle**
+(8 deg/cell; `EXHAUST_FLOW_BINS`, `cylinder.gd` / `cylinder_kernel.cpp`; the dead legacy
+mirror `cylinder.cpp` uses 180). Each flow substep writes `m_out/sdt` into the bins its
+crank window `[phi0, phi1]` spans. This is a recording discretisation, not a new physical
+model — the cell count is the finest history the bank can hold.
+
+Two guards keep one `advance()` bounded for ANY input (card t_70e61aba, defense in depth
+against an absurd crank speed making a frame unbounded):
+
+- **Substep count** (`_flow_steps` / `flow_steps`): the crank-angle term
+  `ceil(|dphi|/max_deg)` is capped at `EXHAUST_FLOW_BINS` — one flow sample per bin is the
+  finest recordable subdivision, so resolving more is meaningless. The frame-clock dt term
+  shares the ceiling. Non-finite input / zero `max_deg` takes the cap explicitly (GD and
+  native make the identical decision; `ceili(INF/NaN)` is UB in C++). Every `ceili`
+  argument — including the two finer-split terms — is clamped in float BEFORE the int
+  cast, identically in both twins; the finer terms clamp at the same `maxi(steps, 24)`
+  ceiling the final `mini` already imposes, so no reachable value changes.
+- **Bin walk**: a window covering >= 720 deg writes every bin the same flow, so a single
+  constant fill is the EXACT final state of the walk (>= BINS+1 consecutive indices cover
+  every residue mod BINS) — O(BINS) instead of O(span). Span is checked in double before
+  any int cast; absurd accumulated phase is reduced mod 720 first (reducing p by 720 deg
+  shifts `floor(p*BINS/720)` by exactly BINS, a whole bank: posmod-identical). The index is
+  computed as `p*BINS/720` in the original order, bit-identical to the pre-cap walk in range.
+
+Normal operation is untouched (dphi <= ~19 deg at the limiter, dt term <= 4 per physics
+substep, both far below 90). Regression: `tests/unit/engine/exhaust_bin_bound_test.gd`
+(normal-window GD/native bit-parity, full-cycle uniform bank, absurd dphi=1e9 and
+EngineSim omega=1e7 terminate inside a frame budget; red rc=124 hang -> green PASSED).
+GD/native parity gate `backfire_gas_gate_test.gd` 417/417 unchanged. No preset/calibration
+edit. Handoff: `reports/tutorial_freeze_diag/HANDOFF.md`.

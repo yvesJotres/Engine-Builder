@@ -426,7 +426,19 @@ func _flow_steps(dphi: float, dt: float, pm: float, tm: float, p_ex: float, t_ex
 	# Large runners lose their high-frequency filling pulse to numerical damping
 	# at the legacy 10–20 degree limit; verified by the R1M timestep comparison.
 	var max_deg := minf(flow_step_deg, LARGE_RUNNER_STEP_DEG) if runner_area > RUNNER_AREA else flow_step_deg
-	var steps := maxi(1, maxi(ceili(absf(dphi) / max_deg), ceili(dt / MAX_FLOW_DT)))
+	# Boundedness (t_70e61aba): one advance never resolves more flow subdivisions than the exhaust bank has
+	# cells per 720 deg cycle (one sample per bin is the finest history it can record). The crank-angle term
+	# was uncapped in dphi, so an absurd crank speed made the substep count -- and the frame cost -- unbounded.
+	# Cap = EXHAUST_FLOW_BINS, derived from the bank geometry. Normal dphi (<= ~19 deg at the limiter) and the
+	# frame-clock dt term (<= 4 per physics substep) sit far below it, so operation is untouched. Non-finite or
+	# out-of-domain input takes the cap explicitly, twin-identical with cylinder_kernel.cpp (ceili(INF) is UB).
+	var angle_steps := EXHAUST_FLOW_BINS
+	if is_finite(dphi) and max_deg > 0.0:
+		angle_steps = ceili(minf(absf(dphi) / max_deg, float(EXHAUST_FLOW_BINS)))
+	var dt_steps := 0
+	if is_finite(dt):
+		dt_steps = ceili(minf(dt / MAX_FLOW_DT, float(EXHAUST_FLOW_BINS)))
+	var steps := maxi(1, maxi(angle_steps, dt_steps))
 	if dt <= 0.0 or mass < 1e-7:
 		return steps
 	var mid := phi + dphi * 0.5
@@ -435,11 +447,15 @@ func _flow_steps(dphi: float, dt: float, pm: float, tm: float, p_ex: float, t_ex
 	var ex_area := maxf(exhaust_valve_area(phi), maxf(exhaust_valve_area(mid), exhaust_valve_area(end))) * cd
 	var in_area := maxf(_intake_area(phi), maxf(_intake_area(mid), _intake_area(end))) * cd
 	var finer := steps
+	# The extra splits are clamped in float BEFORE ceili, twin-identical with cylinder_kernel.cpp: the
+	# final mini(finer, maxi(steps, 24)) already bounds the result, so clamping the argument to that same
+	# ceiling changes no reachable value and keeps the int cast defined for absurd-but-finite gas state.
+	var lim := float(maxi(steps, 24))
 	var mdot := absf(mass_flow(ex_area, maxf(pressure, p_ex), maxf(temp, 250.0), minf(pressure, p_ex), t_ex))
 	mdot = maxf(mdot, absf(mass_flow(in_area, maxf(port_p, pm), maxf(tm, 250.0), minf(pressure, pm), temp)))
 	var cap := 0.1 * mass
 	if mdot * dt > cap * float(finer):
-		finer = maxi(finer, ceili(mdot * dt / cap))
+		finer = maxi(finer, ceili(minf(mdot * dt / cap, lim)))
 	# Near equal pressure the orifice slope is steep, so a step sized on mass alone still reverses.
 	var opening := maxf(ex_area, in_area)
 	if opening > 0.0:
@@ -447,7 +463,7 @@ func _flow_steps(dphi: float, dt: float, pm: float, tm: float, p_ex: float, t_ex
 			var wave := sqrt(G * R * maxf(temp, 250.0))
 			var dt_ok := 0.2 * vol / (opening * wave)
 			if dt_ok > 0.0:
-				finer = maxi(finer, ceili(dt / dt_ok))
+				finer = maxi(finer, ceili(minf(dt / dt_ok, lim)))
 	# The crank-angle step is never coarsened. The extra splits are capped so a small chamber cannot stall the frame.
 	return mini(finer, maxi(steps, 24))
 
@@ -782,11 +798,29 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			runner_q += air_a * (pb - port_p - drag - dp)
 			port_p = clampf(port_p + dp, 1000.0, 3.0 * P0)
 		var m_out := mass_flow(minf(2.0 * PI * exhaust_valve_d * exhaust_lift_now, 0.5 * PI * exhaust_valve_d * exhaust_valve_d) * valve_cd * discharge_cd(exhaust_lift_now, exhaust_valve_d) / (CD_VALVE * CD_VALVE), pressure, temp, p_ex, t_ex) * sdt
-		if sdt > 0.0:
-			var first_bin := floori(p0 * EXHAUST_FLOW_BINS / 720.0)
-			var last_bin := floori(p1 * EXHAUST_FLOW_BINS / 720.0)
-			for bin_index in range(first_bin, last_bin + 1):
-				_exhaust_flow_cycle[posmod(bin_index, EXHAUST_FLOW_BINS)] = m_out / sdt
+		if sdt > 0.0 and is_finite(p0) and is_finite(p1):
+			# Boundedness (t_70e61aba), twin of cylinder_kernel.cpp: a window covering >= 720 deg writes every
+			# bin the same flow, so a single fill is the EXACT final state of the walk (>= BINS+1 consecutive
+			# indices cover every residue mod BINS), O(BINS) instead of O(span). Span checked in double before
+			# any int cast (inf/NaN/overflow safe); cap = bank cell count. Normal sub-cycle windows take the
+			# unchanged loop. Absurd accumulated phase is reduced mod 720 first: reducing p by 720 deg shifts
+			# floor(p*BINS/720) by exactly BINS (a whole bank), so the posmod bin index is unchanged. The index
+			# is computed as p*BINS/720 in the ORIGINAL order -> bit-identical to the pre-cap walk in range.
+			var pp0 := p0
+			var pp1 := p1
+			if absf(pp0) > 7.0e18 or absf(pp1) > 7.0e18:
+				pp0 = fposmod(pp0, 720.0)
+				pp1 = pp0 + (p1 - p0)
+			var fb := pp0 * EXHAUST_FLOW_BINS / 720.0
+			var lb := pp1 * EXHAUST_FLOW_BINS / 720.0
+			var flow := m_out / sdt
+			if lb - fb >= EXHAUST_FLOW_BINS:
+				_exhaust_flow_cycle.fill(flow)
+			else:
+				var first_bin := floori(fb)
+				var last_bin := floori(lb)
+				for bin_index in range(first_bin, last_bin + 1):
+					_exhaust_flow_cycle[posmod(bin_index, EXHAUST_FLOW_BINS)] = flow
 
 		# exhaust valve closes: what is left in the cylinder is burnt gas from the last cycle, not fresh air
 		if _crossed(p0, p1, exhaust_open):
