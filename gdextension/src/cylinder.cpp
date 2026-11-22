@@ -342,11 +342,27 @@ Vector2 Cylinder::advance(float dphi, float dt, float pm, float tm, float ign_ph
         _cycle_work += pressure * dv;
         _cycle_deg += sd;
 
-        if (sdt > 0.0f) {
-            int first_bin = int(std::floor(p0 * EXHAUST_FLOW_BINS / 720.0f));
-            int last_bin = int(std::floor(p1 * EXHAUST_FLOW_BINS / 720.0f));
-            for (int bin_index = first_bin; bin_index <= last_bin; bin_index++) {
-                _exhaust_flow_cycle[Math::posmod(bin_index, EXHAUST_FLOW_BINS)] = m_out / sdt;
+        if (sdt > 0.0f && std::isfinite(p0) && std::isfinite(p1)) {
+            // Boundedness (t_70e61aba), twin of cylinder.gd / cylinder_kernel.cpp: a >= 720 deg window writes
+            // every bin the same flow -> a single fill is the EXACT final state of the walk. Span checked in
+            // double before any int cast; cap = bank cell count (180 here). Absurd accumulated phase reduced
+            // mod 720 first (reducing p by 720 shifts floor(p*BINS/720) by exactly BINS -> posmod-identical).
+            // Index computed as p*BINS/720 in the ORIGINAL order -> bit-identical to the pre-cap walk in range.
+            double pp0 = p0, pp1 = p1;
+            if (std::fabs(pp0) > 7.0e18 || std::fabs(pp1) > 7.0e18) {
+                pp0 = std::fmod(pp0, 720.0); if (pp0 < 0.0) pp0 += 720.0;
+                pp1 = pp0 + (double(p1) - double(p0));
+            }
+            const double fb = pp0 * EXHAUST_FLOW_BINS / 720.0, lb = pp1 * EXHAUST_FLOW_BINS / 720.0;
+            const float flow = m_out / sdt;
+            if (lb - fb >= EXHAUST_FLOW_BINS) {
+                for (int b = 0; b < EXHAUST_FLOW_BINS; b++) _exhaust_flow_cycle[b] = flow;
+            } else {
+                const long long first_bin = (long long)std::floor(fb);
+                const long long last_bin = (long long)std::floor(lb);
+                for (long long bi = first_bin; bi <= last_bin; bi++) {
+                    _exhaust_flow_cycle[Math::posmod(int(bi % EXHAUST_FLOW_BINS), EXHAUST_FLOW_BINS)] = flow;
+                }
             }
         }
 
