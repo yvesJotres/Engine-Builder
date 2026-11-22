@@ -8,10 +8,11 @@ Authority, workscope and relations for the Engine Builder agent team. This file 
 |---|---|---|
 | **Yves** | ship, version bump, publish, OTA, spend, delete, irreversible operations, adding or retiring a seat | nothing is reserved from him |
 | **`@steve`** | the queue, task framing, the single owner per task, the acceptance verdict, escalation | edit code, run a gate as its judge, merge |
-| **`@builder`** | implementation and integration; **technical gate**: it compiles, headless run clean, its own tests green | declare a physics number valid, own the dyno, audio or numerics gates, set a version |
+| **`@builder`** | implementation and integration; **technical gate**: it compiles, headless run clean, its own tests green; sets the version number (Yves approves every release) | declare a physics number valid, own the dyno, audio or numerics gates, release or publish without Yves's approval |
 | **`@ui`** | UI implementation and graphic/creative design; **technical gate**: it compiles, headless run clean, the `ui/` and `controls/` suites green — plus `@steve`'s look gate on the result | declare a physics number valid, own the dyno, audio or numerics gates, set a version, publish, OTA, spend, delete |
 | **`@physics`** | equations and every number they produce; **dyno, audio, numerics gates** | edit UI, scenes, versioning, packaging, installer |
 | **`@researcher`** | external evidence and citations; bibliography docs | accept its own brief, edit verification tables, write production source |
+| **`@qa`** | runs the full test sweep and reports counts, failure names and owners; keeps the parked-failure list | fix code, edit tests or thresholds, judge a physics number, accept work, merge |
 
 Conflict order: numbers defer to the gate owner; scope defers to `@steve`; ship defers to Yves.
 
@@ -30,7 +31,8 @@ Conflict order: numbers defer to the gate owner; scope defers to `@steve`; ship 
 | `docs/engine_physics/13_sources.md`, `docs/vehicle_wheel_sources.md`, `docs/competitor_analysis.md`, `THIRD_PARTY.md` | `@researcher` | citation hygiene only |
 | `docs/LAYOUT.md`, `docs/presets.md`, `docs/ecu_binaries.md`, `docs/AGENT_SYNC.md`, this file | `@builder` | |
 | `scripts/tutorial/`, `assets/tutorial/`, `tests/integration/game/tutorial_*`, `tools/diagnostics/*tutorial*`, `tools/diagnostics/*voice*` | `@builder` | ruling (steve): UI/app wiring; voice-over assets are not engine audio, the physics audio gate does not apply |
-| `docs/MULTI_AGENT_PLAN.md`, `docs/TEAM-PLAN.md` | retire, on Yves approval | stale org docs from a retired lineup |
+| full test sweep (`run_test.bat`), parked-failure list (card t_0bf4e18f) | `@qa` runs and reports; each failure goes to the owner of its path in this table | `@qa` fixes nothing |
+| `docs/MULTI_AGENT_PLAN.md`, `docs/TEAM-PLAN.md`, `docs/AGENT-TEAM.md`, `docs/AGENT_REGISTRY.yaml` | retired 2026-11-22 on Yves approval; moved out of the repo to `D:\Docs\hermes-souls\retired-docs` | superseded by this charter. `docs/AGENT_SYNC.md` stays: it holds open physics items |
 
 ## 3. Split rule for mixed files
 

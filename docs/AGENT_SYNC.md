@@ -4,7 +4,7 @@ The shared board for the parallel agents. One file, newest entry at the top of e
 about an interface, the contract table at the bottom decides; if it is not there, the orchestrator decides and it gets
 written down here in the same commit.
 
-Architecture and work packages: [MULTI_AGENT_PLAN.md](MULTI_AGENT_PLAN.md). This file is only state and protocol.
+Architecture and work packages: retired 2026-11-22 with the other team plans. The roster and authority are in [TEAM-CHARTER.md](TEAM-CHARTER.md). This file is only state and protocol.
 
 ---
 
