@@ -97,3 +97,27 @@ tools/diag_backfire_gate*.gd.uid
 # is the one capture set under out/ that is a deliverable, so it is tracked. The directory keeps
 # its .gdignore, so Godot still imports nothing from out/ and no .import files appear.
 !tools/diagnostics/out/placement_*.png
+
+# Round-3 commit-sweep residuals ruled by t_adffe05c: six probe rigs whose cards are
+# closed or unowned. Listed by exact name — no wildcard over tools/diagnostics, because the
+# live-card probes (a56_shot, double_step_probe, launch_attrib_probe, launch_attrib2_probe,
+# probe_bin_cost_t_ab4b80a6, probe_flow_state_t_ab4b80a6) must stay visible. Ignored only;
+# physical deletion is reserved for Yves.
+tools/diagnostics/_probe_clear2.gd
+tools/diagnostics/_probe_clear2.gd.uid
+tools/diagnostics/probe_clutch_slip_t_45ea09c5.gd
+tools/diagnostics/probe_clutch_slip_t_45ea09c5.gd.uid
+tools/diagnostics/probe_header_energy_t_45ea09c5.gd
+tools/diagnostics/probe_header_energy_t_45ea09c5.gd.uid
+tools/diagnostics/dyno_full_curve.gd
+tools/diagnostics/dyno_full_curve.gd.uid
+tools/diagnostics/dyno_hold_probe.gd
+tools/diagnostics/dyno_hold_probe.gd.uid
+tools/diagnostics/render_rev_bomb.gd
+tools/diagnostics/render_rev_bomb.gd.uid
+
+# site/ is the landing-page working source, tracked by t_adffe05c (tracking publishes nothing —
+# gh-pages is untouched). Its agent session state and Godot .import sidecars are ignored only;
+# physical deletion is reserved for Yves.
+site/.omc/
+site/assets/*.import
