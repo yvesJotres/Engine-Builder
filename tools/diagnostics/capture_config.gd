@@ -16,12 +16,21 @@ func _init() -> void:
 	for key in preset.keys():
 		spec.set(key, preset[key])
 
-	# build the bike the way main.gd does, so the layout's routing matches the one in game
+	# build the bike the way main.gd _rebuild_scene does, so the diagnostic matches the game: preset_id into
+	# EngineModel (valvetrain archetype is keyed off it), plus the Clutch, GearboxModel and FuelLine nodes the
+	# game adds and this tool used to drop, the per-preset tank shell, and the ground plane.
 	var model := EngineModel.new()
 	get_root().add_child(model)
-	model.build(spec)
+	model.build(spec, preset_id)
+	get_root().add_child(Ground.new())
 	var tank := FuelTankModel.new()
 	get_root().add_child(tank)
+	var tank_scene: PackedScene = null
+	var tank_asset := "res://assets/models/%s/tank.glb" % preset_id
+	if ResourceLoader.exists(tank_asset, "PackedScene"):
+		tank_scene = load(tank_asset) as PackedScene
+	tank.set_shell_scene(tank_scene)
+	tank.set_capacity(spec.fuel_capacity_l)
 	tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5)
 	var bounds: AABB = model.chassis_envelope()
 	var half_width := maxf(0.85, maxf(absf(bounds.position.x), absf(bounds.end.x)) + 0.25)
@@ -29,10 +38,28 @@ func _init() -> void:
 	get_root().add_child(dt)
 	dt.build(Ground.Y, GearboxModel.countershaft_position(model.crank_position(), spec), tank.outlet_position(),
 		half_width, spec.abs_hardware(), bounds, spec, preset_id)
+	if spec.v3r_style:
+		dt.add_v3r_bodywork(tank.outlet_position())
+	var primary_x: float = -model.primary_gear_x() if dt._chain_x < 0.0 else model.primary_gear_x()
+	var clutch := Clutch.new()
+	get_root().add_child(clutch)
+	clutch.build(model.crank_position(), spec, primary_x)
+	var gearbox := GearboxModel.new()
+	get_root().add_child(gearbox)
+	gearbox.build(model.crank_position(), spec, primary_x, dt._chain_x, not GearboxModel.CASE_CONFLICTS.has(preset_id))
+	gearbox.synchronize_primary(0.0, spec.primary_ratio, model._rotation_direction)
+	var fuel_line := FuelLine.new()
+	get_root().add_child(fuel_line)
+	fuel_line.build(tank.outlet_position(), model.fuel_feed_positions(), spec.induction)
 	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle)
 	var exhaust := Exhaust.new()
 	get_root().add_child(exhaust)
 	exhaust.build(layout, null)
+	# default matches the game's "Transparent Engine" on (covers ghosted so the valvetrain and clutch show);
+	# pass a third arg "assembled" for opaque covers, e.g. to record the solid clutch cover.
+	var assembled := args.size() > 2 and str(args[2]) == "assembled"
+	model.set_assembled_view(assembled)
+	clutch.set_cover_assembled(assembled)
 	await process_frame
 
 	var env := Environment.new()
