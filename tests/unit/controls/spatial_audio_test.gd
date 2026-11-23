@@ -225,7 +225,10 @@ func _init() -> void:
 	clank.bus = BUS
 	check(clank.attenuation_model == AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE,
 		"the clank uses the 1/r model")
-	check(clank.unit_size == cu and clank.max_distance == cmax and clank.max_db == cmdb,
+	# unit_size is stored float32 inside AudioStreamPlayer3D (probed: 12.3 reads back 12.300000190734863), so it
+	# is compared within float32 quantization; max_distance and max_db round-trip exactly. The level effect of the
+	# quantization is 20*log10(12.3000002/12.3) ~ 3e-6 dB, far under the measurement tolerance.
+	check(absf(clank.unit_size - cu) < 1e-4 and clank.max_distance == cmax and clank.max_db == cmdb,
 		"the clank carries the calibrated constants")
 
 	var housing: Vector3 = _main._drivetrain.throttle_housing_position()
@@ -257,6 +260,11 @@ func _init() -> void:
 		"the clank at the default seat is unchanged (%+.2f dB, model %+.2f)" % [seat_db, seat_want])
 	check(absf(seat_db) < 1.0,
 		"the clank at the default seat is within a dB of the level it had as a 2D player (%+.2f dB)" % seat_db)
+	# The calibration contract itself: unit_size IS the default seat distance (rounded to 0.1). A geometry change
+	# that moves the housing must re-derive the reference, not merely stay inside the level tolerance by luck
+	# (the bar-end mirror moved the seat 14.21 -> 12.32 and detuned the old 15-unit reference by 2.68 units).
+	check(absf(cu - seat) < 0.5,
+		"the 1/r reference is calibrated at the default seat (unit %.2f, seat %.2f)" % [cu, seat])
 
 	# orbit the camera out: the tick must fall away like everything else, by the same law
 	_main._orbit.distance = 30.0

@@ -36,12 +36,15 @@ const CLANK_PITCH_JITTER := 0.08 # +-8% so repeats are not identical takes
 const CLANK_GAIN_JITTER_DB := 1.5
 # The clank is spatial: it plays at the throttle housing, so orbiting the camera away from the bars pulls it down like
 # everything else. CLANK_UNIT_SIZE is the 1/r reference, i.e. the distance the tick is calibrated at, and that is the
-# default camera seat measured to the bar: 15 scene units, not the 18 the exhaust uses - the camera orbits 11 units
-# from the bike's centre and the right bar end is 9.6 units forward of that, so the bars are further from the lens than
-# the tailpipe is. It is the same tick at the same level there as the 2D player it replaced, and 1/r from there out
-# (SpatialFalloff states the model). CLANK_MAX_DB 0 stops it getting louder as the camera zooms in; the cull at 100x
-# the reference puts it 40 dB down - inaudible - at 150 scene units.
-const CLANK_UNIT_SIZE := 15.0 # 1/r reference: the default camera's distance to the right bar end, where it is calibrated
+# default camera seat measured to the bar: 12.3 scene units (derived 12.317), not the 18 the exhaust uses. The camera
+# orbits 11 units from (0, 1, -2) at yaw -PI/2, pitch 0.133, sitting at (-10.90, 2.46, -2) on the rider's-right side;
+# the housing is the world -X bar end (the rider's right, cbaac7d), head + (-1.15, 0.66, -0.16) = (-1.15, 5.62, 4.83)
+# on the default honda_cbr150r. Lens-to-housing (9.75, 3.16, 6.83) -> 12.32 units; before the bar-end mirror the
+# housing sat on the far (+X) bar end and the same seat measured 14.21. The bars are still further from the lens than
+# the tailpipe (11.2 units). It is the same tick at the same level there as the 2D player it replaced, and 1/r from
+# there out (SpatialFalloff states the model). CLANK_MAX_DB 0 stops it getting louder as the camera zooms in; the cull
+# at 100x the reference puts it 40 dB down - inaudible - at 1230 scene units (123 m).
+const CLANK_UNIT_SIZE := 12.3 # 1/r reference: the default camera's distance to the rider's-right bar end (derived 12.317)
 const CLANK_MAX_DB := 0.0 # flattened near field: a tick does not get louder in your ear
 const CLANK_MAX_DISTANCE := SpatialFalloff.CULL_FACTOR * CLANK_UNIT_SIZE
 # A positional mono source is panned with an equal-power law, 1/sqrt(2) per channel, which a non-positional player
