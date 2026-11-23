@@ -36,6 +36,14 @@ var _diffs: Array[Dictionary] = [] # each: node (CarDifferential), front flag
 var _final_drive := 1.0
 
 
+# Every side word in the model is the rider's/driver's own side: the car, like the bike, faces +z, so world -x is the
+# DRIVER's RIGHT and world +x the driver's left (BikeCockpit._rider_tag is the same rule on the bars). This is the one
+# place every half-shaft, joint, hub, brake and cradle name gets its tag: it is the inverse of the `side` sign, so a
+# part named ...Right... sits at x < 0. Spin never keys on the word — update() keys on the side sign.
+static func _driver_tag(side: float, short := false) -> String:
+	return ("R" if side < 0.0 else "L") if short else ("Right" if side < 0.0 else "Left")
+
+
 func build(spec: EngineSpec, car: CarModel, engine: EngineModel) -> void:
 	for child in get_children():
 		child.queue_free()
@@ -125,8 +133,8 @@ func build(spec: EngineSpec, car: CarModel, engine: EngineModel) -> void:
 			var diff_centre := front_diff if front_wheel else diff
 			var inner := diff_centre + Vector3(side * DIFF_HALF, 0.0, 0.0)
 			var hub_start := Vector3(centre.x - side * HUB_LEN, centre.y, centre.z)
-			var name_stem := ("Front" if front_wheel else "Rear") + ("Left" if side < 0 else "Right")
-			_shaft(name_stem + "Halfshaft", inner, hub_start, SHAFT_R, steel, "front_half" if front_wheel else "rear_half")
+			var name_stem := ("Front" if front_wheel else "Rear") + _driver_tag(side)
+			_shaft(name_stem + "Halfshaft", inner, hub_start, SHAFT_R, steel, "front_half" if front_wheel else "rear_half", float(side))
 			_ball(name_stem + "InnerJoint", inner, JOINT_R, dark)
 			_ball(name_stem + "OuterJoint", hub_start, JOINT_R, dark)
 			_hub(info, name_stem, hub_start, steel)
@@ -149,7 +157,7 @@ func _differential(part_name: String, at: Vector3, nose_forward: bool, front: bo
 func _hub_only(info: Dictionary, steel: Material) -> void:
 	var centre: Vector3 = info.centre
 	var side: int = info.side
-	_hub(info, ("Front" if info.front else "Rear") + ("Left" if side < 0 else "Right"), Vector3(centre.x - side * HUB_LEN, centre.y, centre.z), steel)
+	_hub(info, ("Front" if info.front else "Rear") + _driver_tag(side), Vector3(centre.x - side * HUB_LEN, centre.y, centre.z), steel)
 
 
 func _hub(info: Dictionary, name_stem: String, hub_start: Vector3, steel: Material) -> void:
@@ -164,7 +172,7 @@ func _brake(info: Dictionary, steel: Material, dark: Material) -> void:
 	var side: int = info.side
 	var rim: float = info.rim
 	var disc_r := rim * DISC_OF_RIM
-	var name_stem := ("Front" if info.front else "Rear") + ("Left" if side < 0 else "Right")
+	var name_stem := ("Front" if info.front else "Rear") + _driver_tag(side)
 	BikeBrakes.add_brake_rotor(wheel, -side * DISC_IN, disc_r, steel, dark, false, null, name_stem)
 	var holder := Node3D.new()
 	holder.name = name_stem + "CaliperHolder"
@@ -196,17 +204,17 @@ func _cradle(env: AABB, y_c: float, z_e: float, z_r: float, z_f: float, half_w: 
 	var rail_len := cross_z + 0.25 - rail_back
 	var beam := 0.5
 	for side in [-1.0, 1.0]:
-		var rail_name := "CradleRail" + ("Left" if side < 0 else "Right")
+		var rail_name := "CradleRail" + _driver_tag(side)
 		_box(rail_name, Vector3(side * rail_x, y_r, rail_back + rail_len * 0.5), Vector3(beam, beam, rail_len), steel)
 		# arms from the rail in to the engine case's side face, front and rear
 		for arm_z in [arm_z_front, arm_z_rear]:
 			var inner := half_w - 0.05
 			var outer := rail_x - beam * 0.5 + OVERLAP
-			_box("EngineMount%s%d" % ["L" if side < 0 else "R", int(arm_z * 10.0)], Vector3(side * (inner + outer) * 0.5, y_r, arm_z), Vector3(outer - inner, 0.5, 0.9), steel)
+			_box("EngineMount%s%d" % [_driver_tag(side, true), int(arm_z * 10.0)], Vector3(side * (inner + outer) * 0.5, y_r, arm_z), Vector3(outer - inner, 0.5, 0.9), steel)
 		# an arm to the gearbox case's side
 		var g_inner := case_r - 0.05
 		var g_outer := rail_x - beam * 0.5 + OVERLAP
-		_box("GearboxMount" + ("L" if side < 0 else "R"), Vector3(side * (g_inner + g_outer) * 0.5, y_r, arm_z_case), Vector3(g_outer - g_inner, 0.5, 0.9), steel)
+		_box("GearboxMount" + _driver_tag(side, true), Vector3(side * (g_inner + g_outer) * 0.5, y_r, arm_z_case), Vector3(g_outer - g_inner, 0.5, 0.9), steel)
 	_box("CradleCrossMember", Vector3(0.0, y_r, cross_z), Vector3(2.0 * rail_x, beam, beam), steel)
 
 
@@ -226,8 +234,10 @@ func _cyl(part_name: String, a: Vector3, b: Vector3, radius: float, material: Ma
 	return node
 
 
-# A shaft that turns: a pivot on its axis, with a key along it so the turning shows. kind picks the speed it turns at.
-func _shaft(part_name: String, a: Vector3, b: Vector3, radius: float, material: Material, kind: String) -> void:
+# A shaft that turns: a pivot on its axis, with a key along it so the turning shows. kind picks the speed it turns at,
+# side records which end of the car it belongs to (0 for the centre-line shafts) so a rear half-shaft can pick its wheel's
+# speed by that sign — never by the Left/Right word in its name, which is a label, not geometry.
+func _shaft(part_name: String, a: Vector3, b: Vector3, radius: float, material: Material, kind: String, side := 0.0) -> void:
 	var pivot := Node3D.new()
 	pivot.name = part_name
 	var base := _axis_basis(b - a)
@@ -251,7 +261,7 @@ func _shaft(part_name: String, a: Vector3, b: Vector3, radius: float, material: 
 	key.material_override = CarModel._material(Color(0.9, 0.4, 0.1), 0.5, 0.2)
 	key.position = Vector3(radius * 0.9, 0.0, 0.0)
 	pivot.add_child(key)
-	_spins.append({"name": part_name, "pivot": pivot, "base": base, "kind": kind, "angle": 0.0})
+	_spins.append({"name": part_name, "pivot": pivot, "base": base, "kind": kind, "angle": 0.0, "side": side})
 	ends[part_name] = [a, b]
 
 
@@ -282,6 +292,9 @@ func _box(part_name: String, at: Vector3, size: Vector3, material: Material) -> 
 
 # The shafts turn with the wheels: the half-shafts at their wheel's speed, the propshafts at the final drive ratio times the
 # rear wheels' (the gearbox's own ratio sits between the propshaft and the engine, in the closed case).
+# The rear_left_turn / rear_right_turn pair is CarModel's axle-speed pair, passed positionally: index 0 (its left_turn)
+# drives the world -x wheel — the part this file names ...Right... — and index 1 the +x wheel. Which word physics uses
+# for those two speeds is the sim's business; the split here follows the side sign, not the name.
 func update(rear_turn: float, front_turn: float, rear_left_turn := NAN, rear_right_turn := NAN) -> void:
 	var left_turn := rear_turn if is_nan(rear_left_turn) else rear_left_turn
 	var right_turn := rear_turn if is_nan(rear_right_turn) else rear_right_turn
@@ -292,7 +305,8 @@ func update(rear_turn: float, front_turn: float, rear_left_turn := NAN, rear_rig
 				# the propshaft turns with the carrier, the mean of the two rear wheels
 				turn = 0.5 * (left_turn + right_turn) * _final_drive
 			"rear_half":
-				turn = left_turn if str(spin.name).contains("Left") else right_turn
+				# the -x wheel's speed for the -x shaft: keyed on the sign, so renaming the tags moves no spin
+				turn = left_turn if float(spin.side) < 0.0 else right_turn
 			"front_half":
 				turn = front_turn
 		spin.angle = fposmod(spin.angle + turn, TAU)

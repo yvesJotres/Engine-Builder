@@ -99,9 +99,12 @@ func _init() -> void:
 			check(_joined(front_pinion[0], (front_diff[0] + front_diff[1]) * 0.5), "%s: the front pinion meets the front differential" % id)
 			check(link[0].x < 0.01 and link[0].x > -0.01, "%s: the front link starts on the car's centre line, in the gearbox" % id)
 
-		# each wheel: a hub that ends at the wheel's centre, and for a driven wheel a half-shaft from its differential to the hub
+		# each wheel: a hub that ends at the wheel's centre, and for a driven wheel a half-shaft from its differential to
+		# the hub. The stem is built here independently of CarDrivetrain._driver_tag: each tagged part must then sit on
+		# the side its name claims (world -x = the driver's RIGHT), so inverting the tag anywhere turns this loop red.
 		for info in car._wheel_info:
-			var stem: String = ("Front" if info.front else "Rear") + ("Left" if info.side < 0 else "Right")
+			var stem: String = ("Front" if info.front else "Rear") + ("Right" if info.side < 0 else "Left")
+			check(stem.ends_with("Right") == (info.centre.x < 0.0), "%s: the %s part sits on the driver's side its name claims (x %.2f)" % [id, stem, info.centre.x])
 			var hub := _ends(drive, stem + "_hub")
 			check(_joined(hub[1], info.centre), "%s: the %s hub reaches the wheel's centre" % [id, stem])
 			var half := _ends(drive, stem + "Halfshaft")
@@ -138,10 +141,17 @@ func _init() -> void:
 
 		# the shafts turn: 90 degrees at the wheel for 60 rpm over a quarter second
 		car.update(60.0, 0.25)
-		check(absf(drive.shaft_angle("RearLeftHalfshaft") - PI * 0.5) < 0.01 or spec.drive_wheels == "fwd", "%s: a rear half-shaft turns with its wheel (%.3f rad)" % [id, drive.shaft_angle("RearLeftHalfshaft")])
+		check(absf(drive.shaft_angle("RearRightHalfshaft") - PI * 0.5) < 0.01 or spec.drive_wheels == "fwd", "%s: a rear half-shaft turns with its wheel (%.3f rad)" % [id, drive.shaft_angle("RearRightHalfshaft")])
 		if spec.engine_position == "front":
 			var want := fposmod(PI * 0.5 * spec.final_drive, TAU)
 			check(absf(drive.shaft_angle("Propshaft") - want) < 0.01, "%s: the propshaft turns at the final drive ratio %.2f times the wheel (%.3f rad, want %.3f)" % [id, spec.final_drive, drive.shaft_angle("Propshaft"), want])
+		if spec.drive_wheels != "fwd":
+			# which rear half-shaft follows the axle's index-0 speed (the world -x wheel = the DRIVER's right) is keyed
+			# on the side sign, not on the Left/Right word in the name: an asymmetric axle must spin ...Right..., not ...Left...
+			car.update(0.0, 0.25, Vector2(90.0, 0.0))
+			var want_nx := fposmod(PI * 0.5 + deg_to_rad(90.0 * 6.0 * 0.25), TAU)
+			check(absf(drive.shaft_angle("RearRightHalfshaft") - want_nx) < 0.01, "%s: the -x half-shaft follows the axle's index-0 speed (%.3f rad, want %.3f)" % [id, drive.shaft_angle("RearRightHalfshaft"), want_nx])
+			check(absf(drive.shaft_angle("RearLeftHalfshaft") - PI * 0.5) < 0.01, "%s: the +x half-shaft ignores it (%.3f rad)" % [id, drive.shaft_angle("RearLeftHalfshaft")])
 
 		# the exhaust stays clear of the driveline and the tyres: its pipes as boxes along the centre line against the parts' triangles
 		var targets: Array = []
