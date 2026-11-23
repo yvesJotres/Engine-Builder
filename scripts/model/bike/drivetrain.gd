@@ -116,7 +116,7 @@ var _shift_pedal: Node3D
 var _head := Vector3.ZERO # steering head, set by _build_chassis: where the bars, the fork and the throttle hang
 var _brake_lever: Node3D # front brake lever, swings in as the lever is pulled
 var _clutch_lever: Node3D
-var _throttle_grip: Node3D # the grip at the world +X bar end (the rider's left) and its tube, which twists
+var _throttle_grip: Node3D # the grip at the world -X bar end (the rider's right) and its tube, which twists
 # Clip-on and lever sizes, in scene units (1 unit = 100 mm): a clip-on tube runs about 320 mm from the fork clamp out to
 # the end of the grip, the grip itself is 120 mm of rubber, and a lever is about 170 mm from its pivot to the tip.
 # A clip-on clamps to the fork tube and runs OUT and back from it: the grips end up wider than the tubes, because a bike's
@@ -135,12 +135,12 @@ const SHIFT_PEDAL_ANGLE := 0.26
 const SHIFT_PEDAL_RETURN_RATE := 2.0
 
 
-# Where the throttle housing sits: the world +X bar end (the rider's left as the model draws it, the same bar end the
+# Where the throttle housing sits: the world -X bar end (the rider's right, the same bar end the
 # front brake master cylinder clamps to). The grip turns a tube that hits a mechanical stop, so the
 # clank is a sound at the bar, not at the exhaust: 15 cm inboard of the 1.3-unit tube end, the same axis as the brake
 # master cylinder.
 func throttle_housing_position() -> Vector3:
-	return to_global(_head + Vector3(1.15, 0.66, -0.16))
+	return to_global(_head + Vector3(-1.15, 0.66, -0.16))
 
 
 # Outer radius of the 100/80-17 front tyre, scene units: rim radius plus an 80 mm sidewall (80% of 100 mm).
@@ -414,13 +414,16 @@ func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.
 	if is_instance_valid(_brake_pedal):
 		_brake_pedal.rotation.x = clampf(brake, 0.0, 1.0) * 0.25
 	# the front brake lever swings in towards the grip, and the clutch lever with it; the throttle tube twists
-	# the blades lie along the bars, so a swing about the vertical is what pulls them back towards the grips
+	# the blades lie along the bars, so a swing about the vertical is what pulls them back towards the grips. The sign
+	# belongs to the SIDE, not to the control: a lever on the world +X bar swings in with +theta, one on -X with -theta,
+	# and the twist mirrors with it. Move a control to the other bar end without moving its sign and it swings 18 mm
+	# outboard through the air instead of in towards the grip.
 	if is_instance_valid(_brake_lever):
-		_brake_lever.rotation.y = clampf(brake, 0.0, 1.0) * LEVER_TRAVEL
+		_brake_lever.rotation.y = -clampf(brake, 0.0, 1.0) * LEVER_TRAVEL
 	if is_instance_valid(_clutch_lever):
-		_clutch_lever.rotation.y = -clampf(clutch, 0.0, 1.0) * LEVER_TRAVEL
+		_clutch_lever.rotation.y = clampf(clutch, 0.0, 1.0) * LEVER_TRAVEL
 	if is_instance_valid(_throttle_grip):
-		_throttle_grip.rotation.y = -clampf(throttle, 0.0, 1.0) * THROTTLE_TWIST
+		_throttle_grip.rotation.y = clampf(throttle, 0.0, 1.0) * THROTTLE_TWIST
 	if is_instance_valid(_shift_pedal):
 		_shift_pedal.rotation.x = move_toward(_shift_pedal.rotation.x, 0.0, SHIFT_PEDAL_RETURN_RATE * maxf(delta, 0.0))
 	_wheel_angle = fmod(_wheel_angle + wheel_rpm * 6.0 * delta, 360.0)

@@ -128,9 +128,9 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		var grip_from: Vector3 = bar[3]
 		BikeChassis.add_member(cockpit, "ClipOn" + tag, bar_start, bar_end, BAR_RADIUS, steel)
 		var grip_length := GRIP_LENGTH
-		# the grip: rubber round the bar, the world +X one (the rider's left, as this model draws it) on a tube that twists
-		# with the throttle
-		if side > 0.0:
+		# the grip: rubber round the bar, the world -X one (the rider's RIGHT, as a real bike's throttle is) on a tube
+		# that twists with the throttle
+		if side < 0.0:
 			# the grip is held on the bar by an outer node lined up with the bar, and the tube inside it turns: twisting
 			# the aligned node itself would throw its alignment away the moment the throttle moved
 			var tube := Node3D.new()
@@ -193,13 +193,13 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		bolt.position = perch.position
 		cockpit.add_child(bolt)
 		var pivot := Node3D.new()
-		pivot.name = ("FrontBrakeLever" if side > 0.0 else "ClutchLever")
+		pivot.name = ("FrontBrakeLever" if side < 0.0 else "ClutchLever")
 		pivot.position = perch.position
 		cockpit.add_child(pivot)
 		var blade_end: Vector3 = bar_dir * LEVER_LENGTH + Vector3(0.0, -0.02, 0.0)
 		BikeChassis.add_member(pivot, "Blade", Vector3.ZERO, blade_end, 0.035, steel)
 		BikeChassis.add_member(pivot, "Ball", blade_end, blade_end + bar_dir * 0.10, 0.06, steel)
-		if side > 0.0:
+		if side < 0.0:
 			host._brake_lever = pivot
 		else:
 			host._clutch_lever = pivot

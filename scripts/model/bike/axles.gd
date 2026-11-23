@@ -60,8 +60,8 @@ static func add_axle(parent: Node3D, at: Vector3, span: float, radius: float, st
 	parent.add_child(washer)
 
 
-# The front brake master cylinder: a radial unit clamped to the world +X clip-on (the rider's left bar end as the model
-# draws it, the end that carries the front brake lever). A 19 mm bore body, a two-bolt clamp round
+# The front brake master cylinder: a radial unit clamped to the world -X clip-on (the rider's RIGHT bar end, the end
+# that carries the front brake lever). A 19 mm bore body, a two-bolt clamp round
 # the bar, the banjo the hose screws into, the lever pivot 20 mm off the bar (Brembo RCS19 runs 18-20 mm), and the fluid
 # reservoir standing on its own bracket with a feed hose down to the body.
 #   bar  [start, end, direction, grip_from] from BikeCockpit.clip_on(host, )
