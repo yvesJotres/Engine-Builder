@@ -85,7 +85,7 @@ func _init() -> void:
 		print("RESULT: FAIL")
 		quit(1)
 		return
-	check(brake.global_position.x > 0.0 and clutch.global_position.x < 0.0, "brake on the right, clutch on the left")
+	check(brake.global_position.x < 0.0 and clutch.global_position.x > 0.0, "brake on the right, clutch on the left")
 	# the master cylinder and its reservoir: on the right bar, with the reservoir standing clear above it
 	var master := bike.get_node_or_null("BrakeHardware/FrontMasterCylinder") as Node3D
 	var reservoir := bike.get_node_or_null("BrakeHardware/FrontReservoir") as Node3D
@@ -95,9 +95,14 @@ func _init() -> void:
 			"the reservoir stands above the master cylinder (%.2f vs %.2f)" % [reservoir.global_position.y, master.global_position.y])
 		check(reservoir.global_position.distance_to(master.global_position) > 0.2,
 			"the reservoir is a separate part, not buried in the master body")
-		check(master.global_position.x > 0.0, "the master cylinder is clamped to the right-hand bar")
+		check(master.global_position.x < 0.0, "the master cylinder is clamped to the right-hand bar")
 		check(master.global_position.distance_to(brake.global_position) < 0.5,
 			"the master sits at the lever perch (%.2f away)" % master.global_position.distance_to(brake.global_position))
+	# the master and the caliper it feeds sit on the SAME side of the bike, so the front line follows one fork leg.
+	# On the opposite bar end the front line cuts across the whole front of every bike: 382 mm over the wheel (t_55e0065c)
+	var front_caliper := bike.get_node_or_null("BrakeHardware/FrontCaliper") as Node3D
+	check(front_caliper != null and master.global_position.x * front_caliper.global_position.x > 0.0,
+		"the front master and the front caliper are on the same side")
 	check(absf(brake.rotation.y) < 1e-6 and absf(tube.rotation.y) < 1e-6, "released: lever and grip sit at rest (%f, %f)" % [brake.rotation.y, tube.rotation.y])
 
 	# where the blade tip sits with the lever at rest, so the pull can be measured against it
@@ -106,11 +111,11 @@ func _init() -> void:
 	var rest_tip: Vector3 = brake.global_position + (blade.global_position - brake.global_position) * 2.0
 	# pull everything in
 	bike.update(0.0, 60.0, 1.0 / 60.0, 1.0, 1.0, 1.0)
-	check(absf(brake.rotation.y - Drivetrain.LEVER_TRAVEL) < 1e-5,
+	check(absf(brake.rotation.y + Drivetrain.LEVER_TRAVEL) < 1e-5,
 		"the front brake lever swings %.0f deg when pulled right in (%.3f)" % [rad_to_deg(Drivetrain.LEVER_TRAVEL), brake.rotation.y])
-	check(absf(clutch.rotation.y + Drivetrain.LEVER_TRAVEL) < 1e-5,
+	check(absf(clutch.rotation.y - Drivetrain.LEVER_TRAVEL) < 1e-5,
 		"the clutch lever swings the other way, towards its own grip (%.3f)" % clutch.rotation.y)
-	check(absf(tube.rotation.y + Drivetrain.THROTTLE_TWIST) < 1e-5,
+	check(absf(tube.rotation.y - Drivetrain.THROTTLE_TWIST) < 1e-5,
 		"the throttle tube twists %.0f deg at full throttle (%.3f)" % [rad_to_deg(Drivetrain.THROTTLE_TWIST), tube.rotation.y])
 	# the blade is a lever's length, and pulling it draws the tip back towards the bar rather than away from it
 	check(absf(blade_length - Drivetrain.LEVER_LENGTH) < 0.02,
@@ -118,10 +123,13 @@ func _init() -> void:
 	var tip: Vector3 = brake.global_position + (blade.global_position - brake.global_position) * 2.0
 	check(tip.z < rest_tip.z - 0.15,
 		"pulling draws the lever tip back towards the bar (z %.2f from %.2f)" % [tip.z, rest_tip.z])
+	# and in towards the bike, not out through the air: the swing sign belongs to the side the lever sits on (t_55e0065c)
+	check(absf(tip.x) < absf(rest_tip.x) - 0.05,
+		"pulling draws the lever tip inboard (%.0f mm from %.0f mm out)" % [absf(tip.x) * 100.0, absf(rest_tip.x) * 100.0])
 
 	# half a pull moves it half way, and releasing puts it back
 	bike.update(0.0, 60.0, 1.0 / 60.0, 0.5, 0.5, 0.5)
-	check(absf(brake.rotation.y - Drivetrain.LEVER_TRAVEL * 0.5) < 1e-5, "half a lever pull moves it half way")
+	check(absf(brake.rotation.y + Drivetrain.LEVER_TRAVEL * 0.5) < 1e-5, "half a lever pull moves it half way")
 	bike.update(0.0, 60.0, 1.0 / 60.0, 0.0, 0.0, 0.0)
 	check(absf(brake.rotation.y) < 1e-6 and absf(tube.rotation.y) < 1e-6, "releasing lets the lever and grip back out")
 

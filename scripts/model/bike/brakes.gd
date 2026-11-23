@@ -113,10 +113,10 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	BikeChassis.add_member(brakes, "RearCaliperBracket", rear_caliper_pos + Vector3(-host._rear_brake_side * 0.10, 0.0, 0.0), rear + Vector3(-host._rear_brake_side * 0.16, 0.0, 0.0), 0.05, dark)
 	var head := front + Vector3(0.0, 4.0, -1.1)
 	# master cylinders: one on the clip-on for the front, one above the pedal for the rear, each with its own reservoir
-	# the front master cylinder clamps to the world +X clip-on (the rider's LEFT bar end as the model draws it: this is
-	# the end BikeCockpit builds with the front brake lever and the twist grip), with its reservoir standing above it:
-	# a reservoir buried inside the master body is invisible, and a master floating off the bar is worse
-	var right_bar := BikeCockpit.clip_on(host, head, 1.0)
+	# the front master cylinder clamps to the world -X clip-on (the rider's RIGHT bar end: this is the end BikeCockpit
+	# builds with the front brake lever and the twist grip, and the side the front caliper is on), with its reservoir
+	# standing above it: a reservoir buried inside the master body is invisible, and a master floating off the bar is worse
+	var right_bar := BikeCockpit.clip_on(host, head, -1.0)
 	var front_master: Vector3 = (right_bar[3] as Vector3) - (right_bar[2] as Vector3) * 0.12
 	var front_reservoir := front_master + Vector3(0.0, 0.34, 0.0)
 	# the rear master sits above the pedal, so it follows the PEDAL side (the rider's right), not the disc side: on a

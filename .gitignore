@@ -136,4 +136,10 @@ tools/diagnostics/_probe_pair_stations.gd
 tools/diagnostics/_probe_pair_stations.gd.uid
 tools/diagnostics/_probe_pair_topview.gd
 tools/diagnostics/_probe_pair_topview.gd.uid
+# Bar-end handedness probe and look-gate rig from t_55e0065c (the side measurements and the two-sided bar renders).
+# Ignored by exact name so a later sweep can promote them; physical deletion is reserved for Yves.
+tools/diagnostics/probe_bar_side_t_55e0065c.gd
+tools/diagnostics/probe_bar_side_t_55e0065c.gd.uid
+tools/diagnostics/capture_bar_side_t_55e0065c.gd
+tools/diagnostics/capture_bar_side_t_55e0065c.gd.uid
 .worktrees/
