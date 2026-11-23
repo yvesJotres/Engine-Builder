@@ -5,9 +5,10 @@ extends RefCounted
 # has to mean a vertex of one part ending up inside the solid of another, with the parts that are meant to pass through
 # each other named out on purpose.
 #
-# Other parts are approximated by the primitive they are drawn with: a cylinder is a capsule, a box is its AABB, a tyre is
-# a disc, and anything else (the tank shell, a swept mesh) is its AABB. That is coarse, but it is the same coarse model the
-# exhaust clearance check uses, and a vertex inside a box that is really a hollow shell still counts as suspicious.
+# Other parts are approximated by the primitive they are drawn with: a cylinder is the finite cylinder it really is, a box
+# is its AABB, a tyre is a disc, and anything else (the tank shell, a swept mesh) is its AABB. That is coarse, but it is the
+# same coarse model the exhaust clearance check uses, and a vertex inside a box that is really a hollow shell still counts
+# as suspicious.
 
 const SAMPLE_LIMIT := 4000 # a mesh with more vertices than this is sampled evenly rather than exhaustively
 
@@ -74,11 +75,15 @@ static func _samples(mi: MeshInstance3D) -> Array:
 static func _solid_of(mi: MeshInstance3D) -> Dictionary:
 	var name := str(mi.name)
 	if mi.mesh is CylinderMesh:
+		# the cylinder as it is actually drawn: a flat-ended, possibly tapered tube. A capsule was used before, which is only
+		# right for a long thin tube - for a short fat one (the rear hub is 91 mm wide and 130 mm across) the hemispherical
+		# end adds the whole radius past each face, so it claimed solid the mesh does not have and everything near the hub
+		# looked like it was inside it.
 		var shape := mi.mesh as CylinderMesh
 		var axis: Vector3 = (mi.global_transform.basis * Vector3.UP).normalized()
 		var half: float = shape.height * 0.5
-		return {"kind": "capsule", "name": name, "a": mi.global_position - axis * half,
-			"b": mi.global_position + axis * half, "radius": shape.top_radius}
+		return {"kind": "cylinder", "name": name, "a": mi.global_position - axis * half,
+			"b": mi.global_position + axis * half, "r0": shape.bottom_radius, "r1": shape.top_radius}
 	if mi.mesh is TorusMesh:
 		var torus := mi.mesh as TorusMesh
 		return {"kind": "disc", "name": name, "centre": mi.global_position, "outer": torus.outer_radius,
@@ -89,11 +94,16 @@ static func _solid_of(mi: MeshInstance3D) -> Dictionary:
 # How deep a point sits inside a solid; 0 or less means it is outside.
 static func _inside(solid: Dictionary, point: Vector3) -> float:
 	match solid["kind"]:
-		"capsule":
+		"cylinder":
+			# how deep inside a flat-ended, possibly tapered tube a point is: the nearer of the wall depth and the cap depth
 			var ab: Vector3 = solid["b"] - solid["a"]
-			var denom := ab.dot(ab)
-			var t: float = 0.0 if denom < 1e-9 else clampf((point - solid["a"]).dot(ab) / denom, 0.0, 1.0)
-			return float(solid["radius"]) - point.distance_to(solid["a"] + ab * t)
+			var length: float = ab.length()
+			if length < 1e-9:
+				return float(solid["r0"]) - point.distance_to(solid["a"])
+			var t: float = clampf((point - solid["a"]).dot(ab) / (length * length), 0.0, 1.0)
+			var wall: float = lerpf(float(solid["r0"]), float(solid["r1"]), t) - point.distance_to(solid["a"] + ab * t)
+			var ax: float = (point - solid["a"]).dot(ab) / length
+			return minf(wall, minf(ax, length - ax))
 		"disc":
 			var dx: float = absf(point.x - solid["centre"].x)
 			var radial: float = Vector2(point.y - solid["centre"].y, point.z - solid["centre"].z).length()

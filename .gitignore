@@ -121,3 +121,19 @@ tools/diagnostics/render_rev_bomb.gd.uid
 # physical deletion is reserved for Yves.
 site/.omc/
 site/assets/*.import
+
+# Pair-arm clearance probe rigs from t_ca71246c (the game-build sweep and the stack dumps). Ignored by exact
+# name so a later sweep can promote them; physical deletion is reserved for Yves.
+tools/diagnostics/_probe_pair_clear.gd
+tools/diagnostics/_probe_pair_clear.gd.uid
+tools/diagnostics/_probe_pair_stack.gd
+tools/diagnostics/_probe_pair_stack.gd.uid
+tools/diagnostics/_probe_pair_evidence.gd
+tools/diagnostics/_probe_pair_evidence.gd.uid
+tools/diagnostics/_probe_pair_gamebuild.gd
+tools/diagnostics/_probe_pair_gamebuild.gd.uid
+tools/diagnostics/_probe_pair_stations.gd
+tools/diagnostics/_probe_pair_stations.gd.uid
+tools/diagnostics/_probe_pair_topview.gd
+tools/diagnostics/_probe_pair_topview.gd.uid
+.worktrees/

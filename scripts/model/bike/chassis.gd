@@ -66,10 +66,19 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		var arm_side: float = signf(drive_clear) if drive_clear != 0.0 else -1.0
 		BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(arm_side * rear_span, 0, 0), rear + Vector3(-arm_side * (host._rear_half + 0.02), 0, 0), 0.09, steel)
 	else:
-		# Stationary rear axle spans both swingarm ends; the wheel rotates around it.
-		BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(-rear_span, 0, 0), rear + Vector3(rear_span, 0, 0), 0.09, steel)
+		# A pair: the spindle runs through both axle blocks and each nut clamps the OUTBOARD face of its own block, so the
+		# hardware follows where the arms ended up instead of sitting at a fixed offset off the tyre and being swallowed by
+		# the casting. The two blocks are not symmetric: the chain (the rider's LEFT, world +X, unless the preset mirrors
+		# it) pushes the drive-side block further out than the disc pushes the other one.
+		var blocks := {}
+		var reach := 0.0
 		for side in [-1.0, 1.0]:
-			var nut_at: float = rear_span if host._single_front_disc else host._rear_half + 0.24
+			var face: float = absf(BikeSwingarm.block_outer(host._rear_half, drive_clear, side, false))
+			blocks[str(int(side))] = face
+			reach = maxf(reach, face)
+		BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(-(reach + 0.11), 0, 0), rear + Vector3(reach + 0.11, 0, 0), 0.09, steel)
+		for side in [-1.0, 1.0]:
+			var nut_at: float = float(blocks[str(int(side))]) + 0.011 # a millimetre off the block face, then 10 mm of nut
 			BikeChassis.add_member(chassis, "AxleNut%s" % str(int(side)), rear + Vector3(side * nut_at, 0, 0), rear + Vector3(side * (nut_at + 0.10), 0, 0), 0.14, steel)
 	BikeChassis.add_member(chassis, "SteeringStem", head + Vector3(0.0, -0.45, 0.12), head + Vector3(0.0, 0.5, -0.14), 0.18, dark)
 	BikeChassis.add_member(chassis, "Handlebar", head + Vector3(-1.3, 0.62, -0.16), head + Vector3(1.3, 0.62, -0.16), 0.055, steel)
