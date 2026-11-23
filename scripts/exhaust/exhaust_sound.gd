@@ -10,7 +10,9 @@ const BASE_FLOW_SCALE := 28.0 # calibrated for ~150 cc; the leveler sets the lou
 const EDGE_MIX := 0.55 # share of the sample-to-sample change; the rest is the flow
 const NOISE_MIX := 0.22 # rasp on the pulse. Most of the sample is the pulse itself
 const SMOOTH_HZ := 1900.0
-const DC_HZ := 10.0
+const DC_HZ := 10.0 # floor of the standing-flow high-pass
+const NOTE_HP_RATIO := 0.25 # the high-pass follows the firing note: cutoff = this x firing frequency, so the limiter's cut-and-restore flow steps (6-16 Hz) are removed at high rpm instead of passed as thumps that the leveller and tanh turn into hiss
+const DC_MAX_HZ := 150.0
 const NOISE_HZ := 2000.0
 const LEVEL_TARGET := 0.4
 const LEVEL_DECAY := 0.9996
@@ -28,12 +30,14 @@ var _read := 0
 var _q := 0.0
 var _lp := 0.0
 var _dc := 0.0
+var _dc2 := 0.0 # second pole of the standing-flow high-pass (12 dB per octave)
 var _prev_f := 0.0
 var _rng := 1
 var _lp_a := 0.2
 var _dc_a := 0.001
 var _nz_a := 0.2
 var _edge_mix := EDGE_MIX
+var physical_source := false # the body is a geometry-derived impulse response that already radiates as dQ/dt (PhysicalPipeIr): play the flow itself, no edge term
 var _flow_scale := BASE_FLOW_SCALE
 var _last_sample := 0.0
 var _peak := 0.2
@@ -54,6 +58,7 @@ func reset() -> void:
 	_q = 0.0
 	_lp = 0.0
 	_dc = 0.0
+	_dc2 = 0.0
 	_prev_f = 0.0
 	_rng = 1
 	nz = 0.0
@@ -113,13 +118,21 @@ func excite() -> float:
 		_q = _last_sample * 0.999
 	_lp += _lp_a * (_q - _lp)
 	_dc += _dc_a * (_lp - _dc)
-	var flow := (_lp - _dc) * _flow_scale
+	var hp1 := _lp - _dc
+	_dc2 += _dc_a * (hp1 - _dc2)
+	var flow := (hp1 - _dc2) * _flow_scale
 	var edge := flow - _prev_f
 	_prev_f = flow
 	# A repeated sample is not new turbulence. New noise there becomes a hiss with no exhaust pulse under it.
 	var air := air_factor(fresh)
-	_last_sample = edge * _edge_mix + flow * air * (1.0 - _edge_mix)
+	var em := 0.0 if physical_source else _edge_mix
+	_last_sample = edge * em + flow * air * (1.0 - em)
 	return _last_sample
+
+
+# Sets the standing-flow high-pass from the firing note, so what is removed always sits well below the note.
+func set_note_hz(hz: float) -> void:
+	_dc_a = alpha(clampf(NOTE_HP_RATIO * hz, DC_HZ, DC_MAX_HZ))
 
 
 # Rasp factor for a sample: the noise on a fresh sample, unity on a repeated one. The intake uses the same factor.

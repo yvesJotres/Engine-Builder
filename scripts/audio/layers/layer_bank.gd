@@ -12,6 +12,7 @@ const GAIN_KNOCK := 0.4
 const GAIN_SUPERCHARGER := 1.0 # the layer's own amplitude already sets its level
 const GAIN_STARTER := 1.0 # the layer's own amplitude already sets its level
 const GAIN_DYNAMO := 1.0 # the layer's own amplitude already sets its level
+const GAIN_STRUCTURE := 1.0 # structure-borne combustion noise; level anchored to the Ninja idle engine-mic (doc 25)
 
 var enabled := true # false switches every layer off, for comparing against the plain engine sound
 var _layers: Array[SoundLayer] = []
@@ -32,6 +33,7 @@ static func standard() -> LayerBank:
 	bank.add(SuperchargerLayer.new(), GAIN_SUPERCHARGER, "supercharger")
 	bank.add(StarterLayer.new(), GAIN_STARTER, "starter")
 	bank.add(DynamoLayer.new(), GAIN_DYNAMO, "dynamo")
+	bank.add(StructureLayer.new(), GAIN_STRUCTURE, "structure")
 	return bank
 
 
