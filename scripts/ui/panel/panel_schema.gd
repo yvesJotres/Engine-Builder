@@ -117,7 +117,7 @@ const CATEGORY_KEYS := {
 		"abs_enabled", "traction_control_enabled", "overrun_pop",
 	],
 	"Vehicle": [
-		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style",
+		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "swingarm_style", "chain_side",
 	],
 	"Sound": [
 		"sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline",
@@ -224,6 +224,18 @@ const CONTROLS := {
 		"items": ["chain", "belt"], "default_index": 0,
 		"spec_field": "final_drive_style", "preset_key": "final_drive_style",
 		"tooltip": "Visual model of the final drive.",
+	},
+	"swingarm_style": {
+		"label": "Swingarm", "type": "option", "category": "Vehicle",
+		"items": ["double_sided", "single_sided"], "default_index": 0,
+		"spec_field": "swingarm_style", "preset_key": "swingarm_style",
+		"tooltip": "Double-sided: an arm each side of the rear wheel. Single-sided: one cast arm on the chain side, the wheel carried on an open hub. Appearance only: no simulated number changes.",
+	},
+	"chain_side": {
+		"label": "Chain side", "type": "option", "category": "Vehicle",
+		"items": ["left", "right"], "default_index": 0,
+		"spec_field": "chain_side", "preset_key": "chain_side",
+		"tooltip": "Which side of the rider the chain, swingarm and (single-sided) rear brake sit on. Left is how the model draws every bike by default. Appearance only: no simulated number changes.",
 	},
 	"cam_drive_style": {
 		"label": "Cam drive model", "type": "option", "category": "Valvetrain",
