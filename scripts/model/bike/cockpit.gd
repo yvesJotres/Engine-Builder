@@ -128,7 +128,8 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		var grip_from: Vector3 = bar[3]
 		BikeChassis.add_member(cockpit, "ClipOn" + tag, bar_start, bar_end, BAR_RADIUS, steel)
 		var grip_length := GRIP_LENGTH
-		# the grip: rubber round the bar, the right one on a tube that twists with the throttle
+		# the grip: rubber round the bar, the world +X one (the rider's left, as this model draws it) on a tube that twists
+		# with the throttle
 		if side > 0.0:
 			# the grip is held on the bar by an outer node lined up with the bar, and the tube inside it turns: twisting
 			# the aligned node itself would throw its alignment away the moment the throttle moved
@@ -207,4 +208,4 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 # A wheel spindle: a shaft through the hub, a nut on one end and the hollow bore showing at both ends. It is drawn at the
 # axle height and across the bike, because that is the line the wheel actually turns on.
 #   span  half the distance between the fork legs (or swingarm arms) it is clamped in
-#   side  +1 puts the nut on the right-hand end, -1 on the left
+#   side  +1 puts the nut on the world +X end (the rider's left), -1 on -X (the rider's right)

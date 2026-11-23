@@ -41,7 +41,8 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		steel: Material, dark: Material, clear_x := 0.0, single_sided := false) -> void:
 	# `clear_x` is how far out the drive-side arm has to sit so that it passes *outside* the chain and the rear sprocket,
 	# which is how a real swingarm is laid out: the chain runs in the gap between the arm and the wheel, not through the arm.
-	# `single_sided`: one arm only, on the chain side (the sign of clear_x, left by default). The other side of the wheel is an open hub.
+	# `single_sided`: one arm only, on the chain side (the sign of clear_x, so world +X = the rider's left by default).
+	# The other side of the wheel is an open hub.
 	var arm_side: float = signf(clear_x) if clear_x != 0.0 else -1.0
 	var arm_scale := SINGLE_ARM_SCALE if single_sided else PAIR_ARM_SCALE
 	for side in ([arm_side] if single_sided else [-1.0, 1.0]):
@@ -109,14 +110,15 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		adjuster.material_override = steel
 		host.add_child(adjuster)
 
-	# the chain runs over the left arm, so the slider goes there, over the elbow
+	# the chain slider goes over the elbow of one arm: for a pair, the world -X arm (the rider's right), even though the
+	# default chain plane is +X (the rider's left); a single-sided arm carries it on the chain-side arm instead
 	var slider_at := pivot.lerp(rear, 0.30)
 	var slider := MeshInstance3D.new()
 	slider.name = "ChainSlider"
 	var slider_mesh := BoxMesh.new()
 	slider_mesh.size = Vector3(0.14, 0.09, 0.70)
 	slider.mesh = slider_mesh
-	var slider_side := arm_side if single_sided else -1.0 # a pair keeps the chain slider on the left arm, as before
+	var slider_side := arm_side if single_sided else -1.0 # a pair keeps the chain slider on the world -X arm (the rider's right), as before
 	slider.position = Vector3(slider_side * (rear_half + AXLE_SETBACK + AXLE_W * 0.5 * (arm_scale.x - 1.0)), slider_at.y + PIVOT_H * 0.42 * arm_scale.y + BOW_Y * pow(sin(PI * 0.30), 2.0), slider_at.z)
 	slider.material_override = steel
 	host.add_child(slider)

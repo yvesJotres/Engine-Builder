@@ -31,7 +31,8 @@ var throw_radius := 0.0 # scene units, the crank radius (half the stroke)
 
 # pin_layout: one entry per crank pin, {"deg": pin angle in degrees, "x": station centre along the crank}.
 # pitch: station spacing, scene units. body_half: half the crank's overall length, so the nose and flange ends stay
-# where the rest of the engine expects them (the primary gear and clutch line up on the left stub, the flywheel right).
+# where the rest of the engine expects them: the primary gear and clutch line up on the nose stub at world -X (the
+# rider's RIGHT, the bike facing +Z), the flywheel on the flange stub at +X (the rider's left).
 func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float) -> void:
 	_spec = spec
 	body_half = half_length

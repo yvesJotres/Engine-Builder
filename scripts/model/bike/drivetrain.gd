@@ -116,7 +116,7 @@ var _shift_pedal: Node3D
 var _head := Vector3.ZERO # steering head, set by _build_chassis: where the bars, the fork and the throttle hang
 var _brake_lever: Node3D # front brake lever, swings in as the lever is pulled
 var _clutch_lever: Node3D
-var _throttle_grip: Node3D # the right-hand grip and its tube, which twists
+var _throttle_grip: Node3D # the grip at the world +X bar end (the rider's left) and its tube, which twists
 # Clip-on and lever sizes, in scene units (1 unit = 100 mm): a clip-on tube runs about 320 mm from the fork clamp out to
 # the end of the grip, the grip itself is 120 mm of rubber, and a lever is about 170 mm from its pivot to the tip.
 # A clip-on clamps to the fork tube and runs OUT and back from it: the grips end up wider than the tubes, because a bike's
@@ -135,9 +135,10 @@ const SHIFT_PEDAL_ANGLE := 0.26
 const SHIFT_PEDAL_RETURN_RATE := 2.0
 
 
-# Where the throttle housing sits: the right-hand bar end. The grip turns a tube that hits a mechanical stop, so the
+# Where the throttle housing sits: the world +X bar end (the rider's left as the model draws it, the same bar end the
+# front brake master cylinder clamps to). The grip turns a tube that hits a mechanical stop, so the
 # clank is a sound at the bar, not at the exhaust: 15 cm inboard of the 1.3-unit tube end, the same axis as the brake
-# master cylinder on the other side.
+# master cylinder.
 func throttle_housing_position() -> Vector3:
 	return to_global(_head + Vector3(1.15, 0.66, -0.16))
 

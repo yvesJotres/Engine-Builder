@@ -85,7 +85,7 @@ static func add_brake_rotor(wheel: Node3D, x: float, radius: float, material: Ma
 		tone.material_override = rotor_material
 		# on the outboard face of the carrier, the side the fork leg and its pickup are on: a ring on the inboard face
 		# would be hidden behind the disc, where no sensor could ever read it
-		# only the outboard disc (negative x) is ever given a ring, so "towards -x" is the face the pickup reads
+		# only the outboard disc (world -x, the rider's RIGHT) is ever given a ring, so "towards -x" is the face the pickup reads
 		tone.position.x = side * (CARRIER_THICKNESS * 0.5 + TONE_RING_THICKNESS * 0.5)
 		carrier.add_child(tone)
 
@@ -113,7 +113,8 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	BikeChassis.add_member(brakes, "RearCaliperBracket", rear_caliper_pos + Vector3(-host._rear_brake_side * 0.10, 0.0, 0.0), rear + Vector3(-host._rear_brake_side * 0.16, 0.0, 0.0), 0.05, dark)
 	var head := front + Vector3(0.0, 4.0, -1.1)
 	# master cylinders: one on the clip-on for the front, one above the pedal for the rear, each with its own reservoir
-	# the front master cylinder clamps to the right clip-on at the lever perch, with its reservoir standing above it:
+	# the front master cylinder clamps to the world +X clip-on (the rider's LEFT bar end as the model draws it: this is
+	# the end BikeCockpit builds with the front brake lever and the twist grip), with its reservoir standing above it:
 	# a reservoir buried inside the master body is invisible, and a master floating off the bar is worse
 	var right_bar := BikeCockpit.clip_on(host, head, 1.0)
 	var front_master: Vector3 = (right_bar[3] as Vector3) - (right_bar[2] as Vector3) * 0.12
@@ -173,7 +174,7 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 # the axle and Z runs along the disc, so it can be placed on any disc by angle alone.
 #   disc_centre  centre of the disc it clamps
 #   disc_radius  radius of the disc, so the body sits on its edge
-#   side         -1 for the left-hand disc (mount ear towards -x), +1 for the right
+#   side         -1 for the disc on world -x (the rider's RIGHT-hand side), mount ear towards -x; +1 for +x (rider's left)
 
 
 static func add_radial_caliper(parent: Node3D, caliper_name: String, disc_centre: Vector3, disc_radius: float, side: float,
