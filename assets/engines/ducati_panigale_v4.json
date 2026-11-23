@@ -68,6 +68,8 @@
         1.238
       ],
       "header": "4-2-1",
+      "swingarm_style": "single_sided",
+      "chain_side": "left",
       "fuel": "ron95",
       "idle_target_rpm": 1300.0,
       "ve_scale": 1.0,
@@ -87,6 +89,6 @@
     "source": "engine-sim panigale_v4.mr (MIT, Copyright 2022 Ange Yaghi)",
     "year": 2020,
     "region": "IT",
-    "notes": "Bore x stroke, redline, rod length, flywheel, V angle, split pin from engine-sim panigale_v4.mr. Compression worked out from 20 cc chamber and 30.5 mm compression height. Intake, exhaust, cam timing from engine-sim. Primary 1.652 (47/28.47) and final 2.206 (36/16.32) from service manual. Gear ratios from engine-sim. Added idle_target_rpm for V4 stability. Increased flywheel for launch. Valve lift 12.4/10.8 mm (replaces engine-sim placeholder 6.0/5.0): Cycle World dePrato teardown 0.488/0.425 in = 12.3952/10.795 mm, Ducati OEM page cross-check; research_notes/v4_valve_lift_online_source.md, leader-accepted t_b69ad656. 2018-2024 generation; 2025+ gen-7 cams add +0.75/+0.45 mm (out of scope for this preset)."
+    "notes": "Bore x stroke, redline, rod length, flywheel, V angle, split pin from engine-sim panigale_v4.mr. Compression worked out from 20 cc chamber and 30.5 mm compression height. Intake, exhaust, cam timing from engine-sim. Primary 1.652 (47/28.47) and final 2.206 (36/16.32) from service manual. Gear ratios from engine-sim. Added idle_target_rpm for V4 stability. Increased flywheel for launch. Valve lift 12.4/10.8 mm (replaces engine-sim placeholder 6.0/5.0): Cycle World dePrato teardown 0.488/0.425 in = 12.3952/10.795 mm, Ducati OEM page cross-check; research_notes/v4_valve_lift_online_source.md, leader-accepted t_b69ad656. 2018-2024 generation; 2025+ gen-7 cams add +0.75/+0.45 mm (out of scope for this preset). Single-sided swingarm, rider's-LEFT chain, arm, rear sprocket, rear disc and caliper; rider's-RIGHT open wheel face with the hub nut only, clutch cover and exhaust. Photo-verified t_a546a33f (webbikeworld.com/2021-ducati-panigale-v4/, pit-bull.com/ducati-panigale-v4, ducati.com chassis page; rear_on_track.jpg, side_view.png on the card). chain_side is the RIDER's side: the bike faces +Z, so rider's left is world +X - the plane the model already draws, so this preset needs no mirror."
   }
 }

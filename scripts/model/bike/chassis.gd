@@ -6,6 +6,11 @@ extends RefCounted
 
 const FORK_LEG_OFFSET := 0.30 # fork legs this far out from the tyre's half width, so a caliper fits between disc and leg
 const SWINGARM_AXLE_OFFSET := 0.18 # where the swingarm arms clamp the rear axle
+# Which foot works the rear brake: the rider's RIGHT, which is world -X (the bike faces +Z). Every road bike is built this
+# way regardless of which side the rear DISC sits on, so this is deliberately NOT host._rear_brake_side: a single-sided
+# swingarm carries its disc behind the arm, either side, and the pedals must not swap feet when it does. The gear lever is
+# the other foot.
+const REAR_BRAKE_PEDAL_SIDE := -1.0
 
 
 # body_scene: optional authored seat and tail, origin at the tank outlet. headlight_scene: optional, origin at the headstock.
@@ -52,13 +57,19 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 	# the drive side has to clear the chain, then the sprocket, by a wheelbuilder's air gap: the arm is outboard of both
 	var drive_half_width: float = 0.12 if host._belt_drive else Drivetrain.CHAIN_OUTER_FACE
 	var drive_clear: float = signf(host._chain_x) * (absf(host._chain_x) + drive_half_width + 0.035 + BikeSwingarm.AXLE_W * 0.5)
-	BikeSwingarm.build(chassis, pivot, rear, host._rear_half, frame_half_width, steel, dark, drive_clear)
-	# Stationary rear axle spans both swingarm ends; the wheel rotates around it.
+	BikeSwingarm.build(chassis, pivot, rear, host._rear_half, frame_half_width, steel, dark, drive_clear, host._single_sided_arm)
 	var rear_span: float = host._rear_axle_span if host._single_front_disc else host._rear_half + 0.3
-	BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(-rear_span, 0, 0), rear + Vector3(rear_span, 0, 0), 0.09, steel)
-	for side in [-1.0, 1.0]:
-		var nut_at: float = rear_span if host._single_front_disc else host._rear_half + 0.24
-		BikeChassis.add_member(chassis, "AxleNut%s" % str(int(side)), rear + Vector3(side * nut_at, 0, 0), rear + Vector3(side * (nut_at + 0.10), 0, 0), 0.14, steel)
+	if host._single_sided_arm:
+		# The axle is a cantilever: it leaves the one arm and ends at the wheel's open face. The hub nut on that face is drawn
+		# with the other axles (BikeAxles), so there are no chassis nuts out past a second arm that does not exist.
+		var arm_side: float = signf(drive_clear) if drive_clear != 0.0 else -1.0
+		BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(arm_side * rear_span, 0, 0), rear + Vector3(-arm_side * (host._rear_half + 0.02), 0, 0), 0.09, steel)
+	else:
+		# Stationary rear axle spans both swingarm ends; the wheel rotates around it.
+		BikeChassis.add_member(chassis, "AxleRear", rear + Vector3(-rear_span, 0, 0), rear + Vector3(rear_span, 0, 0), 0.09, steel)
+		for side in [-1.0, 1.0]:
+			var nut_at: float = rear_span if host._single_front_disc else host._rear_half + 0.24
+			BikeChassis.add_member(chassis, "AxleNut%s" % str(int(side)), rear + Vector3(side * nut_at, 0, 0), rear + Vector3(side * (nut_at + 0.10), 0, 0), 0.14, steel)
 	BikeChassis.add_member(chassis, "SteeringStem", head + Vector3(0.0, -0.45, 0.12), head + Vector3(0.0, 0.5, -0.14), 0.18, dark)
 	BikeChassis.add_member(chassis, "Handlebar", head + Vector3(-1.3, 0.62, -0.16), head + Vector3(1.3, 0.62, -0.16), 0.055, steel)
 	if headlight_scene != null:
@@ -148,7 +159,7 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 		BikeChassis.add_member(controls, "Footpeg%d" % side, peg_base, peg_end, 0.11, rubber)
 		BikeChassis.add_member(controls, "PegEnd%d" % side, peg_end, peg_end + Vector3(side * 0.06, 0, 0), 0.12, steel)
 		var pedal := Node3D.new()
-		var is_brake: bool = side == int(host._rear_brake_side)
+		var is_brake: bool = side == int(REAR_BRAKE_PEDAL_SIDE) # rider's right foot, whatever side the disc is on
 		pedal.name = "RearBrakePedal" if is_brake else "ShiftPedal"
 		pedal.position = peg_base + Vector3(side * 0.2, -0.08, 0.0)
 		controls.add_child(pedal)
