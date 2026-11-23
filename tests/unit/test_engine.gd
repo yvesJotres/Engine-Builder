@@ -376,9 +376,11 @@ func _coupled_torque(spec: EngineSpec, length_m: float) -> float:
 
 
 func _test_exhaust(cbr: EngineSpec) -> void:
-	# layout: each header type routes real pipes that end in one open tail
+	# layout: each header type routes real pipes that end in one open tail.
+	# 4-cyl "stock" resolves to 4-2-1 (resolve_header, docs/engine_physics/20_header_topology.md):
+	# 4 primaries + 2 secondaries + collector + catalyst + mid + muffler + tail = 11 pipes.
 	var tails := {}
-	for cfg in [[1, "stock", 5], [1, "4-1", 5], [4, "stock", 9], [4, "4-1", 9], [4, "4-2-1", 11]]:
+	for cfg in [[1, "stock", 5], [1, "4-1", 5], [4, "stock", 11], [4, "4-1", 9], [4, "4-2-1", 11]]:
 		var sp := EngineSpec.new()
 		sp.cylinders = cfg[0]
 		sp.displacement_cc = 150.0 * cfg[0]
@@ -477,9 +479,10 @@ func _test_exhaust(cbr: EngineSpec) -> void:
 	# but the two lengths must still produce measurably different, finite results.
 	check(absf(short_tq - long_tq) > 0.001, "header length changes gas torque (short %.3f, long %.3f N·m)" % [short_tq, long_tq])
 
-	# wide-open tail flow stays finite, and two headers do not make the same note
+	# wide-open tail flow stays finite, and two headers do not make the same note.
+	# stock resolves to 4-2-1 for a four (doc 20), so the distinct pair is 4-1 vs 4-2-1.
 	var rendered := {}
-	for header in ["stock", "4-2-1"]:
+	for header in ["4-1", "4-2-1"]:
 		var sp := EngineSpec.new()
 		sp.cylinders = 4
 		sp.displacement_cc = 600.0
@@ -511,7 +514,7 @@ func _test_exhaust(cbr: EngineSpec) -> void:
 		check(energy > 0.1, "%s header makes sound at 8,000 rpm (energy %.4f)" % [header, energy])
 		rendered[header] = energy
 		snd.free()
-	check(absf(rendered["stock"] - rendered["4-2-1"]) > 0.001 * maxf(rendered["stock"], 0.001), "stock and 4-2-1 headers do not sound the same (energies %.2f and %.2f)" % [rendered["stock"], rendered["4-2-1"]])
+	check(absf(rendered["4-1"] - rendered["4-2-1"]) > 0.001 * maxf(rendered["4-1"], 0.001), "4-1 and 4-2-1 headers do not sound the same (energies %.2f and %.2f)" % [rendered["4-1"], rendered["4-2-1"]])
 
 	# AMG M276 V6 preset: load and run a few simulation steps
 	if Presets.PRESETS.has("amg_m276_v6"):

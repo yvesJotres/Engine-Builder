@@ -13,6 +13,7 @@ Authority, workscope and relations for the Engine Builder agent team. This file 
 | **`@physics`** | equations and every number they produce; **dyno, audio, numerics gates** | edit UI, scenes, versioning, packaging, installer |
 | **`@researcher`** | external evidence and citations; bibliography docs | accept its own brief, edit verification tables, write production source |
 | **`@qa`** | runs the full test sweep and reports counts, failure names and owners; keeps the parked-failure list | fix code, edit tests or thresholds, judge a physics number, accept work, merge |
+| **`@mobile`** | the Android port: export, signing config, install and device runs, the frame-rate harness; **mobile gate**: debug APK builds, installs and runs on the Samsung A56, at least 120 fps measured on that device | edit physics, UI look or desktop build, publish, OTA, release signing, spend, delete, lower accuracy or quality to buy frames |
 
 Conflict order: numbers defer to the gate owner; scope defers to `@steve`; ship defers to Yves.
 
@@ -32,6 +33,7 @@ Conflict order: numbers defer to the gate owner; scope defers to `@steve`; ship 
 | `docs/LAYOUT.md`, `docs/presets.md`, `docs/ecu_binaries.md`, `docs/AGENT_SYNC.md`, this file | `@builder` | |
 | `scripts/tutorial/`, `assets/tutorial/`, `tests/integration/game/tutorial_*`, `tools/diagnostics/*tutorial*`, `tools/diagnostics/*voice*` | `@builder` | ruling (steve): UI/app wiring; voice-over assets are not engine audio, the physics audio gate does not apply |
 | full test sweep (`run_test.bat`), parked-failure list (card t_0bf4e18f) | `@qa` runs and reports; each failure goes to the owner of its path in this table | `@qa` fixes nothing |
+| `export_presets.cfg` Android preset, `tools/diagnostics/*mobile*`, `tools/diagnostics/*android*`, `docs/mobile.md` | `@mobile` | the desktop and installer presets stay `@builder`'s; a render or GDScript fix it finds goes to the file owner |
 | `docs/MULTI_AGENT_PLAN.md`, `docs/TEAM-PLAN.md`, `docs/AGENT-TEAM.md`, `docs/AGENT_REGISTRY.yaml` | retired 2026-11-22 on Yves approval; moved out of the repo to `D:\Docs\hermes-souls\retired-docs` | superseded by this charter. `docs/AGENT_SYNC.md` stays: it holds open physics items |
 
 ## 3. Split rule for mixed files
@@ -59,3 +61,24 @@ No fudge factors and no per-preset multipliers to green a gate the model cannot 
 ## 6. Measured data inventory
 
 Dyno curves present in `assets/dyno/`: `honda_cbr1000rrr_sp.json`, `honda_cbr250rr_2020.json`, `honda_cbr250rr_sp_qs.json`, `kawasaki_ninja_300.json`, `yamaha_yzf_r1m.json`. That is five normally aspirated bikes and zero turbo cars. Whole-vehicle turbo validation is blocked on reference data; component-level compressor map validation is not.
+
+## 7. Domain workflows
+
+One row per kind of work. `@steve` frames the card and names the one owner. The flow runs left to right; the gate is what must be pasted before `@steve` accepts. Every card in a domain below follows its row. A threshold Yves has not set is his to set; a seat never invents one.
+
+| Domain | Flow | Gate evidence (pasted, with command) | Human gate (Yves) |
+|---|---|---|---|
+| **3D geometry** | `@researcher` sources dimensions, each labelled SOURCED or ESTIMATE with a citation, then `@physics` signs the parameters and motion law, then `@builder` builds from those parameters | `ClipCheck` and the per-part clearance tests over the full cycle, node-dump diff against the baseline, coaxial/handedness tests, then `@steve`'s look gate on a real PNG from fixed angles beside the reference photo | an ESTIMATE that stays ESTIMATE after one sourcing attempt |
+| **UI** | `@ui` builds and designs; `@davinci` supplies visual assets through a card note | compiles, headless clean, `ui/` and `controls/` suites green, real PNG in landscape (the phone is landscape-only) and desktop, `@steve` look gate | none unless it changes a product constraint |
+| **Server and OTA** | `@builder` only. Clean worktree at a named commit, never export from a dirty tree | the publisher's own test gate passes with no `--skip-tests`; the live server serves the signed base and delta (response pasted) | every publish, every key or signing change |
+| **Physical accuracy** | `@researcher` cites, `@physics` models and gates, `@qa` sweeps | dyno and numerics gates as in section 1, per-rpm deltas not only peaks, no fudge factor | a gate that cannot be met without data Yves must buy |
+| **Sound accuracy** | `@physics` owns engine audio and its audio gate | WAV plus spectrogram per render, no clipping at 0 dBFS, no DC offset, deterministic across runs | Yves's ears are the final verdict on any new engine-sound character |
+| **Performance** | `@mobile` measures on the device against the 120 fps floor; `@builder` measures the desktop app; `@physics` owns the cost of the simulation step | numbers measured on the Samsung A56 (or the named machine), pasted with the command; at least 120 fps on the A56 (average and 1% low); a regression is a failure, not a note | any trade of accuracy or quality for speed |
+| **Mobile porting** | `@mobile` owns export, signing config, install and device runs; `@ui` owns layout and touch controls; `@builder` keeps OTA and the desktop build | debug APK builds headless, installs on the Samsung A56, at least 120 fps measured on that device, landscape-only rule honoured | release signing, store upload, anything public |
+| **Voice-over** | `@davinci` (off-team) records drafts into the private draft folder; `@builder` wires clips and subtitles; `@ui` gates the wiring | `voice_wiring_check` rc=0 and `TEST_FILTER=game/` green; clip text matches the subtitle verbatim | Yves's ears approve every clip before it is wired as final |
+
+Rules that apply to all rows:
+- **Measured, not claimed.** A gate with no pasted output is rejected, in every domain.
+- **Dirty-tree cards.** A card that publishes, exports or measures runs from a clean worktree at a stated commit, never the shared tree.
+- **No owner, no card.** A kind of work with no row here goes to `@steve` as a note; he names an owner or asks Yves. He does not guess.
+- **`@mobile` is a seat added 2026-11-23 on Yves's instruction.** The 120 fps floor on the Samsung A56 is his standing target.

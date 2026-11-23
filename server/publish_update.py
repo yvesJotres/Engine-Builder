@@ -137,17 +137,20 @@ GATE_TESTS.extend(["unit/engine/r1_runner_test", "unit/engine/engine_library_tes
 GATE_TESTS.extend(["unit/engine/cbr1000rrr_test", "integration/dyno/online_dyno_test"])
 GATE_TESTS.append("unit/drivetrain/vehicle_dimensions_test")
 GATE_TESTS.append("unit/fuel/authored_tank_test")
+GATE_TESTS.append("integration/updates/patch_delta_test")
 
 
 def run_tests() -> bool:
     """Runs every asserting test and the server's own tests. A failure stops the publish."""
+    # patch_delta_test needs an interpreter with `cryptography` to sign its fixtures; tell it which one we run on.
+    env = dict(os.environ, EB_PYTHON=sys.executable)
     for name in GATE_TESTS:
         print("test gate: %s ..." % name, flush=True)
         # A script that fails to parse makes Godot print the error and then hang, so each test gets a short limit,
         # and any script error in its output fails the gate even when the exit code looks fine.
         try:
             run = subprocess.run([GODOT, "--headless", "--path", ROOT, "-s", "res://tests/%s.gd" % name],
-                                 capture_output=True, text=True, timeout=180)
+                                 capture_output=True, text=True, timeout=180, env=env)
             output, code = run.stdout + run.stderr, run.returncode
         except subprocess.TimeoutExpired as expired:
             output = (expired.stdout or b"").decode("utf-8", "replace") if isinstance(expired.stdout, bytes) else (expired.stdout or "")

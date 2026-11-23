@@ -34,6 +34,7 @@ window/size/mode=3
 window/vsync/vsync_mode=0
 window/stretch/mode.mobile="canvas_items"
 window/stretch/aspect.mobile="expand"
+window/stretch/scale.mobile=1.4
 
 [rendering]
 

@@ -4,6 +4,16 @@ extends SceneTree
 # engine bigger, ride away in first gear, save a build, finish. Each step must advance on what the engine does, not before, and the engine must
 # keep running through the live cylinder changes. The flag file and the remembered engine are put back afterwards.
 # Run: godot --headless --path . -s tests/integration/game/tutorial_flow_test.gd (exit code 1 on failure)
+#
+# t_34481bf0: main is IN the tree (input, layout, _ready all need it), which used to let Godot's
+# idle loop call _main._process(real_delta) on every `await process_frame` ON TOP of the manual
+# 1/60 calls in _run — two clocks driving one sim. The real-delta ticks land on whatever the
+# wall clock took (measured 2x-frame deltas on quiet awaits, unbounded after heavy sync frames
+# like flush_rebuild) and hit hardest right at the N->first engagement transient, where the
+# physics team's capped exhaust bin walk saw its absurd-dphi input (reports/tutorial_freeze_diag/
+# HANDOFF.md, double_step_probe verdict). set_process(false) kills ONLY the automatic callback;
+# the explicit _main._process(1/60) calls in _run still run, so the sim advances on exactly one
+# clean clock. Same for the tutorial node: its subtitles are driven by _run, not the wall clock.
 
 const Tutorial := preload("res://scripts/tutorial/tutorial.gd")
 const LAST := "user://last_engine.cfg"
@@ -20,6 +30,10 @@ func check(ok: bool, msg: String) -> void:
 
 
 func _run(frames: int) -> void:
+	# t_34481bf0 guard: if the idle loop drives main or the tutorial again, two clocks feed one sim
+	if _main.is_processing() or (is_instance_valid(_tut) and _tut.is_processing()):
+		check(false, "the idle loop is driving main or the tutorial: _run must be the only clock")
+		return
 	for i in frames:
 		_main._process(1.0 / 60.0)
 		if is_instance_valid(_tut):
@@ -63,13 +77,24 @@ func _init() -> void:
 	root.add_child(_main)
 	await process_frame
 	await process_frame
+	# t_34481bf0: _run below is the only clock, so stop the idle-loop double-step. It must come AFTER these
+	# frames: main enables its own _process one frame after add_child (probe: is_processing() is false right
+	# after add_child and true one frame later), so an earlier set_process(false) is a silent no-op.
+	_main.set_process(false)
 	_main._panel.builds_path = "user://tutorial_test_builds.cfg" # the owner's saved builds are not touched
 	check(not Tutorial.is_done(), "a fresh player has not finished the tutorial")
 	check(get_root().get_tree().current_scene != _main, "a test that adds main to the tree does not auto-start the tutorial")
 	_main.start_tutorial()
+	# t_34481bf0: the tutorial node is created here, so its automatic callback is switched off at
+	# once — a later fetch-time disable would leave the create->fetch await window running it on
+	# the wall clock while _run drives it at 1/60 (the harness double-step, see header).
+	if is_instance_valid(_main._tutorial):
+		_main._tutorial.set_process(false)
 	for i in 12:
 		await process_frame
 	_tut = _main._tutorial
+	check(not _main.is_processing(), "one clock: the idle loop does not drive main")
+	check(is_instance_valid(_tut) and not _tut.is_processing(), "one clock: the idle loop does not drive the tutorial")
 	check(is_instance_valid(_tut) and _id() == "welcome", "the tutorial starts on the welcome card")
 	check(_main.spec.cylinders == 1, "it loaded the blank engine (one cylinder): %d cylinders" % _main.spec.cylinders)
 	check(not _main._sim.running, "the bike starts with the engine off")
