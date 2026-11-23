@@ -186,6 +186,8 @@ func setup(bore_mm: float, stroke_mm: float, compression_ratio: float, recip: fl
 	rod_ratio = rod_lambda
 	clearance = swept / (compression_ratio - 1.0)
 	_cfg_dirty = true
+	_ccv_state = ccv_seed if ccv_seed != 0 else CCV_SEED_DEFAULT
+	_ccv_factor = 1.0
 	pressure = P0
 	temp = T0
 	mass = pressure * clearance / (R * temp)
@@ -523,7 +525,54 @@ const S_NODE_PLATE_AREA := 146
 const S_NODE_BYPASS_AREA := 147
 const S_NODE_PLATE_MASS := 148
 const S_NODE_BYPASS_MASS := 149
-const STATE_SIZE := 150
+# Cycle-to-cycle combustion variability (t_ad4aa02f). The PRNG state and the current cycle's burn-duration
+# factor ride in the state array so the GD and native twins draw the SAME sequence and a save/load keeps it.
+const S_CCV_STATE := 150 # xorshift32 PRNG state, carried as an exact double (< 2^32)
+const S_CCV_FACTOR := 151 # this cycle's multiplier on the 10-90 burn duration
+const S_CCV_SIGMA := 152 # capped dispersion used this cycle (mean-work stretch input)
+const STATE_SIZE := 153
+# CCV model: sigma(burn duration) = gain * x_residual * (S_L_ref / S_L). Cyclic dispersion in a SI engine is
+# dominated by the early flame kernel, which is most sensitive to the residual fraction near the plug and to
+# the laminar flame speed (slow burn => more dispersion). S_L is the existing Metghalchi-Keck model; S_L_ref
+# is its 298 K / 1 atm reference for iso-octane (~0.40 m/s). The draw is a bounded zero-mean unit-variance
+# Irwin-Hall(4) variate, so the factor stays in [0.5, 1.5] and no cycle can blow up. gain=0 disables it exactly.
+const CCV_GAIN_DEFAULT := 0.6
+const CCV_SEED_DEFAULT := 2596069104 # 0x9E3779B9, non-zero so the xorshift never locks at 0
+const CCV_SL_REF := 0.40 # m/s
+const CCV_FACTOR_MIN := 0.5
+const CCV_FACTOR_MAX := 1.5
+# Validity bound on the linearized scatter (round 2, t_ad4aa02f). The factor model b' = b*(1+sigma*xi)
+# is a small-dispersion linearization; the [0.5, 1.5] clamp is the physical misfire/partial-burn guard.
+# |xi| <= sqrt(12) = 3.464 (Irwin-Hall(4) bound), so sigma <= 0.15 keeps |sigma*xi| <= 0.52 and clamp
+# activation below ~0.1% of draws -- the dispersion stays a complete-burn cyclic scatter, and the
+# second-order mean-work stretch (eps = 0.5*kappa*sigma^2 ~ 0.04) is accurate. Measured counterfactual
+# (paired renders, current tree, same IR/metric): raising the cap to 0.30 lifts idle exhaust pulse COV
+# only 1.39% -> 2.05% but drifts idle rpm 1354 -> 1378 (stretch residual O(sigma^4) + clamp saturation),
+# dropping idle-engine CORE 65.3 -> 56.3. Reaching the ~3% pulse-COV target needs sigma ~ 0.5, i.e. the
+# uncapped true-idle value (x_res ~ 0.49 collapses S_L to the 0.05 floor, sigma ~ 2.3, burn COV ~ 46%):
+# bang-bang 0.5x/1.5x burns, a partial-burn regime the Wiebe model cannot represent, and idle rpm 1415
+# with CORE 64.9/59.5. So COV ~ 3% and CORE >= baseline are jointly unreachable inside this model --
+# reported as the round-2 wall (partial-burn model or idle-governor mean-work rejection needed). 0.15 is
+# the shipped validity bound: mean-work-neutral, smallest CORE cost, engine-side + rev CORE improve.
+const CCV_SIGMA_MAX := 0.15
+# Mean-work stretch guard (round 2). eps = 0.5*kappa*sigma^2, kappa = -b*W''/W', clamped to [0, cap].
+# MEASURED (ccv_stretch_scan + ccv_work_probe): the work-potential surrogate is CONCAVE in burn duration
+# (W'' < 0) across the firing envelope, and the solver's own IMEP-vs-burn fit agrees (c2 < 0). Concave W
+# means zero-mean scatter LOWERS E[W] (Jensen), so this non-negative guard evaluates to 0 everywhere here
+# -- it is INACTIVE in the concave regime, not an active O(sigma^2) compensation. Mean-work neutrality at
+# the shipped cap comes from the small validity-bounded scatter near a work extremum (dIMEP -0.54%, ~1 SEM).
+# kappa is evaluated per cycle on an ideal-gas work-potential surrogate (Wiebe heat release x isentropic
+# work potential 1-(V/V_bdc)^(gamma-1), 12-node Gauss-Legendre), NOT a fitted constant. A concave-aware
+# (signed-eps) compensation or removal of this guard is a flagged follow-up; see doc 24 round-2 wall.
+const CCV_GAMMA := 1.3 # burned-gas isentropic exponent for the work-potential surrogate
+const CCV_STRETCH_MAX := 0.25 # hard bound on the mean stretch (eps), keeps b' inside the factor clamp logic
+const CCV_GL_T := [0.9815606342467192, 0.9041172563704749, 0.7699026741943047, 0.5873179542866175, 0.3678314989981802, 0.1252334085114689]
+const CCV_GL_W := [0.0471753363865118, 0.1069393259953184, 0.1600783285433462, 0.2031674267230659, 0.2334925365383548, 0.2491470458134028]
+var ccv_gain := CCV_GAIN_DEFAULT
+var ccv_seed := CCV_SEED_DEFAULT
+var _ccv_state := CCV_SEED_DEFAULT
+var _ccv_factor := 1.0
+var _ccv_sigma := 0.0 # capped dispersion actually used this cycle (0 when gain=0); state slot 152
 var _st := PackedFloat64Array()
 var _cfg := PackedFloat64Array()
 var _icurve := PackedFloat64Array()
@@ -536,7 +585,7 @@ func _build_native_config() -> void:
 	_cfg = PackedFloat64Array([bore, piston_area, stroke, swept, clearance, recip_kg, rod_ratio, intake_open, intake_close,
 		exhaust_open, exhaust_close, intake_lift, exhaust_lift, intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale,
 		valve_cd, float(_intake_profile), float(_exhaust_profile), _intake_open_ramp, _intake_close_ramp, _exhaust_open_ramp,
-		_exhaust_close_ramp, _intake_duration_050, _exhaust_duration_050, runner_area, wall_temp_k, port_throat_area, port_loss_k, node_volume])
+		_exhaust_close_ramp, _intake_duration_050, _exhaust_duration_050, runner_area, wall_temp_k, port_throat_area, port_loss_k, node_volume, ccv_gain])
 	_icurve = _flatten_curve(_intake_lift_curve)
 	_ecurve = _flatten_curve(_exhaust_lift_curve)
 	_cfg_dirty = false
@@ -548,6 +597,88 @@ static func _flatten_curve(curve: Array) -> PackedFloat64Array:
 		out.append(float(pair[0]))
 		out.append(float(pair[1]))
 	return out
+
+
+# xorshift32 (Marsaglia). Identical sequence in cylinder_kernel.cpp (ccv_next_u32): uint32 overflow there wraps
+# mod 2^32 exactly as the & 0xFFFFFFFF mask does here, and the state is carried as an exact double (< 2^32) so
+# the GD and native twins stay bit-synchronised. Deterministic and seedable; no dependence on frame timing.
+func _ccv_next_u() -> float:
+	var x := _ccv_state
+	x = (x ^ (x << 13)) & 0xFFFFFFFF
+	x = (x ^ (x >> 17)) & 0xFFFFFFFF
+	x = (x ^ (x << 5)) & 0xFFFFFFFF
+	_ccv_state = x
+	return float(x) / 4294967296.0
+
+
+# Draw this cycle's burn-duration factor at intake closing (the trapped charge is fixed). Twin of the draw in
+# cylinder_kernel.cpp fuel_charge. sigma grows with residual fraction and falls with flame speed; the bounded
+# Irwin-Hall(4) variate keeps the factor in [CCV_FACTOR_MIN, CCV_FACTOR_MAX]. gain<=0 => factor 1 (no dispersion).
+func _ccv_draw() -> void:
+	if ccv_gain <= 0.0:
+		_ccv_factor = 1.0
+		_ccv_sigma = 0.0
+		return
+	var x_res := clampf(last_residual_fraction, 0.0, 0.6)
+	var phi_eq := clampf(1.0 / maxf(last_lambda, 0.2), 0.4, 1.6)
+	var sl := flame_speed_m_s(temp, pressure, phi_eq, x_res)
+	var sigma := ccv_gain * x_res * (CCV_SL_REF / maxf(sl, 0.05))
+	sigma = minf(sigma, CCV_SIGMA_MAX) # validity bound: keep the linearized scatter out of clamp saturation
+	_ccv_sigma = sigma
+	var xi := (_ccv_next_u() + _ccv_next_u() + _ccv_next_u() + _ccv_next_u() - 2.0) / 0.5773502691896258
+	_ccv_factor = clampf(1.0 + sigma * xi, CCV_FACTOR_MIN, CCV_FACTOR_MAX)
+
+
+# Ideal-gas work-potential surrogate for the mean-work compensation and its ANALYTIC first/second
+# derivatives in burn duration b, integrated against the Wiebe PDF with 12-node Gauss-Legendre on [0,1]:
+#   W(b)  = int q(x) [1 - r^g] dx,        r = V(spark + b x)/V_bdc, g = gamma - 1
+#   W'(b) = int q(x) [-g r^(g-1) (V'/V_bdc) x] dx
+#   W''(b)= int q(x) [-g ((g-1) r^(g-2) (V'/V_bdc)^2 + r^(g-1) V''/V_bdc) x^2] dx
+# V', V'' are the slider-crank derivatives per DEGREE. Analytic, not finite differences: wp-2*w0+wm
+# cancels ~1e-5 out of ~0.5 terms and amplifies the editor-vs-extension libm ULP difference into the
+# burn (measured: zx25r parity horizon 103 -> 29 frames). Same nodes/weights/operation order in the
+# native twin. Not the solver's energy equation -- only the curvature ratio for the stretch.
+func _ccv_work_derivs(b: float, spark: float) -> Vector3:
+	var v_bdc := clearance + swept
+	var crank_radius := stroke * 0.5
+	var rod_length := rod_ratio * crank_radius
+	var k := PI / 180.0
+	var g := CCV_GAMMA - 1.0
+	var w0 := 0.0
+	var w1 := 0.0
+	var w2 := 0.0
+	for i in CCV_GL_T.size():
+		var t: float = CCV_GL_T[i]
+		var wgt: float = CCV_GL_W[i] * 0.5
+		for sgn: float in [-1.0, 1.0]:
+			var x := 0.5 * (1.0 + sgn * t)
+			var q := WIEBE_A * (WIEBE_M + 1.0) * pow(x, WIEBE_M) * exp(-WIEBE_A * pow(x, WIEBE_M + 1.0))
+			var ang := deg_to_rad(spark + b * x)
+			var sn := sin(ang)
+			var cs := cos(ang)
+			var s2 := rod_length * rod_length - crank_radius * crank_radius * sn * sn
+			var s := sqrt(s2)
+			var r := volume(spark + b * x) / v_bdc
+			var rg := pow(r, g)
+			var v1 := piston_area * (crank_radius * sn + crank_radius * crank_radius * sn * cs / s) * k
+			var v2 := piston_area * (crank_radius * cs + crank_radius * crank_radius * (cs * cs - sn * sn) / s + pow(crank_radius, 4.0) * sn * sn * cs * cs / (s2 * s)) * k * k
+			var dr := v1 / v_bdc
+			w0 += wgt * q * (1.0 - rg)
+			w1 += wgt * q * (-g * rg / r * dr) * x
+			w2 += wgt * q * (-g * ((g - 1.0) * rg / (r * r) * dr * dr + rg / r * (v2 / v_bdc))) * x * x
+	return Vector3(w0, w1, w2)
+
+
+# Second-order mean stretch eps so E[W(b*(1+eps)*(1+sigma*xi))] = W(b) + O(sigma^4).
+# eps = 0.5*kappa*sigma^2, kappa = -b*W''/W'. Regularized denominator keeps this continuous where the
+# work slope crosses zero (optimal phasing); the floor is far above libm ULP noise.
+func _ccv_mean_stretch(sigma: float, b: float, spark: float) -> float:
+	if sigma <= 0.0:
+		return 0.0
+	var d := _ccv_work_derivs(b, spark)
+	var w1_safe := minf(d.y, -1e-8 * maxf(d.x, 1e-6))
+	var kappa := -b * d.z / w1_safe
+	return clampf(0.5 * kappa * sigma * sigma, 0.0, CCV_STRETCH_MAX)
 
 
 func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firing: bool,
@@ -617,6 +748,9 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_st[S_NODE_SUPPLY] = node_supply
 	_st[S_NODE_PLATE_AREA] = node_plate_area
 	_st[S_NODE_BYPASS_AREA] = node_bypass_area
+	_st[S_CCV_STATE] = float(_ccv_state)
+	_st[S_CCV_FACTOR] = _ccv_factor
+	_st[S_CCV_SIGMA] = _ccv_sigma
 	_st = CylinderKernel.advance(_st, _cfg, _icurve, _ecurve, dphi, dt, pm, tm, ign_phi, firing, tank.afr, tank.lhv, lambda,
 		spark, limiter_cut, p_ex, t_ex, flow_step_deg)
 	phi = _st[0]
@@ -673,6 +807,9 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	node_p = _st[S_NODE_P]
 	node_plate_mass = _st[S_NODE_PLATE_MASS]
 	node_bypass_mass = _st[S_NODE_BYPASS_MASS]
+	_ccv_state = int(_st[S_CCV_STATE])
+	_ccv_factor = _st[S_CCV_FACTOR]
+	_ccv_sigma = _st[S_CCV_SIGMA]
 	return Vector2(_st[S_OUT_TORQUE], _st[S_OUT_DRAWN])
 
 
@@ -681,7 +818,7 @@ func advance(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firin
 		p_ex: float = P0, t_ex: float = T0) -> Vector2:
 	# Older app libraries ignore the appended runner area. Use the matching script
 	# solver for non-legacy runners until that platform's native library is rebuilt.
-	if native_available and use_native and intake_wave == null and ClassDB.class_has_method("CylinderKernel", "supports_smooth_seat_ramps") and (runner_area == RUNNER_AREA or _native_config_size >= 27) and (wall_temp_k == WALL_TEMP or _native_config_size >= 28) and ((port_throat_area == INTAKE_PORT_AREA and port_loss_k == RUNNER_LOSS) or _native_config_size >= 30) and (node_volume <= 0.0 or (_native_config_size >= 31 and _native_state_size >= 150)):
+	if native_available and use_native and intake_wave == null and ClassDB.class_has_method("CylinderKernel", "supports_smooth_seat_ramps") and (runner_area == RUNNER_AREA or _native_config_size >= 27) and (wall_temp_k == WALL_TEMP or _native_config_size >= 28) and ((port_throat_area == INTAKE_PORT_AREA and port_loss_k == RUNNER_LOSS) or _native_config_size >= 30) and (node_volume <= 0.0 or (_native_config_size >= 31 and _native_state_size >= 150)) and (ccv_gain <= 0.0 or (_native_config_size >= 32 and _native_state_size >= 153)):
 		return _advance_native(dphi, dt, pm, tm, ign_phi, firing, tank, lambda, spark, limiter_cut, p_ex, t_ex)
 	if _native_bins: # back from the native path: take the bins out of the state array
 		for i in EXHAUST_FLOW_BINS:
@@ -726,7 +863,12 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 	node_bypass_mass = 0.0
 	var w := deg_to_rad(dphi) / dt if dt > 0.0 else 0.0 # crank speed, rad/s
 	var crank_r := stroke * 0.5
-	var burn_deg := burn_duration_deg(w * 60.0 / TAU)
+	var burn_nom := burn_duration_deg(w * 60.0 / TAU)
+	var burn_deg := burn_nom * _ccv_factor
+	if _ccv_sigma > 0.0:
+		# Mean-work-neutral scatter: stretch the mean burn by the second-order compensation, then
+		# re-clamp the total factor so the boundedness contract holds for the final burn duration.
+		burn_deg = burn_nom * clampf(_ccv_factor * (1.0 + _ccv_mean_stretch(_ccv_sigma, burn_nom, ign_phi)), CCV_FACTOR_MIN, CCV_FACTOR_MAX)
 	var previous_volume := volume(phi)
 	var ex_mass := 0.0
 	var ex_energy := 0.0
@@ -1023,6 +1165,8 @@ func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool 
 	# pumped-gas temperature and step the temperature-scaled exhaust note into a transient. The trace energy still releases
 	# (Wiebe above), so the speed trace stays smooth; only the firing flag / exhaust-temp hold is preserved.
 	_fired = supplied > 0.0 and not limiter_cut
+	if _fired:
+		_ccv_draw() # per-cycle burn-duration dispersion (t_ad4aa02f); twin draw in cylinder_kernel.cpp fuel_charge
 
 
 # Crank degrees from spark to the end of the burn at this speed. Shared with the spark timing in EngineAir.

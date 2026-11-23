@@ -186,6 +186,7 @@ struct Cfg {
 	double intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale, valve_cd, runner_area, wall_temp;
 	double port_throat_area, port_loss_k;
 	double node_volume = 0.0; // ITB node gas volume, m3; 0 = shared manifold (no node)
+	double ccv_gain = 0.6; // cycle-to-cycle burn-duration dispersion gain (t_ad4aa02f); 0 disables
 	int intake_profile, exhaust_profile;
 	double intake_open_ramp, intake_close_ramp, exhaust_open_ramp, exhaust_close_ramp, intake_dur050, exhaust_dur050;
 	const double *icurve;
@@ -210,6 +211,10 @@ struct Cyl {
 	// ITB node (t_ca171b48): node_p persists; supply/areas are inputs each advance; plate/bypass mass accumulate out.
 	double node_p = 101325.0, node_supply = 101325.0, node_plate_area = 0.0, node_bypass_area = 0.0;
 	double node_plate_mass = 0.0, node_bypass_mass = 0.0;
+	// Cycle-to-cycle combustion variability (t_ad4aa02f). Twin of cylinder.gd _ccv_state / _ccv_factor / _ccv_sigma.
+	uint32_t ccv_state = 2596069104u; // 0x9E3779B9, non-zero xorshift32 seed
+	double ccv_factor = 1.0;
+	double ccv_sigma = 0.0; // capped dispersion used this cycle (mean-work stretch input), slot 152
 };
 
 double curve_lift(const double *curve, int pairs, double deg) {
@@ -473,6 +478,114 @@ inline double wiebe(double rel, double burn_deg) {
 	return 1.0 - std::exp(-WIEBE_A * std::pow(clampf(rel / burn_deg, 0.0, 1.0), WIEBE_M + 1.0));
 }
 
+// Metghalchi-Keck laminar flame speed, twin of cylinder.gd flame_speed_m_s. Used by the cycle-to-cycle dispersion
+// below (t_ad4aa02f); the burn-duration base itself is unchanged.
+constexpr double FLAME_T0 = 298.0;
+constexpr double FLAME_P0 = 101325.0;
+constexpr double FLAME_PHI_M = 1.13;
+constexpr double FLAME_S0 = 0.2632;
+constexpr double FLAME_B2 = -0.8472;
+constexpr double FLAME_DILUENT = 2.1;
+constexpr double FLAME_DILUENT_MAX = 0.45;
+inline double flame_speed_m_s(double t_k, double p_pa, double phi, double diluent) {
+	const double su0 = FLAME_S0 + FLAME_B2 * std::pow(phi - FLAME_PHI_M, 2.0);
+	const double alpha = 2.18 - 0.8 * (phi - 1.0);
+	const double beta = -0.16 + 0.22 * (phi - 1.0);
+	const double dil = 1.0 - FLAME_DILUENT * clampf(diluent, 0.0, FLAME_DILUENT_MAX);
+	return su0 * std::pow(maxf(t_k, 200.0) / FLAME_T0, alpha) * std::pow(maxf(p_pa, 1.0) / FLAME_P0, beta) * dil;
+}
+
+// Cycle-to-cycle combustion variability (t_ad4aa02f), twin of cylinder.gd _ccv_next_u / _ccv_draw. xorshift32 wraps
+// mod 2^32 exactly as the GD & 0xFFFFFFFF mask; the state rides in the array as an exact double so the twins stay
+// bit-synchronised. sigma = gain * x_residual * (S_L_ref / S_L); bounded Irwin-Hall(4) draw keeps the factor in range.
+constexpr double CCV_SL_REF = 0.40;
+constexpr double CCV_FACTOR_MIN = 0.5;
+constexpr double CCV_FACTOR_MAX = 1.5;
+// Validity bound on the linearized scatter, twin of cylinder.gd CCV_SIGMA_MAX (round 2, t_ad4aa02f):
+// |xi| <= sqrt(12), so sigma <= 0.15 keeps the [0.5, 1.5] clamp essentially inactive (complete-burn
+// scatter) and the second-order mean-work stretch accurate. Measured: cap 0.30 lifts idle pulse COV
+// only to 2.05% but drifts idle rpm +35 and drops engine CORE; COV ~ 3% needs sigma ~ 0.5 (bang-bang,
+// Wiebe-invalid). Shipped 0.15 = mean-work-neutral validity bound; see doc 24 round-2 wall.
+constexpr double CCV_SIGMA_MAX = 0.15;
+// Mean-work stretch guard, twin of cylinder.gd _ccv_mean_stretch. eps = 0.5*kappa*sigma^2, kappa = -b*W''/W',
+// clamped [0, cap]. MEASURED: surrogate W'' < 0 (concave) across the envelope => guard evaluates 0 (inactive);
+// mean-work neutrality at the shipped cap is from the small validity-bounded scatter, not active compensation.
+constexpr double CCV_GAMMA = 1.3;
+constexpr double CCV_STRETCH_MAX = 0.25;
+static const double CCV_GL_T[6] = { 0.9815606342467192, 0.9041172563704749, 0.7699026741943047, 0.5873179542866175, 0.3678314989981802, 0.1252334085114689 };
+static const double CCV_GL_W[6] = { 0.0471753363865118, 0.1069393259953184, 0.1600783285433462, 0.2031674267230659, 0.2334925365383548, 0.2491470458134028 };
+// Work-potential surrogate W(b) and its ANALYTIC derivatives W'(b), W''(b) under the Wiebe PDF, twin of
+// cylinder.gd _ccv_work_derivs (same nodes, weights, operation order). Analytic derivatives, not finite
+// differences: the central second difference cancels ~1e-5 out of ~0.5 terms and amplifies the
+// editor-vs-extension libm ULP difference into the burn (zx25r parity horizon 103 -> 29 frames).
+// Returns (w0, w1, w2); V', V'' are slider-crank derivatives per DEGREE.
+inline void ccv_work_derivs(const Cfg &c, double b, double spark, double &w0, double &w1, double &w2) {
+	const double v_bdc = c.clearance + c.swept;
+	const double crank_radius = c.stroke * 0.5;
+	const double rod_length = c.rod_ratio * crank_radius;
+	const double k = PI_ / 180.0;
+	const double g = CCV_GAMMA - 1.0;
+	w0 = 0.0;
+	w1 = 0.0;
+	w2 = 0.0;
+	for (int i = 0; i < 6; i++) {
+		const double wgt = CCV_GL_W[i] * 0.5;
+		for (int sg = 0; sg < 2; sg++) {
+			const double sgn = sg == 0 ? -1.0 : 1.0;
+			const double x = 0.5 * (1.0 + sgn * CCV_GL_T[i]);
+			const double q = WIEBE_A * (WIEBE_M + 1.0) * std::pow(x, WIEBE_M) * std::exp(-WIEBE_A * std::pow(x, WIEBE_M + 1.0));
+			const double ang = deg_to_rad(spark + b * x);
+			const double sn = std::sin(ang);
+			const double cs = std::cos(ang);
+			const double s2 = rod_length * rod_length - crank_radius * crank_radius * sn * sn;
+			const double s = std::sqrt(s2);
+			const double r = volume_at(c, spark + b * x) / v_bdc;
+			const double rg = std::pow(r, g);
+			const double v1 = c.piston_area * (crank_radius * sn + crank_radius * crank_radius * sn * cs / s) * k;
+			const double v2 = c.piston_area * (crank_radius * cs + crank_radius * crank_radius * (cs * cs - sn * sn) / s + std::pow(crank_radius, 4.0) * sn * sn * cs * cs / (s2 * s)) * k * k;
+			const double dr = v1 / v_bdc;
+			w0 += wgt * q * (1.0 - rg);
+			w1 += wgt * q * (-g * rg / r * dr) * x;
+			w2 += wgt * q * (-g * ((g - 1.0) * rg / (r * r) * dr * dr + rg / r * (v2 / v_bdc))) * x * x;
+		}
+	}
+}
+inline double ccv_mean_stretch(const Cfg &c, double sigma, double b, double spark) {
+	if (sigma <= 0.0) {
+		return 0.0;
+	}
+	double w0, w1, w2;
+	ccv_work_derivs(c, b, spark, w0, w1, w2);
+	// Regularized denominator, twin of cylinder.gd: continuous where the work slope crosses zero.
+	const double w1_safe = minf(w1, -1e-8 * maxf(w0, 1e-6));
+	const double kappa = -b * w2 / w1_safe;
+	return clampf(0.5 * kappa * sigma * sigma, 0.0, CCV_STRETCH_MAX);
+}
+inline uint32_t ccv_next_u32(uint32_t &s) {
+	s ^= s << 13;
+	s ^= s >> 17;
+	s ^= s << 5;
+	return s;
+}
+inline void ccv_draw(const Cfg &c, Cyl &y) {
+	if (c.ccv_gain <= 0.0) {
+		y.ccv_factor = 1.0;
+		y.ccv_sigma = 0.0;
+		return;
+	}
+	const double x_res = clampf(y.last_residual_fraction, 0.0, 0.6);
+	const double phi_eq = clampf(1.0 / maxf(y.last_lambda, 0.2), 0.4, 1.6);
+	const double sl = flame_speed_m_s(y.temp, y.pressure, phi_eq, x_res);
+	const double sigma = minf(c.ccv_gain * x_res * (CCV_SL_REF / maxf(sl, 0.05)), CCV_SIGMA_MAX);
+	y.ccv_sigma = sigma;
+	const double u0 = double(ccv_next_u32(y.ccv_state)) / 4294967296.0;
+	const double u1 = double(ccv_next_u32(y.ccv_state)) / 4294967296.0;
+	const double u2 = double(ccv_next_u32(y.ccv_state)) / 4294967296.0;
+	const double u3 = double(ccv_next_u32(y.ccv_state)) / 4294967296.0;
+	const double xi = (u0 + u1 + u2 + u3 - 2.0) / 0.5773502691896258;
+	y.ccv_factor = clampf(1.0 + sigma * xi, CCV_FACTOR_MIN, CCV_FACTOR_MAX);
+}
+
 void close_cycle(const Cfg &c, Cyl &y) {
 	if (y.cycle_deg >= 400.0 && c.swept > 0.0) {
 		y.last_imep = y.cycle_work / c.swept;
@@ -559,6 +672,9 @@ void fuel_charge(const Cfg &c, Cyl &y, double lambda, bool spark, bool limiter_c
 	// A fuel-cut cycle burning a trace of film is not a firing event: exhaust_temp is held through the cut (EVO update).
 	// Registering the trace burn as fired snaps exhaust_temp to cool pumped gas and steps the exhaust note into a transient.
 	y.fired = supplied > 0.0 && !limiter_cut;
+	if (y.fired) {
+		ccv_draw(c, y); // per-cycle burn-duration dispersion (t_ad4aa02f); twin of cylinder.gd _fuel_charge
+	}
 }
 
 void load(const double *s, Cyl &y) {
@@ -617,6 +733,9 @@ void load(const double *s, Cyl &y) {
 	y.node_supply = s[CylinderKernel::S_NODE_SUPPLY];
 	y.node_plate_area = s[CylinderKernel::S_NODE_PLATE_AREA];
 	y.node_bypass_area = s[CylinderKernel::S_NODE_BYPASS_AREA];
+	y.ccv_state = (uint32_t)s[CylinderKernel::S_CCV_STATE];
+	y.ccv_factor = s[CylinderKernel::S_CCV_FACTOR];
+	y.ccv_sigma = s[CylinderKernel::S_CCV_SIGMA];
 }
 
 void store(double *s, const Cyl &y) {
@@ -674,6 +793,9 @@ void store(double *s, const Cyl &y) {
 	s[CylinderKernel::S_NODE_P] = y.node_p;
 	s[CylinderKernel::S_NODE_PLATE_MASS] = y.node_plate_mass;
 	s[CylinderKernel::S_NODE_BYPASS_MASS] = y.node_bypass_mass;
+	s[CylinderKernel::S_CCV_STATE] = (double)y.ccv_state;
+	s[CylinderKernel::S_CCV_FACTOR] = y.ccv_factor;
+	s[CylinderKernel::S_CCV_SIGMA] = y.ccv_sigma;
 }
 
 } // namespace
@@ -719,6 +841,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	c.port_throat_area = cfg.size() > C_PORT_THROAT_AREA ? k[C_PORT_THROAT_AREA] : INTAKE_PORT_AREA;
 	c.port_loss_k = cfg.size() > C_PORT_LOSS_K ? k[C_PORT_LOSS_K] : RUNNER_LOSS;
 	c.node_volume = cfg.size() > C_NODE_VOLUME ? k[C_NODE_VOLUME] : 0.0;
+	c.ccv_gain = cfg.size() > C_CCV_GAIN ? k[C_CCV_GAIN] : 0.0;
 	c.valve_cd = k[C_VALVE_CD];
 	c.intake_profile = (int)k[C_INTAKE_PROFILE];
 	c.exhaust_profile = (int)k[C_EXHAUST_PROFILE];
@@ -750,7 +873,13 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	double drawn = 0.0;
 	const double w = dt > 0.0 ? deg_to_rad(dphi) / dt : 0.0;
 	const double crank_r = c.stroke * 0.5;
-	const double burn_deg = burn_duration_deg(w * 60.0 / TAU_);
+	const double burn_nom = burn_duration_deg(w * 60.0 / TAU_);
+	double burn_deg = burn_nom * y.ccv_factor;
+	if (y.ccv_sigma > 0.0) {
+		// Mean-work-neutral scatter, twin of cylinder.gd: stretch the mean burn by the second-order
+		// compensation, then re-clamp the total factor so the boundedness contract holds.
+		burn_deg = burn_nom * clampf(y.ccv_factor * (1.0 + ccv_mean_stretch(c, y.ccv_sigma, burn_nom, ign_phi)), CCV_FACTOR_MIN, CCV_FACTOR_MAX);
+	}
 	double previous_volume = volume_at(c, y.phi);
 	double ex_mass = 0.0;
 	double ex_energy = 0.0;
