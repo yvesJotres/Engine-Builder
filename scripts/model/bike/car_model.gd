@@ -22,7 +22,7 @@ var drivetrain: CarDrivetrain = null
 var engine_z := 0.0 # the engine's centre along the car, car frame
 var _wheels: Array[Node3D] = []
 var _wheel_radii: Array[float] = []
-var _wheel_info: Array[Dictionary] = [] # per wheel: node, side (-1 left, +1 right), front, radius, rim radius, tyre width, centre (car frame)
+var _wheel_info: Array[Dictionary] = [] # per wheel: node, side (-1 = world -x = the driver's right, +1 = the driver's left), front, radius, rim radius, tyre width, centre (car frame)
 var _rear_radius := 0.0
 
 
