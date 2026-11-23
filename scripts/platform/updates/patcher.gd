@@ -191,7 +191,8 @@ static func choose_offer(info, installed: Dictionary, engine: String) -> Diction
 	if delta is Dictionary and bool(delta.get("final", false)) and int(delta.get("base_version", -1)) == base_now:
 		var have_delta := int((installed.get("delta", {}) as Dictionary).get("version", 0))
 		if int(delta.get("version", 0)) > have_delta and str(delta.get("signature", "")) != "":
-			return {"kind": "delta", "version": int(delta["version"]), "sha256": str(delta["sha256"]), "engine": engine, "signature": str(delta.get("signature", ""))}
+			# The base it was cut against travels with the offer, so the prompt can say which app this delta fits.
+			return {"kind": "delta", "version": int(delta["version"]), "base_version": int(delta.get("base_version", 0)), "sha256": str(delta["sha256"]), "engine": engine, "signature": str(delta.get("signature", ""))}
 		return {}  # this delta is already on the base; the full base would only repeat the download
 	if int(info.get("version", 0)) > base_now and str(info.get("signature", "")) != "":
 		return {"kind": "full", "version": int(info["version"]), "sha256": str(info["sha256"]), "engine": engine, "signature": str(info.get("signature", ""))}
@@ -386,7 +387,11 @@ func _fail_download() -> void:
 
 func _show_ready() -> void:
 	_title.text = "Update ready"
-	_body.text = "Patch %d is ready. Restart now to use it, or keep playing and it applies next time." % int(_offered.get("version", 0))
+	# A delta only applies to the base it was cut against, so the prompt names that base: the player can see this
+	# is the small patch, not a reinstall of the full base. Full patches keep the old wording.
+	var delta_base := int(_offered.get("base_version", 0))
+	var on_base := " (on base %d)" % delta_base if str(_offered.get("kind", "full")) == "delta" and delta_base > 0 else ""
+	_body.text = "Patch %d%s is ready. Restart now to use it, or keep playing and it applies next time." % [int(_offered.get("version", 0)), on_base]
 	_bar.visible = false
 	_restart_button.visible = true
 	_ignore_button.visible = true
