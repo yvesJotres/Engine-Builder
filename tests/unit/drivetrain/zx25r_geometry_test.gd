@@ -21,10 +21,10 @@ func _init() -> void:
 		assert(bike._chain_x > 0.0)
 		var rotor := bike._front_wheel.get_node("BrakeRotor") as MeshInstance3D
 		assert(rotor.position.x < 0.0 and is_equal_approx(rotor.get_aabb().size.y, 3.10))
-		assert(not bike._front_wheel.has_node("BrakeRotorRight"))
+		assert(not bike._front_wheel.has_node("BrakeRotorLeft"))
 		assert((bike._wheel_pivot.get_node("BrakeRotor") as Node3D).position.x < 0.0)
 		var brakes := bike.get_node("BrakeHardware")
-		assert(not brakes.has_node("FrontCaliperRight"))
+		assert(not brakes.has_node("FrontCaliperLeft"))
 		assert((brakes.get_node("FrontCaliper") as Node3D).position.x < 0.0)
 		assert((brakes.get_node("RearCaliper") as Node3D).position.x < 0.0)
 		assert((brakes.get_node("FrontABSSensor") as Node3D).position.x < rotor.position.x)

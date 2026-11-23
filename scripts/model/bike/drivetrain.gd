@@ -285,7 +285,10 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	# outboard disc only, which is what the single front pickup reads.
 	BikeBrakes.add_brake_rotor(_front_wheel, _front_brake_side * (_front_half + 0.06), _front_disc_radius, steel, dark, has_abs, _rim_scene(preset_id, "front_rotor"))
 	if not _single_front_disc:
-		BikeBrakes.add_brake_rotor(_front_wheel, _front_half + 0.06, _front_disc_radius, steel, dark, false, null, "Right")
+		# the second disc is the world +X one, i.e. the rider's LEFT, so its suffix is the rider's word. The first disc
+		# above carries no suffix and is the _front_brake_side one (world -X, the rider's right, and the only one with a
+		# tone ring for the single front pickup).
+		BikeBrakes.add_brake_rotor(_front_wheel, _front_half + 0.06, _front_disc_radius, steel, dark, false, null, "Left")
 	BikeBrakes.add_brake_rotor(_wheel_pivot, _rear_brake_side * (_rear_half + 0.06), REAR_DISC_RADIUS, steel, dark, has_abs, _rim_scene(preset_id, "rear_rotor"))
 	# the axles: the spindles the wheels turn on. They belong to the fork and the swingarm, not to the wheel, so they are
 	# built here and pass through the hub - a wheel with no axle is a wheel hanging in the air.

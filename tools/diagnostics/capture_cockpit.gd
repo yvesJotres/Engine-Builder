@@ -7,8 +7,10 @@ extends SceneTree
 
 const OUT_DIR := "res://tools/diagnostics/out"
 const PRESET := "honda_cbr1000rrr_sp"
+# the parts the shots must show. The Left/Right words are the RIDER's sides, so every *Left name here is the world +X
+# leg or bar end, which is the side the first camera sits on.
 const PARTS := ["Cockpit/TopYoke", "Cockpit/ForkClampTopLeft", "Cockpit/ForkClampTopLeft/Boss",
-	"Cockpit/ForkClampTopLeft/PinchBolt0", "Cockpit/ForkClampBottomRight", "Cockpit/ClipOnLeft", "Cockpit/ClipOnRight", "Cockpit/ThrottleGrip/ThrottleTube/Grip",
+	"Cockpit/ForkClampTopLeft/PinchBolt0", "Cockpit/ForkClampBottomLeft", "Cockpit/ClipOnLeft", "Cockpit/ClipOnRight", "Cockpit/ThrottleGrip/ThrottleTube/Grip",
 	"Cockpit/Grip", "Cockpit/FrontBrakeLever", "Cockpit/ClutchLever", "BrakeHardware/FrontMasterCylinder",
 	"BrakeHardware/FrontMasterClamp", "BrakeHardware/FrontMasterBanjo", "BrakeHardware/FrontReservoir",
 	"BrakeHardware/FrontReservoirBracket"]

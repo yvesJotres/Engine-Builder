@@ -102,7 +102,9 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	# it straddles the disc, so it is built at the disc's edge and clamped over it.
 	add_radial_caliper(brakes, "FrontCaliper", front + Vector3(host._front_brake_side * (host._front_half + 0.06), 0.0, 0.0), host._front_disc_radius, host._front_brake_side, steel, dark)
 	if not host._single_front_disc:
-		add_radial_caliper(brakes, "FrontCaliperRight", front + Vector3(host._front_half + 0.06, 0.0, 0.0), host._front_disc_radius, 1.0, steel, dark)
+		# the second front disc is the world +X one, i.e. the rider's LEFT; the caliper names are rider words, as every
+		# other side word on the bike is (the caliper above is on _front_brake_side = world -X = the rider's right)
+		add_radial_caliper(brakes, "FrontCaliperLeft", front + Vector3(host._front_half + 0.06, 0.0, 0.0), host._front_disc_radius, 1.0, steel, dark)
 	var rear_caliper_pos: Vector3 = rear + Vector3(host._rear_brake_side * (host._rear_half + 0.06), 0.0, 0.0)
 	add_radial_caliper(brakes, "RearCaliper", rear_caliper_pos, REAR_DISC_RADIUS, host._rear_brake_side, steel, dark, false)
 	# the rear caliper hangs on a bracket that slides on the axle, and a torque arm stops it turning: without it the
@@ -116,15 +118,15 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	# the front master cylinder clamps to the world -X clip-on (the rider's RIGHT bar end: this is the end BikeCockpit
 	# builds with the front brake lever and the twist grip, and the side the front caliper is on), with its reservoir
 	# standing above it: a reservoir buried inside the master body is invisible, and a master floating off the bar is worse
-	var right_bar := BikeCockpit.clip_on(host, head, -1.0)
-	var front_master: Vector3 = (right_bar[3] as Vector3) - (right_bar[2] as Vector3) * 0.12
+	var rider_right_bar := BikeCockpit.clip_on(host, head, -1.0)
+	var front_master: Vector3 = (rider_right_bar[3] as Vector3) - (rider_right_bar[2] as Vector3) * 0.12
 	var front_reservoir := front_master + Vector3(0.0, 0.34, 0.0)
 	# the rear master sits above the pedal, so it follows the PEDAL side (the rider's right), not the disc side: on a
 	# single-sided bike the caliper is behind the arm on the other side and the hose crosses over to it, exactly as it does
 	# on the real machine.
 	var rear_master := countershaft + Vector3(BikeChassis.REAR_BRAKE_PEDAL_SIDE * (half_width + 0.18), 0.05, -1.15)
 	var reservoir_mat := Materials.named("reservoir")
-	add_front_master(brakes, right_bar, steel, dark, reservoir_mat)
+	add_front_master(brakes, rider_right_bar, steel, dark, reservoir_mat)
 	add_master_cylinder(brakes, "RearMasterCylinder", rear_master, steel)
 	for item in [["RearReservoir", rear_master + Vector3(0, 0.45, 0)]]:
 		var reservoir := MeshInstance3D.new()
@@ -219,8 +221,12 @@ static func add_radial_caliper(parent: Node3D, caliper_name: String, disc_centre
 	mount.add_child(ear)
 
 
-# Where a clip-on runs: from the clamp on the fork tube back to where the rider's hand goes. The cockpit builds the bar and
-# the grips from these points, and the brake hardware clamps the master cylinder to the same bar, so they share the maths.
+# The front brake master cylinder: a radial unit clamped to the world -X clip-on (the rider's RIGHT bar end, the end that
+# carries the front brake lever). A 19 mm bore body, a two-bolt clamp round the bar, the banjo the hose screws into, the
+# lever pivot 20 mm off the bar (Brembo RCS19 runs 18-20 mm), and the fluid reservoir standing on its own bracket with a
+# feed hose down to the body. The cockpit builds the bar from the same maths the brake hardware clamps to, so they share
+# the points rather than each inventing a bar.
+#   bar  [start, end, direction, grip_from] from BikeCockpit.clip_on(host, head, -1.0)
 
 
 static func add_front_master(parent: Node3D, bar: Array, steel: Material, dark: Material, glass: Material) -> void:

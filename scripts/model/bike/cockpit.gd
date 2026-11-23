@@ -15,6 +15,14 @@ const LEVER_PIVOT_OFFSET := Vector3(0.0, 0.0, 0.20)
 const FORK_TUBE_RADIUS := 0.09 # the upper leg the yokes grip, 36 mm across # the pivot sits 20 mm forward of the bar, as a radial master's does
 
 
+# Every side word in the model is the RIDER's side, and the bike faces +Z, so world -X is the rider's RIGHT and world +X
+# the rider's LEFT (BikeChassis.REAR_BRAKE_PEDAL_SIDE is the same rule for the feet). This is the one place the bar-end
+# names get their Left/Right tag: it is the inverse of the builder's `side` sign, and every ForkCap / ClipOn / LeverPerch /
+# ForkClamp name below is built from it.
+static func _rider_tag(side: float) -> String:
+	return "Right" if side < 0.0 else "Left"
+
+
 static func clip_on(host: Node3D, head: Vector3, side: float) -> Array:
 	var leg_x: float = host._front_half + FORK_LEG_OFFSET
 	var start := head + Vector3(side * leg_x, 0.26, -0.16) # on the fork tube, where the clamp is
@@ -49,7 +57,7 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 	var front: Vector3 = host._front_wheel.position # local, not global: this runs before the wheel is in the tree
 	for item in [["Top", 0.44, -0.16, 0.30], ["Bottom", 0.10, -0.20, 0.26]]:
 		for side in [-1.0, 1.0]:
-			var tag := "Left" if side < 0.0 else "Right"
+			var tag := _rider_tag(side)
 			var fork_bottom := front + Vector3(side * leg_x, 0.0, 0.0)
 			var fork_top := head + Vector3(side * leg_x, 0.5, -0.14)
 			var leg_axis := (fork_top - fork_bottom).normalized()
@@ -99,7 +107,7 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 	cockpit.add_child(stem)
 	# one clip-on per fork tube: a clamp round the tube, a bar swept back and in, a grip on the end and a lever perch
 	for side in [-1.0, 1.0]:
-		var tag := "Left" if side < 0.0 else "Right"
+		var tag := _rider_tag(side)
 		var cap := MeshInstance3D.new()
 		cap.name = "ForkCap" + tag
 		var cap_mesh := CylinderMesh.new()

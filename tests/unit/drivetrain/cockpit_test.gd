@@ -45,7 +45,8 @@ func _init() -> void:
 	check(cockpit.has_node("SteeringStemNut"), "the steering stem nut sits in the top yoke")
 
 	# ---- the clip-ons ----
-	for side in [["Left", -1.0], ["Right", 1.0]]:
+	# rider words: "Right" is the world -X bar end (throttle, front brake), "Left" the world +X one
+	for side in [["Right", -1.0], ["Left", 1.0]]:
 		var tag: String = side[0]
 		var sign_x: float = side[1]
 		var bar := cockpit.get_node_or_null("ClipOn" + tag) as MeshInstance3D
@@ -75,6 +76,13 @@ func _init() -> void:
 	check(cockpit.has_node("ThrottleGrip/ThrottleTube/Grip"), "the right grip is on the throttle tube")
 	check(cockpit.has_node("Grip"), "the left grip is on the bar")
 	check(cockpit.has_node("ForkCapLeft") and cockpit.has_node("ForkCapRight"), "both fork tops are capped")
+	# and the tags say the RIDER's side, not the builder's sign: a *Right part is the world -X bar end (throttle, front
+	# brake), a *Left part the +X one. An inverted tag is exactly the bug t_afff8715 removed, so pin it down by x.
+	for stem in ["ForkCap", "ClipOnClamp", "ClipOn", "LeverPerch"]:
+		var right_part := cockpit.get_node_or_null(stem + "Right") as Node3D
+		var left_part := cockpit.get_node_or_null(stem + "Left") as Node3D
+		check(right_part != null and left_part != null and right_part.global_position.x < 0.0 and left_part.global_position.x > 0.0,
+			"%s: the Right tag is the world -X bar end, the Left tag the +X one" % stem)
 
 	# ---- the levers move with the rider ----
 	var brake := cockpit.get_node_or_null("FrontBrakeLever") as Node3D
