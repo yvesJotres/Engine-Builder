@@ -7,6 +7,7 @@ extends SceneTree
 #   profile=cycle           a player's run: cranking from rest, idle, wide open to the limiter and held, released and the rpm falling, wide open again, released.
 #   profile=idle|decel|crank|crank_dry|rev  idle: closed throttle. decel: 0.8 throttle for 2.5 s, then closed. crank_dry: cranking with no spark. rev: wide open in neutral, from idle up to the limiter.
 #                           crank: starts from rest with the starter held, records the cranking itself
+#   profile=stabs           starter, idle, then wide-open stabs in neutral (rev bombing): stabs=t:t,t:t,... are the throttle-open windows in s
 #   profile=follow          a free rev in neutral whose throttle follows track=t:rpm,... (PI on the speed error)
 #   profile=sweep|hold      sweep: the rpm is IMPOSED (as on a dyno, clutch held) and ramps from rpm_from to rpm_to over the recording, wide open unless throttle= says otherwise; hold: held at rpm_from. For tracking engine orders, which a free rev (on the limiter in under a second) cannot give.
 #   rpm_from=<rpm> rpm_to=<rpm> throttle=<0..1>   for sweep and hold
@@ -109,7 +110,13 @@ func _init() -> void:
 	sound.rpm = spec.idle_target_rpm
 	if not muffler_on:
 		sound._ir = PackedFloat32Array([1.0])
+		# the native convolver captured the IR at setup; resetting _ir alone leaves it convolving the old response.
+		if sound._conv != null:
+			sound._conv.set_ir(sound._ir)
 	sound._layers.enabled = layers_on
+	# ablation knobs: edge=<v> scales the exhaust edge term, lp=<hz> sets the exhaust low-pass, frozen=1 freezes the leveller
+	if o.get("frozen", "0") == "1":
+		sound.exh.freeze_level(1.0)
 	# microphone position: mic=engine_side puts the mic mic_gap m from the engine (default 0.15 m) on the side the tailpipe is on, 0.2 m from the crank axis;
 	# the outlet distance comes from the sim's own pipe layout. mic_exhaust=<m> mic_engine=<m> set the distances directly. Without them the tuned mix is unchanged.
 	var mic_mode: String = o.get("mic", "")
@@ -180,9 +187,15 @@ func _init() -> void:
 	var started := false # cycle: the starter is released once the engine is up
 	while written < total:
 		var throttle := 0.0
-		if profile == "cycle":
+		if profile == "cycle" or profile == "stabs":
 			started = started or (sim.running and sim.rpm > spec.idle_target_rpm * 1.3)
 			throttle = 1.0 if ((clock >= 5.0 and clock < 8.0) or (clock >= 14.0 and clock < 17.0)) else 0.0
+			if profile == "stabs":
+				throttle = 0.0
+				for w in String(o.get("stabs", "")).split(",", false):
+					var ab := w.split(":")
+					if ab.size() == 2 and clock >= ab[0].to_float() and clock < ab[1].to_float():
+						throttle = 1.0
 		if profile == "decel" and clock < 2.5:
 			throttle = 0.8
 		elif profile == "rev":
@@ -238,7 +251,7 @@ func _init() -> void:
 			sim.omega = imposed * TAU / 60.0
 			sim.rpm = imposed
 		# crank_dry: the starter turns the engine but the spark stays off, so it cranks without firing
-		sim.step(sim.physics_dt, spec, throttle, profile != "crank_dry", profile.begins_with("crank") or (profile == "cycle" and not started), imposed > 0.0, false, 1.0)
+		sim.step(sim.physics_dt, spec, throttle, profile != "crank_dry", profile.begins_with("crank") or ((profile == "cycle" or profile == "stabs") and not started), imposed > 0.0, false, 1.0)
 		clock += sim.physics_dt
 		if shift_done and sim.exhaust != null:
 			for pi in 5:
@@ -249,6 +262,10 @@ func _init() -> void:
 		sound.rpm = sim.rpm
 		sound.drive.update_from(sim, spec, throttle)
 		sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
+		if o.has("edge"):
+			sound.exh._edge_mix = float(o.get("edge", "0.55"))
+		if o.has("lp"):
+			sound.exh._lp_a = ExhaustSound.alpha(float(o.get("lp", "1900")))
 		if not rasp_on:
 			sound.exh.noise_mix = 0.0
 		var exhaust_flow: PackedFloat32Array = _take_exhaust(sim, offline)
