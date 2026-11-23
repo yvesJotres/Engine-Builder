@@ -118,7 +118,10 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	var right_bar := BikeCockpit.clip_on(host, head, 1.0)
 	var front_master: Vector3 = (right_bar[3] as Vector3) - (right_bar[2] as Vector3) * 0.12
 	var front_reservoir := front_master + Vector3(0.0, 0.34, 0.0)
-	var rear_master := countershaft + Vector3(host._rear_brake_side * (half_width + 0.18), 0.05, -1.15)
+	# the rear master sits above the pedal, so it follows the PEDAL side (the rider's right), not the disc side: on a
+	# single-sided bike the caliper is behind the arm on the other side and the hose crosses over to it, exactly as it does
+	# on the real machine.
+	var rear_master := countershaft + Vector3(BikeChassis.REAR_BRAKE_PEDAL_SIDE * (half_width + 0.18), 0.05, -1.15)
 	var reservoir_mat := Materials.named("reservoir")
 	add_front_master(brakes, right_bar, steel, dark, reservoir_mat)
 	add_master_cylinder(brakes, "RearMasterCylinder", rear_master, steel)

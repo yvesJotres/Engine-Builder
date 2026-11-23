@@ -13,6 +13,8 @@ extends Resource
 @export var transmission_type := "manual"
 @export var stroke_type := "four_stroke" # "four_stroke" | "two_stroke"
 @export var final_drive_style := "chain" # visual option: chain or belt
+@export var swingarm_style := "double_sided" # visual option: double_sided, or single_sided (one cast arm on the chain side, open hub on the other)
+@export var chain_side := "left" # visual option: RIDER's side the chain, the swingarm and (single-sided) the rear brake sit on. "left" is world +X (the bike faces +Z) and is what the model has always drawn; "right" mirrors the plane. The engine's own crank stubs do not move.
 @export var cam_drive_style := "chain" # visual option for four-stroke engines
 @export var cam_layout := "dohc" # visual/mechanical option for four-stroke engines: dohc | sohc | ohv (pushrods). Valve timing and lift are unchanged.
 @export var induction := "injection" # how the fuel gets in: "injection" (a nozzle per cylinder) | "carburettor" (a bell with a float bowl, two-strokes)

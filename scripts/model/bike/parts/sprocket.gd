@@ -89,7 +89,11 @@ static func ring_mesh(teeth: int, thickness: float) -> ArrayMesh:
 
 # The whole sprocket, thickness along X so it sits on the chain plane.
 #   carrier: true for a rear sprocket (ring, arms, hub, bolts), false for the plain front one
-static func build(teeth: int, thickness: float, mat: Material, carrier := true) -> Node3D:
+static func build(teeth: int, thickness: float, mat: Material, carrier := true, inboard := -1.0) -> Node3D:
+	# `inboard` is the +X or -X direction that points back at the wheel: the carrier spider and the bolts that clamp it hang
+	# off the sprocket on that side. It is the side AWAY from the chain plane, so drivetrain passes -signf(_chain_x): -1 for
+	# the default rider's-left chain (a Ducati), +1 for a chain on the rider's right. The carrier never reaches through the
+	# swingarm on the outboard side.
 	var group := Node3D.new()
 	group.name = "Sprocket"
 	if carrier:
@@ -137,7 +141,7 @@ static func build(teeth: int, thickness: float, mat: Material, carrier := true) 
 	# shortcut: carrier dimensions are illustrative; replace with measured wheel-hub hardware when available.
 	var carrier_node := CSGCombiner3D.new()
 	carrier_node.name = "WheelCarrier"
-	carrier_node.position.x = -thickness * 1.5
+	carrier_node.position.x = inboard * thickness * 1.5
 	group.add_child(carrier_node)
 	var hub := CSGCylinder3D.new()
 	hub.name = "CarrierHub"
@@ -165,7 +169,7 @@ static func build(teeth: int, thickness: float, mat: Material, carrier := true) 
 		arm.mesh = arm_mesh
 		arm.material_override = mat
 		arm.rotation.x = angle
-		arm.position = Vector3(-thickness, cos(angle) * (bolt_circle - reach * 0.5), sin(angle) * (bolt_circle - reach * 0.5))
+		arm.position = Vector3(inboard * thickness, cos(angle) * (bolt_circle - reach * 0.5), sin(angle) * (bolt_circle - reach * 0.5))
 		group.add_child(arm)
 		var bolt := MeshInstance3D.new()
 		bolt.name = "MountingBolt%d" % i
@@ -177,6 +181,6 @@ static func build(teeth: int, thickness: float, mat: Material, carrier := true) 
 		bolt.mesh = bolt_mesh
 		bolt.material_override = Materials.steel()
 		bolt.rotation.z = PI * 0.5
-		bolt.position = Vector3(-thickness * 0.25, cos(angle) * bolt_circle, sin(angle) * bolt_circle)
+		bolt.position = Vector3(inboard * thickness * 0.25, cos(angle) * bolt_circle, sin(angle) * bolt_circle)
 		group.add_child(bolt)
 	return group
