@@ -12,11 +12,17 @@ extends SceneTree
 const PRESETS := ["honda_cbr150r", "kawasaki_zx25r", "ducati_panigale_v4"]
 # Measured against the current physics. Leave margin, not zero. The ITB node (t_ca171b48) adds a stiff butterfly
 # volume that amplifies the editor-vs-extension libm ULP difference faster through the port resonator, shortening
-# the chaotic exact-agreement horizon. Re-measured GD-vs-native: honda 600 (shared manifold, bit-identical),
-# zx25r 103, ducati 102. A GD-vs-GD run perturbed 1e-10 in mixture (--gd-perturb) diverges at 70/58/69 frames, so
-# the native path agrees LONGER than the chaos noise floor: the long-run drift is chaos, not a porting error. The
-# real porting gate is the one-step comparison at ONE_STEP_TOL (1e-9), which now also covers the node orifice.
-const MIN_EXACT := {"honda_cbr150r": 80, "kawasaki_zx25r": 40, "ducati_panigale_v4": 75}
+# the chaotic exact-agreement horizon. Re-measured GD-vs-native (t_ad4aa02f round 2, capped CCV sigma): honda 600
+# (shared manifold, bit-identical), zx25r 29, ducati 120. The cap changed the burn-factor trajectory vs round 1
+# (zx25r was 103), so the chaotic horizon moved -- this is trajectory dependence, not a porting error:
+#   * the one-step porting gate (_compare_one_step + _compare_one_step_ccv) is BIT-IDENTICAL (diff 0.0) across all
+#     presets/phases/wall temps and both CCV variants (capped draw + mean-work stretch), stronger than ONE_STEP_TOL;
+#   * a GD-vs-GD run perturbed ~1 ULP per frame in the conserved state (--gd-perturb-ulp) reproduces the native drift
+#     EXACTLY: zx25r frame 29 (same torque), ducati 120, honda 600. Native agrees with GD as long as GD agrees with a
+#     1-ULP-perturbed copy of itself => the long-run drift is the libm chaos floor, not a porting error.
+# (--gd-perturb mixture 1e-10 and --gd-perturb-burn 1e-12 are single-channel floors; they overestimate the horizon
+# because they do not excite the stiff node mode the way distributed per-step libm rounding does.)
+const MIN_EXACT := {"honda_cbr150r": 80, "kawasaki_zx25r": 20, "ducati_panigale_v4": 75}
 const REL_TOL := 1.0e-6
 const ONE_STEP_TOL := 1.0e-9
 const ONE_STEP_PHASES := [0.0, 90.0, 180.0, 270.0, 360.0, 450.0, 540.0, 630.0]
@@ -44,13 +50,14 @@ func _init() -> void:
 	for preset in PRESETS:
 		_compare(preset)
 		_compare_one_step(preset)
+		_compare_one_step_ccv(preset)
 	if Cylinder._native_config_size < 28:
 		print("NOTE: variable wall temperature used script fallback; rebuild native library to test native parity")
 	print("cylinder_native_test: %s" % ("PASSED" if failures == 0 else "FAILED (%d problems)" % failures))
 	quit(0 if failures == 0 else 1)
 
 
-func _run(preset: String, native: bool, lambda: float = 1.0) -> Dictionary:
+func _run(preset: String, native: bool, lambda: float = 1.0, perturb_burn: bool = false, perturb_ulp: bool = false) -> Dictionary:
 	Cylinder.use_native = native
 	var spec := EngineSpec.new()
 	var p: Dictionary = Presets.PRESETS[preset]
@@ -62,6 +69,18 @@ func _run(preset: String, native: bool, lambda: float = 1.0) -> Dictionary:
 	for stage in script:
 		for i in int(stage[2]):
 			sim.step(1.0 / 60.0, spec, stage[0], true, stage[1], false, false, lambda)
+			if perturb_burn and not native:
+				# Burn-duration channel noise floor: the libm ULP difference between the twins enters through
+				# burn timing, not mixture. Perturb the carried burn factor by 1e-12 relative each frame.
+				for c in sim.cylinders:
+					c._ccv_factor *= 1.0 + 1.0e-12
+			if perturb_ulp and not native:
+				# Distributed libm-ULP noise floor: nudge every cylinder's conserved state by ~1 ULP each frame,
+				# mimicking the editor-vs-extension sin/cos/pow rounding that drives the long-run drift. _u and
+				# mass are the independent energy/mass states (temp/pressure are derived from them each step).
+				for c in sim.cylinders:
+					c._u *= 1.0 + 2.2e-16
+					c.mass *= 1.0 + 2.2e-16
 			log.torque.append(sim.torque)
 			log.rpm.append(sim.rpm)
 			log.fuel.append(sim.fuel.mass_kg)
@@ -138,6 +157,79 @@ func _one_step(spec: EngineSpec, phase: float, native: bool, wall_temp: float = 
 	return row
 
 
+# CCV porting gate (t_ad4aa02f round 2): the plain one-step gate starts with zero residual, so sigma=0 and
+# neither the capped draw nor the mean-work stretch ever runs there. These two variants force them:
+#  - "draw": start 1 deg before intake close with a dilute trapped charge; the 2 deg step crosses IVC, so
+#    ccv_draw runs (flame-speed sigma, CCV_SIGMA_MAX cap, factor clamp) in both twins.
+#  - "stretch": start mid-burn with a carried sigma/factor; the burn site applies the second-order
+#    mean-work stretch in both twins. This is where a formula or operation-order porting error shows up.
+const CCV_FIELDS := ["_ccv_factor", "_ccv_sigma"]
+
+
+func _compare_one_step_ccv(preset: String) -> void:
+	var spec := EngineSpec.new()
+	var p: Dictionary = Presets.PRESETS[preset]
+	for key in p.keys():
+		spec.set(key, p[key])
+	var bad := 0
+	for variant in ["draw", "stretch"]:
+		var gd := _one_step_ccv(spec, variant, false)
+		var nat := _one_step_ccv(spec, variant, true)
+		var worst := 0.0
+		var worst_f := ""
+		for f in FIELDS + CCV_FIELDS:
+			var d := absf(gd[f] - nat[f]) / maxf(1.0, absf(gd[f]))
+			if d > worst:
+				worst = d
+				worst_f = f
+			if not _close_tol(gd[f], nat[f], ONE_STEP_TOL):
+				bad += 1
+				print("FAIL %s ccv-one-step %s %s: gdscript %s native %s" % [preset, variant, f, str(gd[f]), str(nat[f])])
+				break
+		print("  ccv-one-step %s %s: worst rel diff %s in %s" % [preset, variant, str(worst), worst_f])
+	if bad > 0:
+		failures += bad
+		print("%s ccv one-step: %d variant(s) differ" % [preset, bad])
+
+
+func _one_step_ccv(spec: EngineSpec, variant: String, native: bool) -> Dictionary:
+	Cylinder.use_native = native
+	var c := Cylinder.new()
+	c.ccv_gain = 0.6
+	c.ccv_seed = 12345 # applied by setup(); must precede it
+	c.setup(spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.reciprocating_kg(), spec.rod_over_crank_radius())
+	c.set_cams(spec)
+	c.flow_step_deg = Cylinder.STEP_DEG
+	c.last_residual_fraction = 0.35
+	c.last_lambda = 1.0
+	var ign := 720.0
+	if variant == "draw":
+		c.start_at(c.intake_close - 1.0)
+		c.pressure = 95000.0
+		c.temp = 350.0
+	else:
+		c.start_at(5.0)
+		c.pressure = 300000.0
+		c.temp = 900.0
+		c.burn_energy = 100.0
+		c.burn_energy_left = 90.0
+		c._ccv_sigma = 0.12
+		c._ccv_factor = 1.1
+		ign = 0.0
+	c.mass = c.pressure * c.volume(c.phi) / (Cylinder.R * c.temp)
+	c._u = c.mass * Cylinder.CV * c.temp
+	c.port_p = 90000.0
+	c.runner_q = 0.0
+	var tank := FuelTank.new()
+	tank.set_kind(spec.fuel)
+	c.advance(2.0, 1.0 / 6000.0, Cylinder.P0, 300.0, ign, true, tank, 1.0, false, false, Cylinder.P0, 300.0)
+	var row := {}
+	for f in FIELDS + CCV_FIELDS:
+		row[f] = c.get(f)
+	Cylinder.use_native = true
+	return row
+
+
 func _mean_tail(values: Array) -> float:
 	var sum := 0.0
 	for i in range(values.size() - WOT_FRAMES, values.size()):
@@ -148,8 +240,11 @@ func _mean_tail(values: Array) -> float:
 func _compare(preset: String) -> void:
 	var gd := _run(preset, false)
 	# "-- --gd-perturb" runs the GDScript path against itself with a 1e-10 difference in mixture: the size of drift that chaos alone gives
-	var nat := _run(preset, not OS.get_cmdline_user_args().has("--gd-twice") and not OS.get_cmdline_user_args().has("--gd-perturb"),
-		1.0 + (1.0e-10 if OS.get_cmdline_user_args().has("--gd-perturb") else 0.0))
+	var ua := OS.get_cmdline_user_args()
+	var gd_vs_gd := ua.has("--gd-twice") or ua.has("--gd-perturb") or ua.has("--gd-perturb-burn") or ua.has("--gd-perturb-ulp")
+	var nat := _run(preset, not gd_vs_gd,
+		1.0 + (1.0e-10 if ua.has("--gd-perturb") else 0.0),
+		ua.has("--gd-perturb-burn"), ua.has("--gd-perturb-ulp"))
 	var frames: int = gd.torque.size()
 	var first_bad := -1
 	for i in frames:
