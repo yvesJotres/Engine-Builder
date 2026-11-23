@@ -54,7 +54,8 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 			BikeChassis.add_member(chassis, "Subframe%d" % side, frame_pivot, seat_rear, 0.08, dark)
 	add_front_fender(chassis, front, host._front_tire_radius, host._front_half, dark)
 	# one casting: tapered arms, top ribs, pivot tube, cross-brace, axle blocks, chain slider
-	# the drive side has to clear the chain, then the sprocket, by a wheelbuilder's air gap: the arm is outboard of both
+	# the drive side (the chain side: the sign of _chain_x, world +X = the rider's left by default) has to clear the
+	# chain, then the sprocket, by a wheelbuilder's air gap: the arm is outboard of both
 	var drive_half_width: float = 0.12 if host._belt_drive else Drivetrain.CHAIN_OUTER_FACE
 	var drive_clear: float = signf(host._chain_x) * (absf(host._chain_x) + drive_half_width + 0.035 + BikeSwingarm.AXLE_W * 0.5)
 	BikeSwingarm.build(chassis, pivot, rear, host._rear_half, frame_half_width, steel, dark, drive_clear, host._single_sided_arm)

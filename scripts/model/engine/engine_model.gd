@@ -150,7 +150,8 @@ static func crankcase_reach(spec: EngineSpec) -> float:
 	return crankcase_radius(spec) * (absf(cos(lean)) + absf(sin(lean))) + spec.bore_mm * MM * 0.03
 
 
-# Where the primary drive gear sits along the crank, on the left stub (the flywheel is on the right), so the gearbox and clutch can line up.
+# Where the primary drive gear sits along the crank, on the world -X stub (the rider's RIGHT end, the bike facing +Z;
+# the flywheel is on the +X stub, the rider's left), so the gearbox and clutch can line up.
 # The cover's end plate stands bore/4 beyond the shaft's half length, so the gear sits that far out plus 0.03 of clearance.
 func primary_gear_x() -> float:
 	var bore := _spec.bore_mm * MM if _spec != null else 0.0
