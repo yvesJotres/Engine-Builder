@@ -109,6 +109,7 @@ extends Resource
 @export var live_exhaust_physics := false # experimental 1D pipe solver; higher CPU cost
 @export var fuel := "ron95" # a FuelTank.KINDS entry: ron90, ron92, ron95, ron98 or e85
 @export var ecu_binary := "" # optional verified ECU flash; unsupported layouts are ignored safely
+@export var sound_physical_pipe := false # true: the exhaust body is PhysicalPipeIr, the impulse response computed from the pipe layout (length, diameter, catalyst, muffler), and the source is the port flow itself; exhaust_ir_path is ignored. Feed it EngineSim.take_blowdown (solver off): the live solver's tail flow has already been through the pipes.
 @export var exhaust_ir_path := "" # custom muffler IR WAV (res://assets/ir/...); empty = auto by layout
 
 # Cam lobe. 0 = half sine. 1 = a cam card: raised cosine between the 0.050 inch points, straight ramps to the seat
@@ -191,6 +192,7 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export_range(0.0, 2.0) var sound_driveline := 1.0 # gear whine, clutch rattle, clunk, chain
 @export_range(0.0, 2.0) var sound_turbo := 1.0 # whistle, wastegate, blow-off
 @export_range(0.0, 2.0) var sound_knock := 1.0 # detonation pings
+@export_range(0.0, 2.0) var sound_structure := 1.0 # structure-borne combustion noise (block radiation, doc 25)
 @export_range(0.0, 2.0) var sound_rasp := 1.0 # rasp noise on the exhaust pulses
 @export_range(0.0, 2.0) var sound_intake := 1.0 # intake noise level
 @export_range(0.0, 3.0) var sound_mic_exhaust_m := 0.0 # microphone distance from the tailpipe mouth, m; 0 keeps the normal listener (EngineSound.MIC_REFERENCE_M)

@@ -68,6 +68,7 @@ static var _generated_irs := {} # per-engine bodies built from the base IR + Exh
 
 var starved := false
 var rpm := 900.0
+var _note_per_rpm := 1.0 / 60.0 # firing frequency per rpm, set in setup
 # t_010212fa: latched when the live gate closes (clear_pending). While set, incoming
 # flow is dropped — the consumer is paused and nothing drains the queue, so pushing
 # would age into a stale backlog that replays ahead of the first fired pulse on
@@ -135,6 +136,7 @@ func setup(_spec: EngineSpec, layout: ExhaustLayout = null) -> void:
 	starved = false
 	exh.reset()
 	_compressor_blades = maxf(_spec.compressor_blade_count, 1.0)
+	_note_per_rpm = _spec.cylinders / (60.0 if _spec.stroke_type == "two_stroke" else 120.0)
 	_dc_a = ExhaustSound.alpha(ExhaustSound.DC_HZ)
 	_intake_a = ExhaustSound.alpha(INTAKE_HZ)
 	_layers = LayerBank.standard()
@@ -233,6 +235,7 @@ func apply_levels(spec: EngineSpec) -> void:
 		_layers.set_scale("driveline", spec.sound_driveline)
 		_layers.set_scale("turbo", spec.sound_turbo)
 		_layers.set_scale("knock", spec.sound_knock)
+		_layers.set_scale("structure", spec.sound_structure)
 	set_mic(spec.sound_mic_exhaust_m, spec.sound_mic_engine_m)
 	_ir_amount = spec.sound_ir_amount
 	_tone.set_gains(spec.sound_tone_low_db, spec.sound_tone_high_db, RATE)
@@ -241,9 +244,13 @@ func apply_levels(spec: EngineSpec) -> void:
 
 # Loads the IR for spec.exhaust_ir_path ("" builds one from the pipe layout) and the gain that goes with it. Called by setup and, when the picker changes the path, by apply_levels.
 func _reload_ir(spec: EngineSpec) -> void:
-	_ir = _load_ir(spec, _layout)
+	exh.physical_source = spec.sound_physical_pipe and _layout != null
+	_ir = PhysicalPipeIr.build(_layout) if exh.physical_source else _load_ir(spec, _layout)
+	if _ir.is_empty():
+		exh.physical_source = false
+		_ir = _load_ir(spec, _layout)
 	_ir_path = spec.exhaust_ir_path
-	_ir_measured = _ir_path != ""
+	_ir_measured = _ir_path != "" or exh.physical_source
 	if OS.has_feature("mobile") and _ir.size() > MOBILE_TAPS:
 		# Fade the cut end into silence over the last 64 samples, so truncating cannot click.
 		var cut := _ir.slice(0, MOBILE_TAPS)
@@ -277,6 +284,7 @@ func render(frames: int) -> PackedVector2Array:
 		output_rms = 0.0
 		return out
 	# time since the engine started firing: the rpm-locked layers fade in over it, so a catch does not sweep like a spaceship
+	exh.set_note_hz(rpm * _note_per_rpm)
 	_fire_frames = _fire_frames + frames if drive.running else 0.0
 	drive.fire_time = _fire_frames / RATE
 	var layer_mix := _layers.render(frames, drive)
