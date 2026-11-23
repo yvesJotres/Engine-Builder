@@ -33,7 +33,7 @@ func _init() -> void:
 		return
 
 	for yoke in ["Top", "Bottom"]:
-		for pair in [["Left", -1], ["Right", 1]]:
+		for pair in [["Right", -1], ["Left", 1]]: # rider words: Right is the world -X leg
 			var tag: String = pair[0]
 			var side: int = pair[1]
 			var clamp_node := cockpit.get_node_or_null("ForkClamp%s%s" % [yoke, tag]) as Node3D
