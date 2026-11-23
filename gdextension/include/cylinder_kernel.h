@@ -39,7 +39,11 @@ public:
 		// plate/bypass mass are out-accumulators the lead books against the intake. Trailing so older kernels stop before them.
 		S_NODE_P = 144, S_NODE_SUPPLY = 145, S_NODE_PLATE_AREA = 146, S_NODE_BYPASS_AREA = 147,
 		S_NODE_PLATE_MASS = 148, S_NODE_BYPASS_MASS = 149,
-		S_SIZE = 150
+		// Cycle-to-cycle combustion variability (t_ad4aa02f): xorshift32 PRNG state (exact double < 2^32), the
+		// current cycle's burn-duration factor, and the capped sigma used for the mean-work stretch (round 2).
+		// Trailing so older kernels stop before them.
+		S_CCV_STATE = 150, S_CCV_FACTOR = 151, S_CCV_SIGMA = 152,
+		S_SIZE = 153
 	};
 
 	// Config array layout (doubles), fixed for the life of a cylinder.
@@ -50,6 +54,7 @@ public:
 		C_EXHAUST_OPEN_RAMP, C_EXHAUST_CLOSE_RAMP, C_INTAKE_DURATION_050, C_EXHAUST_DURATION_050, C_RUNNER_AREA, C_WALL_TEMP,
 		C_PORT_THROAT_AREA, C_PORT_LOSS_K, // optional m2 / K; missing in older callers -> INTAKE_PORT_AREA / RUNNER_LOSS
 		C_NODE_VOLUME, // m3, this cylinder's ITB node gas volume; 0 = shared manifold (no node). Trailing, optional.
+		C_CCV_GAIN, // cycle-to-cycle burn-duration dispersion gain (t_ad4aa02f); 0 disables. Trailing, optional.
 		C_SIZE
 	};
 
