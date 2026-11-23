@@ -106,6 +106,39 @@ Two fixes, both in the gate:
    law at -6 dB drive in four regimes (boost kept, sum clamped, negative ceiling, far field) where the old and new
    readings differ by up to 6 dB — a regression cannot hide inside the 0.35 dB tolerance.
 
+## Recalibration after the bar-end mirror (t_0c001c86, 2026-11-23)
+
+`cbaac7d` moved the throttle housing from the world +X bar end to -X (the rider's right; the bar ends were
+mirrored). The falloff law did not change — measured == model before and after — but the absolute calibration
+did: the housing moved 2.3 units in X toward the default lens, which sits on the -X side of the bike.
+
+Derived geometry (`honda_cbr150r` pinned; probe `tools/diagnostics/probe_clank_seat_t_0c001c86.gd`, all figures
+below are its printed output, cross-checked against the closed-form camera/housing equations):
+
+- camera: target (0, 1, -2), yaw -PI/2, pitch 0.133, distance 11 -> (-10.902854, 2.458691, -2.0)
+- front axle (0, 0.959, 6.086061); steering head = front axle + (0, 4.0, -1.1) = (0, 4.959, 4.986061)
+- housing = head + (-1.15, 0.66, -0.16) = (-1.15, 5.619, 4.826061)
+- lens-to-housing (9.752854, 3.160309, 6.826061) -> **seat 12.316689 units** (was 14.207531 with the +X housing)
+
+At the old reference (`unit_size = 15`) the seat gain is `-20*log10(12.3167/15)` plus the cull fade = **+1.6403 dB**;
+the test measured +1.64 dB, outside the 1.0 dB seat-parity tolerance. `CLANK_UNIT_SIZE` is therefore re-derived to
+**12.3** (rounded from 12.3167): predicted seat gain **-0.0992 dB** (rounding -0.012, cull fade -0.087), cull
+100 x 12.3 = **1230 units (123 m)**. No other level moved: `CLANK_GAIN_DB`, `CLANK_PAN_DB` and the rest of the mix
+are untouched — the fix is the reference distance only, not a compensating cut elsewhere.
+
+Stereo pan at the default seat: the housing lies 6.83 units to the camera's right (camera right = world +Z), pan
+angle +36.4 deg from centre (was +30.6 deg with the far-side housing). Measured per-channel at the seat:
+L -17.30 dB, R -14.07 dB, **R-L +3.24 dB** — the twist-clank now favours the rider's-right channel. That is the
+intended, corrected behaviour: the source is on the rider's right and forward of the lens.
+
+Regression: `spatial_audio_test` now also asserts `|unit_size - seat| < 0.5`, so a geometry change that detunes the
+reference fails on the calibration contract itself, not only when the level happens to leave the 1 dB band.
+
+One engine subtlety surfaced by the non-round reference: `AudioStreamPlayer3D.unit_size` is stored **float32**
+(probed: set 12.3, read back 12.300000190734863; `max_distance` round-trips exactly). The old 15.0 was
+binary-exact, so the gate's `unit_size == CLANK_UNIT_SIZE` wiring check never noticed. It now compares within
+1e-4 (float32 quantization); the level effect of the quantization is ~3e-6 dB, far under any tolerance here.
+
 ## Parallel user:// isolation
 
 `tests/test_runner.gd` now gives every child its own `user://`: before each `OS.create_process` it points
