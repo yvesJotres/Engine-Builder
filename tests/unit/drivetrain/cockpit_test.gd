@@ -84,6 +84,56 @@ func _init() -> void:
 		check(right_part != null and left_part != null and right_part.global_position.x < 0.0 and left_part.global_position.x > 0.0,
 			"%s: the Right tag is the world -X bar end, the Left tag the +X one" % stem)
 
+	# ---- the throttle rib: the twist has to have something on screen to turn ----
+	# The rib is a band on the tube, in the tube's own frame: local Y is the bar axis, local X is radial. A band whose
+	# outer face stays inside the rubber's 15 mm is invisible and the twist reads as nothing (t_510fb80a).
+	var rib := cockpit.get_node_or_null("ThrottleGrip/ThrottleTube/GripRib") as MeshInstance3D
+	var rib_mesh := (rib.mesh as BoxMesh) if rib != null else null
+	var rib_rest_pos := rib.global_position if rib != null else Vector3.ZERO
+	check(rib_mesh != null, "the throttle tube carries a rib")
+	if rib_mesh != null:
+		# the tube's frame: local Y is the bar axis, and the band's own position vector in X/Z is its radius
+		var rib_radius := Vector2(rib.position.x, rib.position.z).length() # 14.5 mm: the band's mid-depth circle
+		var rib_face := rib_radius + rib_mesh.size.x * 0.5 # the band's outer surface, off the tube axis
+		var rib_back := rib_radius - rib_mesh.size.x * 0.5 # and its inner surface, sunk into the grip
+		check(rib_face > Drivetrain.GRIP_RADIUS, "the rib breaks the rubber: face %.1f mm, grip surface %.1f mm" % [
+			rib_face * 100.0, Drivetrain.GRIP_RADIUS * 100.0])
+		check(rib_back < Drivetrain.GRIP_RADIUS, "the rib is moulded into the grip, not floating off it: back %.1f mm" % (rib_back * 100.0))
+		check(rib_back > Drivetrain.BAR_RADIUS, "the rib stops short of the steel tube: %.1f mm of rubber left" % [
+			(rib_back - Drivetrain.BAR_RADIUS) * 100.0])
+		check(absf(rib.position.y) + rib_mesh.size.y * 0.5 <= Drivetrain.GRIP_LENGTH,
+			"the rib stays on the grip, %.0f to %.0f mm along it" % [(absf(rib.position.y) - rib_mesh.size.y * 0.5) * 100.0,
+				(absf(rib.position.y) + rib_mesh.size.y * 0.5) * 100.0])
+		var band_mat: Material = rib.material_override
+		var rubber_mat: Material = (rib.get_parent().get_node("Grip") as MeshInstance3D).material_override
+		check(band_mat != rubber_mat,
+			"the band is not the same material as the grip: under this lighting relief alone does not read (%s vs %s)" % [
+				band_mat.resource_name, rubber_mat.resource_name])
+		# and clear of the lever that works the same bar end: pulled in, the blade sweeps across the band's own half
+		bike.update(0.0, 60.0, 1.0 / 60.0, 0.0, 1.0, 0.0) # throttle all the way, levers out
+		var rib_full_pos := rib.global_position
+		bike.update(0.0, 60.0, 1.0 / 60.0, 1.0, 1.0, 1.0) # everything in: the worst case for the band
+		var rib_in := rib.global_position
+		var lever := bike.get_node("Cockpit/FrontBrakeLever") as Node3D
+		var blade := lever.get_node("Blade") as MeshInstance3D
+		var blade_axis: Vector3 = (blade.global_transform.basis.y).normalized()
+		var from_blade: Vector3 = rib_in - blade.global_position
+		var lever_gap := (from_blade - blade_axis * from_blade.dot(blade_axis)).length() * 100.0
+		lever_gap -= ((blade.mesh as CylinderMesh).top_radius + Vector3(rib_mesh.size.x, 0.0, rib_mesh.size.z).length() * 0.5) * 100.0
+		check(lever_gap > 0.0, "the band clears the pulled front brake lever: %.1f mm between them" % lever_gap)
+		bike.update(0.0, 60.0, 1.0 / 60.0, 0.0, 0.0, 0.0)
+		print("rib: %.0f mm long x %.0f mm across x %.0f mm deep, face at %.1f mm on a %.1f mm grip = %.1f mm proud, sunk %.1f mm, %.1f mm clear of the lever blade" % [
+			rib_mesh.size.y * 100.0, rib_mesh.size.z * 100.0, rib_mesh.size.x * 100.0, rib_face * 100.0,
+			Drivetrain.GRIP_RADIUS * 100.0, (rib_face - Drivetrain.GRIP_RADIUS) * 100.0,
+			(Drivetrain.GRIP_RADIUS - rib_back) * 100.0, lever_gap])
+		# and the twist must have somewhere to put it: a full turn slides the band over the rubber by the chord of
+		# THROTTLE_TWIST at the band's own radius, not by nothing
+		var travel := rib_full_pos.distance_to(rib_rest_pos)
+		var chord := rib_radius * 2.0 * sin(Drivetrain.THROTTLE_TWIST * 0.5)
+		check(absf(travel - chord) < 1e-4, "full throttle swings the rib %.1f mm across the grip (chord %.1f mm)" % [
+			travel * 100.0, chord * 100.0])
+		check(rib.global_position.distance_to(rib_rest_pos) < 1e-5, "releasing puts the rib back at rest")
+
 	# ---- the levers move with the rider ----
 	var brake := cockpit.get_node_or_null("FrontBrakeLever") as Node3D
 	var clutch := cockpit.get_node_or_null("ClutchLever") as Node3D

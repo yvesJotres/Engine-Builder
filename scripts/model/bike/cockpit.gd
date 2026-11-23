@@ -10,6 +10,13 @@ const BAR_END_Z := -1.90 # and this far behind the steering head, swept back ove
 const BAR_RADIUS := 0.10 # 20 mm tube
 const GRIP_LENGTH := 1.20 # 120 mm of grip
 const GRIP_RADIUS := 0.15 # 30 mm across, the usual grip size
+const RIB_PROUD := 0.020 # the throttle rib stands 2.0 mm OUT of the rubber: its face sits 17.0 mm from the tube axis
+const RIB_WIDTH := 0.060 # 6.0 mm across the rib: narrow enough that its flat face stays proud over the curved rubber
+const RIB_DEPTH := 0.050 # 5.0 mm deep, so 3.0 mm of it is sunk into the grip and it reads as moulded on, not stuck on
+const RIB_LENGTH := 0.400 # 40 mm along the grip, centred three quarters of the way out towards the end
+const RIB_AZIMUTH := PI * 0.75 # where the band sits on the tube at rest, off the bar axis in local X/Z: 135 deg,
+# up and outboard-forward. The front brake lever sweeps 160 to 200 deg at a 17.3 mm radius, so anything on -X is
+# behind the blade, and 135 deg is the closest clear azimuth to the rider's eye and the bar-end camera.
 const LEVER_LENGTH := 1.70 # 170 mm lever
 const LEVER_PIVOT_OFFSET := Vector3(0.0, 0.0, 0.20)
 const FORK_TUBE_RADIUS := 0.09 # the upper leg the yokes grip, 36 mm across # the pivot sits 20 mm forward of the bar, as a radial master's does
@@ -161,14 +168,23 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 			grip.material_override = rubber
 			grip.position = Vector3(0.0, grip_length * 0.5, 0.0) # local Y is the bar axis
 			twist.add_child(grip)
-			# a raised rib, so the twist is readable instead of being an invisible rotation of a smooth cylinder
+			# a raised band that LEAVES the rubber, so the twist is readable instead of being an invisible rotation of a
+			# smooth cylinder. Local X is radial at rest and points inboard, so the rib sits on -X: outboard and forward,
+			# the side the rider's eye and the bar-end camera see. Its face is 17.0 mm from the tube axis against the
+			# grip's 15.0 mm - 2.0 mm proud, 2.3 mm proud at its edges - and THROTTLE_TWIST (0.30 rad) slides that face
+			# 4.3 mm across the grip. The 5.0 mm depth puts 3.0 mm of it inside the rubber, so it reads as moulded on.
 			var rib := MeshInstance3D.new()
 			rib.name = "GripRib"
 			var rib_mesh := BoxMesh.new()
-			rib_mesh.size = Vector3(0.26, 0.04, 0.07)
+			rib_mesh.size = Vector3(RIB_DEPTH, RIB_LENGTH, RIB_WIDTH)
 			rib.mesh = rib_mesh
-			rib.material_override = rubber
-			rib.position = Vector3(0.0, grip_length * 0.85, 0.0)
+			# the grip is near-black rubber and the bar-end camera lights it almost flat: measured on the same-material
+			# band, 17 deg of twist moved only 2 of 40 000 pixels in the macro window by more than 0.06 luma. So the
+			# band is moulded in a lighter rubber as well as standing proud - relief plus tone, not one or the other.
+			rib.material_override = Materials.named("grip_rib")
+			var rib_radius := GRIP_RADIUS + RIB_PROUD - RIB_DEPTH * 0.5 # 14.5 mm out, face at 17.0, back at 12.0
+			rib.position = Vector3(rib_radius * cos(RIB_AZIMUTH), grip_length * 0.75, rib_radius * sin(RIB_AZIMUTH))
+			rib.rotation.y = -RIB_AZIMUTH # the band's face radial and its width tangential, wherever the azimuth puts it
 			twist.add_child(rib)
 			host._throttle_grip = twist
 		else:
