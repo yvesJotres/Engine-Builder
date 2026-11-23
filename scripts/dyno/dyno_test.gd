@@ -431,12 +431,20 @@ func _observe(dt: float, sim: EngineSim) -> void:
 		return
 	if sim.clutch_engage > 0.99 and throttle >= 0.99:
 		_note_slip(sim)
-	_pull_deg += sim.rpm * dt * 6.0
+	# the wide-open clock only runs at wide-open throttle: degrees turned during the roll-on ramp
+	# belong to a part-throttle cycle and must not qualify the first recorded cycle as wide open
+	if throttle >= 0.99:
+		_pull_deg += sim.rpm * dt * 6.0
 	# the cycle mean still belongs to the clutch take-up until the crank has turned once at full throttle
 	var cycle_degrees := 360.0 if _spec.stroke_type == "two_stroke" else 720.0
 	var qs_cut := sim.ecu != null and sim.ecu.quickshifter_cut_active()
-	if _pull_deg >= cycle_degrees and clutch_pull <= 0.0 and sim.clutch_engage > 0.99 and throttle >= 0.99 and not sim.limiter_active and not qs_cut:
-		_record(sim)
+	if sim.cycle_ready and sim.cycle_index != _last_cycle:
+		if _pull_deg >= cycle_degrees and clutch_pull <= 0.0 and sim.clutch_engage > 0.99 and throttle >= 0.99 and not sim.limiter_active and not qs_cut:
+			_record(sim)
+		else:
+			# this cycle completed before a full wide-open cycle had elapsed (or with the clutch, limiter or
+			# quickshifter intervening): consume it so a contaminated cycle can never be recorded later
+			_last_cycle = sim.cycle_index
 	_check_gear_end(sim)
 
 

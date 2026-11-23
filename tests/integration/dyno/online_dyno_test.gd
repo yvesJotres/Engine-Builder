@@ -6,7 +6,7 @@ func _init() -> void:
 	var reference := ONLINE.for_preset("honda_cbr1000rrr_sp")
 	assert(reference.year == 2020 and reference.market == "UK")
 	assert(ONLINE.for_preset("yamaha_yzf_r1m").peak_power_hp == 178.2) # the R1M's own rear-wheel reference
-	assert(ONLINE.for_preset("yamaha_mt07").is_empty()) # a preset with no reference file reads as none
+	assert(ONLINE.for_preset("honda_cbr150r_k45r").is_empty()) # a preset with no reference file reads as none
 	assert(ONLINE.for_preset("../honda_cbr1000rrr_sp").is_empty())
 	var source := [{"rpm": 10000.0, "torque": 100.0, "hp": 140.0}]
 	var wheel := ONLINE.wheel_estimate(source)
@@ -60,13 +60,25 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 	assert(view._panel.get_rect().end.y <= 720.0 - 250.0)
-	var scroll: ScrollContainer = view._panel.get_child(0)
+	# the result column's scroll lives inside the panel's layout (dyno_view.gd:109), not at a fixed child index
+	var scroll: ScrollContainer = _find_scroll(view._panel)
+	assert(scroll != null)
 	assert(scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page)
-	# A bike with no reference file must show no online comparison. The R1M has one now, so use one that does not.
-	dyno.reference_id = "yamaha_mt07"
+	# A bike with no reference file must show no online comparison. The R1M and MT07 have one now, so use one that does not.
+	dyno.reference_id = "honda_cbr150r_k45r"
 	view.refresh(dyno)
 	assert(not view._basis.visible and view._basis.selected == 0 and not view._online_status.visible)
 	assert(not view._graph._reference_power and view._graph._reference.is_empty())
 	view.free()
 	print("Online dyno units, immutable crank data, view modes, scrolling and bike switching: PASS")
 	quit()
+
+
+func _find_scroll(node: Node) -> ScrollContainer:
+	if node is ScrollContainer:
+		return node
+	for child in node.get_children():
+		var found := _find_scroll(child)
+		if found != null:
+			return found
+	return null

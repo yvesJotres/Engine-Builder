@@ -36,7 +36,10 @@ func _init() -> void:
 	check(dyno.ok, "the test finished without a fault")
 	check(r.curve.size() > 20, "the curve has points across the rev range (%d)" % r.curve.size())
 	var first: Dictionary = r.curve[0]
-	check(float(first.rpm) < 3000.0, "the pull is recorded from near idle (%.0f rpm)" % float(first.rpm))
+	# Take-up ends below 2.6x idle (dyno_test.gd:331). The first recorded cycle must be entirely wide open
+	# (dyno_measurement_test), so it completes after the 0.2 s throttle ramp plus up to one cycle of alignment:
+	# the first reading lands just above the take-up ceiling, not at it. 3x idle keeps the near-idle-start guard.
+	check(float(first.rpm) < spec.idle_target_rpm * 3.0, "the pull is recorded from near idle (%.0f rpm)" % float(first.rpm))
 	var pt: Dictionary = r.peak_torque
 	var ph: Dictionary = r.peak_hp
 	print("peak torque %.2f N·m at %.0f rpm, peak power %.2f hp at %.0f rpm" % [pt.torque, pt.rpm, ph.hp, ph.rpm])

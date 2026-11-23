@@ -69,6 +69,10 @@ func _init() -> void:
 	var loaded := EngineSim.new()
 	loaded.cell_mass_kg = 1e6
 	loaded.clutch_engage = 1.0
+	# the ratio below is sixth gear's: the sim must actually be in that gear, not neutral,
+	# or the engine free-revs against the gearbox input drag and never loads the clutch
+	loaded.gear.gear = 6
+	loaded.gear.gear_ratios = spec.gear_ratios
 	var ratio: float = spec.primary_ratio * spec.final_drive * spec.gear_ratios[5]
 	var radius := EngineSim.tire_radius_m(spec)
 	loaded.omega = 11500.0 * TAU / 60.0

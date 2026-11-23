@@ -24,10 +24,12 @@ static func render(event: Dictionary) -> PackedVector2Array:
 	var n := int(duration * SAMPLE_RATE)
 	var mono := PackedFloat64Array()
 	mono.resize(n)
+	if OS.get_environment("RDG") == "stderr": printerr("Z dcs-pre type=%s n=%d intensity=%s slip=%s" % [type, n, str(intensity), str(slip)]) # TEMP t_34481bf0
 	if type == "engage":
 		_render_engage(mono, intensity)
 	else:
 		_render_grind(mono, slip, intensity, type == "refuse")
+	if OS.get_environment("RDG") == "stderr": printerr("Z dcs-synth-done") # TEMP t_34481bf0
 	# DC removal, then peak limit: the audio gate requires no offset and no clipping at 0 dBFS.
 	var mean := 0.0
 	for v in mono:
