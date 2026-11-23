@@ -26,26 +26,40 @@ const AXLE_SETBACK := 0.18 # the arm's centreline sits this far outboard of the 
 const BRACE_AT := 0.42
 const BRACE_H := 0.24
 const BRACE_W := 0.18
+# Section scale on the station sizes above (x: width across the bike, y: depth). ESTIMATE: no source gives a section.
+# Sourced: a single-sided arm has to be much stiffer and more heavily built than either arm of a pair (Wikipedia, Swingarm).
+const PAIR_ARM_SCALE := Vector2(1.35, 1.3)
+const SINGLE_ARM_SCALE := Vector2(2.0, 1.55)
+# Banana arm: the centreline arcs away from the straight pivot-to-axle line instead of running as two straight legs.
+# ESTIMATE: no page found states the direction or the size. BOW_Y is in scene units (1 = 100 mm); positive bows up in the
+# middle. Flip the sign if a reference photo shows it bowing down.
+const BOW_Y := 0.35 # 45 mm lifts the Panigale arm into the subframe rail by 1 mm (swingarm_clearance_test); 35 mm clears it
+const BANANA_STEPS := 9
 
 
 static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float, frame_half_width: float,
-		steel: Material, dark: Material, clear_x := 0.0) -> void:
+		steel: Material, dark: Material, clear_x := 0.0, single_sided := false) -> void:
 	# `clear_x` is how far out the drive-side arm has to sit so that it passes *outside* the chain and the rear sprocket,
 	# which is how a real swingarm is laid out: the chain runs in the gap between the arm and the wheel, not through the arm.
-	for side in [-1.0, 1.0]:
+	# `single_sided`: one arm only, on the chain side (the sign of clear_x, left by default). The other side of the wheel is an open hub.
+	var arm_side: float = signf(clear_x) if clear_x != 0.0 else -1.0
+	var arm_scale := SINGLE_ARM_SCALE if single_sided else PAIR_ARM_SCALE
+	for side in ([arm_side] if single_sided else [-1.0, 1.0]):
 		var tag := str(int(side))
 		var start := Vector3(side * (frame_half_width - 0.06), pivot.y, pivot.z) # inside the frame, not on its skin
-		var axle_out: float = rear_half + AXLE_SETBACK
+		var axle_out: float = rear_half + AXLE_SETBACK + AXLE_W * 0.5 * (arm_scale.x - 1.0) # a thicker arm grows outward, never into the tyre
 		if side * clear_x > 0.0:
-			axle_out = maxf(axle_out, absf(clear_x))
+			# `clear_x` is the centreline a standard section needs to miss the chain. A single-sided casting is wider, so its
+			# centreline moves out by half the extra width: the arm stays outboard of the chain instead of swallowing the gap.
+			axle_out = maxf(axle_out, absf(clear_x) + AXLE_W * 0.5 * (arm_scale.x - 1.0))
 		var axle_x: float = side * axle_out
 		var elbow := Vector3(axle_x, pivot.y - 0.06, lerpf(pivot.z, rear.z, ELBOW_AT))
 		var end := Vector3(axle_x, rear.y, rear.z)
 
 		var arm := MeshInstance3D.new()
 		arm.name = "Swingarm%s" % tag
-		arm.mesh = _swept_arm([start, elbow, end], [Vector2(PIVOT_W, PIVOT_H), Vector2(ELBOW_W, ELBOW_H),
-			Vector2(AXLE_W, AXLE_H)])
+		var banana := _banana(start, elbow, end, arm_scale)
+		arm.mesh = _swept_arm(banana[0], banana[1])
 		arm.material_override = dark
 		host.add_child(arm)
 
@@ -53,9 +67,9 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		var boss := MeshInstance3D.new()
 		boss.name = "SwingarmBoss%s" % tag
 		var boss_mesh := CylinderMesh.new()
-		boss_mesh.top_radius = PIVOT_H * 0.42
-		boss_mesh.bottom_radius = PIVOT_H * 0.42
-		boss_mesh.height = PIVOT_W * 1.08
+		boss_mesh.top_radius = PIVOT_H * 0.42 * arm_scale.y
+		boss_mesh.bottom_radius = PIVOT_H * 0.42 * arm_scale.y
+		boss_mesh.height = PIVOT_W * 1.08 * arm_scale.x
 		boss_mesh.radial_segments = 20
 		boss.mesh = boss_mesh
 		boss.position = start
@@ -67,9 +81,9 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		var housing := MeshInstance3D.new()
 		housing.name = "AxleHousing%s" % tag
 		var housing_mesh := CylinderMesh.new()
-		housing_mesh.top_radius = AXLE_H * 0.56
-		housing_mesh.bottom_radius = AXLE_H * 0.56
-		housing_mesh.height = AXLE_W * 1.04
+		housing_mesh.top_radius = AXLE_H * 0.56 * arm_scale.y
+		housing_mesh.bottom_radius = AXLE_H * 0.56 * arm_scale.y
+		housing_mesh.height = AXLE_W * 1.04 * arm_scale.x
 		housing_mesh.radial_segments = 20
 		housing.mesh = housing_mesh
 		housing.position = end
@@ -80,7 +94,7 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		var plate := MeshInstance3D.new()
 		plate.name = "AxlePlate%s" % tag
 		var plate_mesh := BoxMesh.new()
-		plate_mesh.size = Vector3(AXLE_W * 0.96, AXLE_H * 1.35, 0.36)
+		plate_mesh.size = Vector3(AXLE_W * 0.96 * arm_scale.x, AXLE_H * 1.35 * arm_scale.y, 0.36)
 		plate.mesh = plate_mesh
 		plate.position = end + Vector3(0.0, -0.02, -0.10)
 		plate.material_override = steel
@@ -102,7 +116,8 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 	var slider_mesh := BoxMesh.new()
 	slider_mesh.size = Vector3(0.14, 0.09, 0.70)
 	slider.mesh = slider_mesh
-	slider.position = Vector3(-(rear_half + AXLE_SETBACK), slider_at.y + PIVOT_H * 0.42, slider_at.z)
+	var slider_side := arm_side if single_sided else -1.0 # a pair keeps the chain slider on the left arm, as before
+	slider.position = Vector3(slider_side * (rear_half + AXLE_SETBACK + AXLE_W * 0.5 * (arm_scale.x - 1.0)), slider_at.y + PIVOT_H * 0.42 * arm_scale.y + BOW_Y * pow(sin(PI * 0.30), 2.0), slider_at.z)
 	slider.material_override = steel
 	host.add_child(slider)
 
@@ -120,6 +135,8 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 	pivot_tube.material_override = steel
 	host.add_child(pivot_tube)
 
+	if single_sided:
+		return # one cast arm carries the wheel: there is no second arm to tie it to, so no torsion box across the bike
 	# the torsion box behind the shock: a box section, not a rod, because that is what resists the twist
 	var brace_at := pivot.lerp(rear, BRACE_AT)
 	var brace := MeshInstance3D.new()
@@ -130,6 +147,31 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 	brace.position = Vector3(0.0, brace_at.y - ELBOW_H * 0.1, brace_at.z)
 	brace.material_override = dark
 	host.add_child(brace)
+
+
+# The banana arm: BANANA_STEPS stations along pivot -> elbow -> axle, each lifted by BOW_Y * sin(pi t) so the centreline arcs,
+# with the section interpolated between the three station sizes. Returns [path, sections] for _swept_arm.
+static func _banana(start: Vector3, elbow: Vector3, end: Vector3, arm_scale: Vector2) -> Array:
+	# The pivot end sits inside the frame, so its width is capped: a full-width casting there would run through the subframe rail.
+	var stations := [Vector2(PIVOT_W * minf(arm_scale.x, 1.25), PIVOT_H * arm_scale.y), Vector2(ELBOW_W, ELBOW_H) * arm_scale, Vector2(AXLE_W, AXLE_H) * arm_scale]
+	var path := []
+	var sections := []
+	for i in BANANA_STEPS:
+		var t := float(i) / float(BANANA_STEPS - 1)
+		var p: Vector3
+		var s: Vector2
+		if t <= ELBOW_AT:
+			var u := t / ELBOW_AT
+			p = start.lerp(elbow, u)
+			s = stations[0].lerp(stations[1], u)
+		else:
+			var u2 := (t - ELBOW_AT) / (1.0 - ELBOW_AT)
+			p = elbow.lerp(end, u2)
+			s = stations[1].lerp(stations[2], u2)
+		p.y += BOW_Y * pow(sin(PI * t), 2.0) # squared: flat at the pivot, peak mid-arm, so the bow never lifts the arm into the frame
+		path.append(p)
+		sections.append(s)
+	return [path, sections]
 
 
 # Sweeps a tapered rectangular section along a polyline. Each ring is perpendicular to the path, so the arm bends like a
