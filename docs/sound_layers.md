@@ -166,6 +166,33 @@ FAIL ` is now a marker. The twelve tests with that ending all pass.
 
 Spectrum only (mean of overlap and within3): shipped 72 / 71 / 60 (mean 67), original 23 / 28 / 45 (mean 31). Idle with timing added (pitch 100 and 96, cycle 73 and 89): 73 at the exhaust mic, 69 at the engine mic. Cautions: the engine-side core did not improve (57 against 61) because its spectrum got closer (overlap 41 to 63) while the pulse-sharpness statistics got further (texture low 92 to 59); the high-band texture is unstable (two halves of the same real rev clip agree on it 19 percent), so the rev's 84 is mostly its spectrum (71); the metrics are not perceptual, and the mic distances behind the render conditions are estimates.
 
+### Structure-borne calibration (2026-11-23, t_545e667e)
+
+Built on the capped-CCV variability baseline (t_ad4aa02f). Re-measured the CURRENT
+baseline first (it had moved off the shipped 69): **65.9 / 82.9 / 65.3, mean 71.4**.
+Added a structure-borne combustion-noise layer (`scripts/audio/layers/structure_layer.gd`,
+doc 25) feeding the engine-mic bus only; bank gain 1.0. Determinism verified
+(two idle-eng renders bit-identical). After:
+
+| core, percent | idle, exhaust mic | light rev | idle, engine mic | mean |
+|---|---|---|---|---|
+| current baseline (capped CCV) | 65.9 | 82.9 | 65.3 | 71.4 |
+| + structure-borne layer | 65.9 | 83.0 | 67.6 | 72.2 |
+| real first half against second half (ceiling) | 88 | 70 | 86 | 81 |
+
+Engine-mic texture_low 67.0 → 93.1; 40–1000 Hz raw kurtosis 5.02 → 3.64 (real 3.23).
+Exhaust mic and rev unchanged (the layer is engine-bus only). Audio gate: peaks
+≤ −3.65 dBFS, |DC| ≤ 0.002; audio suite 0/22 failed, r1_runner bit-exact, test_engine
+0 failures, 0 SCRIPT ERROR.
+
+Remaining gap to 81 is structural, not a gain: (1) the real engine-mic's 41% energy
+at 160 Hz is header radiation the sim's single tailpipe point source never delivers
+to the engine mic (overlap caps ~55); (2) idle exhaust-mic texture_high 31 (1–6 kHz
+raw kurtosis 17 vs real 5.3) — the radiation edge term (55% sample-difference) is
+clicky and the body low-pass is a gentle 1-pole; softening it is a shared-filter
+change that needs a Ninja IR rebuild (the +13 dB at 150 Hz line is still unproven).
+Both are filed as follow-up, not forced here. `win3` is unstable and was not tuned on.
+
 ### Exhaust IR picker (2026-11-17)
 
 The Sound tab has an `Exhaust IR` picker: `Automatic (from the pipes)` or any WAV in `res://assets/ir` (`scripts/audio/ir_library.gd` lists them; drop a 16-bit 44.1 kHz WAV there and it appears). The choice writes `EngineSpec.exhaust_ir_path` and takes effect while the engine runs (`EngineSound.apply_levels` reloads the IR when the path changes); a chosen IR plays wet only with the unit-energy gain, Automatic keeps the old mix. The preset's own `exhaust_ir_path` is what the picker shows on loading it. The choice is kept per preset with the other Sound values (`sound_tuning.gd`, key `exhaust_ir_path`).
