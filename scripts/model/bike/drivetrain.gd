@@ -16,7 +16,10 @@ const RIM_DIAMETER_MM := 17.0 * 25.4
 const TIRE_WIDTH_MM := 130.0
 const TIRE_ASPECT := 0.70 # sidewall height is 70% of the tyre width
 const WHEELBASE := 1310.0 * MM # 1310 mm, Honda CBR150R spec, front axle to rear axle
-const CHAIN_X := 0.9 # chain plane, right side of the bike, outboard of the tyre (half width 0.65) and the flywheel
+const CHAIN_X := 0.9 # the chain plane, on the RIDER'S LEFT. The bike faces +Z (the front wheel sits at axle.z + wheelbase),
+# so world +X is the rider's left and -X the rider's right: side words in this file are rider words, not world axes.
+# Outboard of the tyre (half width 0.65) and of the flywheel. `chain_side` mirrors this plane for a bike that chains on the
+# rider's right, and with it the swingarm and, on a single-sided bike, the rear brake (see build()).
 # The whole chain is driven by the pitch, with every other dimension a fixed share of it, so the chain scales cleanly and
 # the parts cannot collide by construction. Ratios: roller 0.32P, pin 0.16P, plate end radius 0.42P, plate waist 0.30P,
 # roller width 0.40P (520), plate thickness 0.12P.
@@ -82,7 +85,7 @@ var _front_teeth := TEETH_FRONT
 var _rear_teeth := TEETH_REAR
 var _chain_links := CHAIN_LINKS
 var _front_brake_side := -1.0
-var _rear_brake_side := -1.0
+var _rear_brake_side := -1.0 # which side the rear DISC + caliper sit on; the pedals are not this (BikeChassis.REAR_BRAKE_PEDAL_SIDE)
 var _front_disc_radius := FRONT_DISC_RADIUS
 var _single_front_disc := false
 var _rear_axle_span := 0.0
@@ -99,6 +102,7 @@ var _pin_bosses: MultiMesh # the washers on the outside of each outer plate
 var _clip: MultiMesh # master link clip
 var _chain_offset := 0.0 # how far the chain has travelled, along the loop
 var _belt_drive := false
+var _single_sided_arm := false # one cast swingarm on the chain side; the other side of the rear wheel is an open hub
 var _rear_radius := 0.0
 var _rear_tire_radius := 0.0
 var _front_tire_radius := 0.0
@@ -205,6 +209,7 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	var black := Materials.tyre()
 	var dark := Materials.dark()
 	_belt_drive = spec != null and spec.final_drive_style == "belt"
+	_single_sided_arm = spec != null and spec.swingarm_style == "single_sided"
 	var zx25r := preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se"]
 	_chain_links = 114 if zx25r else CHAIN_LINKS
 	_front_brake_side = -1.0
@@ -227,7 +232,14 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	var tire_r := rear_rim + rear_width * (spec.rear_tire_aspect if spec != null else TIRE_ASPECT) * MM
 	_rear_tire_radius = tire_r
 	var wheelbase := spec.wheelbase_mm * MM if spec != null and spec.wheelbase_mm > 0 else WHEELBASE
-	_chain_x = maxf(CHAIN_X, rear_width * MM * 0.5 + 0.25)
+	_chain_x = maxf(CHAIN_X, rear_width * MM * 0.5 + 0.25) # the rider's-left plane, which is what the model has always drawn
+	if spec != null and str(spec.chain_side) == "right":
+		_chain_x = -_chain_x # a bike whose chain runs on the rider's right
+	if _single_sided_arm:
+		# A single-sided arm is one casting that carries the wheel, the sprocket and the brake, so the rear disc and caliper
+		# sit on the ARM side, tucked behind it, and the open side shows a clean wheel face with the hub nut and nothing else.
+		# Derived from the chain plane, never from a hardcoded side: mirror a preset's chain and the brake follows the arm.
+		_rear_brake_side = signf(_chain_x)
 	var drive_half_width := 0.12 if _belt_drive else CHAIN_OUTER_FACE
 	_rear_axle_span = maxf(_rear_half + SWINGARM_AXLE_OFFSET, absf(_chain_x) + drive_half_width + 0.035 + BikeSwingarm.AXLE_W) if zx25r else _rear_half + SWINGARM_AXLE_OFFSET
 	var r_front := sprocket_radius(_front_teeth)
@@ -280,12 +292,17 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	axles.name = "Axles"
 	add_child(axles)
 	BikeAxles.add_axle(axles, _front_wheel.position, _front_half + FORK_LEG_OFFSET, AXLE_FRONT_RADIUS, steel, dark, 1.0, "Front")
-	BikeAxles.add_axle(axles, _wheel_pivot.position, _rear_axle_span, AXLE_REAR_RADIUS, steel, dark, -1.0, "Rear")
+	var rear_nut_side := -1.0
+	var rear_axle_span := _rear_axle_span
+	if _single_sided_arm:
+		rear_nut_side = -signf(_chain_x) if _chain_x != 0.0 else 1.0 # the open side, opposite the one arm (which is on the chain side)
+		rear_axle_span = _rear_half + 0.02 # the axle ends at the hub face, where the hub nut sits; the arm side is carried by AxleRear
+	BikeAxles.add_axle(axles, _wheel_pivot.position, rear_axle_span, AXLE_REAR_RADIUS, steel, dark, rear_nut_side, "Rear")
 	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body"), _preset_scene(preset_id, "headlight"))
 	BikeCockpit.build_cockpit(self, _head, steel, alu, black) # the yokes, the clip-ons and the levers that work them
 	BikeChassis.build_foot_controls(self, crank, frame_half_width, steel, dark)
 	BikeBrakes.build_brakes(self, axle, _front_wheel.position, crank, frame_half_width, has_abs, steel, dark)
-	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, 0.08, BikeMaterials.make(Color(0.12, 0.13, 0.15), 0.35), true)
+	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, 0.08, BikeMaterials.make(Color(0.12, 0.13, 0.15), 0.35), true, -signf(_chain_x))
 	rear.position = Vector3(_chain_x, 0.0, 0.0)
 	_wheel_pivot.add_child(rear)
 	if not _belt_drive:
