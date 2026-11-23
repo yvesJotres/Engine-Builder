@@ -2,9 +2,13 @@ extends SceneTree
 
 # Saving the sound tuning follows real changes only: a freshly loaded preset has nothing to save (so building the panel or loading a preset cannot write the defaults
 # as tuning), the Ninja 300 panel shows its own IR and sound levels, and moving a Sound control, or the IR picker, is a change.
+# SoundTuning.PATH is pointed at an absent empty file first: the owner's saved tuning in user://sound_tuning.json may legitimately
+# override a preset's own IR in game, and must not be able to flip this test's verdict (t_88ea5a1d).
 # Run: godot --headless --path . -s tests/unit/audio/sound_tuning_panel_test.gd
 
 const IrLibrary := preload("res://scripts/audio/ir_library.gd")
+const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
+const EMPTY := "user://sound_tuning_panel_test_empty.json"
 
 var _fails := 0
 
@@ -17,6 +21,10 @@ func check(ok: bool, msg: String) -> void:
 
 func _init() -> void:
 	await process_frame
+	SoundTuning.PATH = EMPTY
+	if FileAccess.file_exists(EMPTY):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(EMPTY))
+	print("isolated: SoundTuning.PATH = %s (exists=%s)" % [SoundTuning.PATH, FileAccess.file_exists(EMPTY)])
 	var library = EngineLibrary.get_instance()
 	library._library = Presets.PRESETS
 	library._ready = true
@@ -40,5 +48,7 @@ func _init() -> void:
 	check(panel.sound_changed(), "choosing another IR is a change")
 	panel.apply_to(spec)
 	check(spec.exhaust_ir_path == "", "Automatic puts the empty path in the spec")
+	if FileAccess.file_exists(EMPTY):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(EMPTY))
 	print("RESULT: PASS" if _fails == 0 else "RESULT: FAIL %d" % _fails)
 	quit(1 if _fails > 0 else 0)
