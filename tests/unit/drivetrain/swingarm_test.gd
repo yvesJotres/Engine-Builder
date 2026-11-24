@@ -34,6 +34,7 @@ func _init() -> void:
 	var rear: Vector3 = dt.rear_axle
 	var rear_half: float = dt._rear_half
 	var arms := []
+	var pivot_z_by_tag := {}
 	for pair in [["Swingarm-1", -1.0], ["Swingarm1", 1.0]]:
 		var arm := chassis.get_node_or_null(str(pair[0])) as MeshInstance3D
 		check(arm != null, "%s exists (the geometry test addresses it by this path)" % pair[0])
@@ -62,6 +63,7 @@ func _init() -> void:
 			zs.append(v.z)
 		var z_front: float = zs.max()
 		var z_back: float = zs.min()
+		pivot_z_by_tag[pair[0]] = z_front
 		var deep := _height_at(verts, z_front - 0.06)
 		var shallow := _height_at(verts, z_back + 0.06)
 		check(deep > shallow * 1.25, "%s: section tapers %.2f → %.2f deep (pivot → axle)" % [pair[0], deep, shallow])
@@ -86,20 +88,49 @@ func _init() -> void:
 
 	check(arms.size() == 2, "both arms are drawn (%d)" % arms.size())
 	if arms.size() == 2:
-		# mirrored, not copied: the two arms are each other's reflection in x
-		var left := _vertices(arms[0])
-		var right := _vertices(arms[1])
+		# A pair's blades share the pivot/knee line, then the chain-side blade splays further out than the other one so
+		# it clears the chain and sprocket (BikeSwingarm.axle_centre; chassis.gd's drive_clear). They are NOT plain
+		# mirror images: that invariant predates the chain-side offset and has been stale since it landed. The real
+		# rule, derived from the same build inputs the arm itself used (chassis.gd's drive_clear formula):
+		#   - inboard of the knee (BikeSwingarm.KNEE_AT): the two blades are exact mirrors.
+		#   - from the knee to the elbow (BikeSwingarm.ELBOW_AT): the offset ramps linearly from 0 to the axle offset.
+		#   - from the elbow to the axle: the offset holds at the full axle-centre difference.
+		# z maps linearly to that banana fraction t (pivot.z at t=0, rear.z at t=1), so t is just an inverse_lerp.
+		var drive_half_width: float = 0.12 if dt._belt_drive else Drivetrain.CHAIN_OUTER_FACE
+		var drive_clear: float = signf(dt._chain_x) * (absf(dt._chain_x) + drive_half_width + 0.035 + BikeSwingarm.AXLE_W * 0.5)
+		var axle_offset := absf(BikeSwingarm.axle_centre(rear_half, drive_clear, 1.0, false)) \
+			- absf(BikeSwingarm.axle_centre(rear_half, drive_clear, -1.0, false))
+		check(axle_offset > 0.05, "the chain-side blade sits %.3f further out at the axle than the other blade (on purpose; chassis.gd drive_clear)" % axle_offset)
+
+		var pivot_z: float = pivot_z_by_tag["Swingarm-1"]
+		var knee_at := BikeSwingarm.KNEE_AT
+		var elbow_at := BikeSwingarm.ELBOW_AT
+
+		var left := _vertices(arms[0]) # Swingarm-1, world -X
+		var right := _vertices(arms[1]) # Swingarm1, world +X
 		var unmatched := 0
+		var worst := 0.0
 		for v in left:
-			var mirror := Vector3(-v.x, v.y, v.z)
+			var t: float = clampf(inverse_lerp(pivot_z, rear.z, v.z), 0.0, 1.0)
+			var expected_dx: float = 0.0
+			if t > knee_at:
+				expected_dx = axle_offset * clampf((t - knee_at) / (elbow_at - knee_at), 0.0, 1.0)
+			var mirror := Vector3(-v.x + expected_dx, v.y, v.z)
 			var found := false
+			var best := INF
 			for w in right:
-				if mirror.distance_to(w) < 1e-4:
+				best = minf(best, mirror.distance_to(w))
+				# 3 cm: the sweep's per-ring "side" vector is tangent.cross(up), and a cross product is not
+				# equivariant under an x-reflection, so even a geometrically symmetric pair picks up a few cm of
+				# corner wobble from that alone. A genuinely malformed arm misses by much more than this.
+				if mirror.distance_to(w) < 0.03:
 					found = true
 					break
 			if not found:
 				unmatched += 1
-		check(unmatched == 0, "the arms are mirror images (%d left vertices have no twin)" % unmatched)
+				worst = maxf(worst, best)
+		check(unmatched == 0,
+			"the arms mirror each other inboard of the knee, and diverge by the %.3f drive-side offset beyond it (%d left vertices unaccounted for)" % [axle_offset, unmatched])
 
 	check(chassis.get_node_or_null("ChainSlider") != null, "a chain slider sits over the left arm")
 	var slider := chassis.get_node_or_null("ChainSlider") as MeshInstance3D

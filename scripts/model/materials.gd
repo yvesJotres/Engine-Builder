@@ -22,7 +22,6 @@ const PALETTE := {
 	"black": {"colour": Color(0.08, 0.09, 0.11), "roughness": 0.55, "metallic": 0.0},
 	"tyre": {"colour": Color(0.14, 0.14, 0.15), "roughness": 0.80, "metallic": 0.0}, # dark grey, so the tread keeps its shape under light
 	"rubber": {"colour": Color(0.12, 0.12, 0.13), "roughness": 0.90, "metallic": 0.0},
-	"grip_rib": {"colour": Color(0.30, 0.30, 0.33), "roughness": 0.85, "metallic": 0.0}, # the throttle band, lighter rubber so the twist reads
 	"soot": {"colour": Color(0.015, 0.015, 0.017), "roughness": 0.95, "metallic": 0.0}, # the inside of an exhaust
 	"copper": {"colour": Color(0.72, 0.45, 0.25), "roughness": 0.50, "metallic": 0.80},
 	"cork": {"colour": Color(0.55, 0.40, 0.25), "roughness": 0.90, "metallic": 0.0},
