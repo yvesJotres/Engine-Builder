@@ -595,7 +595,13 @@ func _play_gear_event(ev: Dictionary) -> void:
 		return
 	for voice in _dog.get_children():
 		if not voice.playing:
-			voice.stream = GEAR_EVENT_AUDIO.stream(ev)
+			# t_34481bf0 (round 2): stream() never blocks now; a cache miss returns null while the
+			# build runs on a worker thread. Drop this one occurrence rather than stall the frame --
+			# the next occurrence of the same (type, intensity, slip) bucket reuses the cached WAV.
+			var clip := GEAR_EVENT_AUDIO.stream(ev)
+			if clip == null:
+				return
+			voice.stream = clip
 			voice.play()
 			_dog_plays += 1
 			return
