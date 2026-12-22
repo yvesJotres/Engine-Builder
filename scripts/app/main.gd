@@ -77,6 +77,10 @@ const DOG_RETRIGGER_S := {"clash": 0.30, "refuse": 0.16, "engage": 0.10}
 
 var spec := EngineSpec.new()
 var _sim := EngineSim.new()
+# Prototype, off by default: with `-- --sim-thread` the step runs on a worker while the frame is drawn, one frame behind.
+var _sim_threaded := OS.get_cmdline_user_args().has("--sim-thread")
+var _sim_job := Callable()
+var _sim_task := -1
 var _blur: MotionBlur
 var _sound: EngineSound
 var _light: DirectionalLight3D
@@ -192,6 +196,10 @@ var _selected_preset_id := "" # what _rebuild_scene resolved from the panel drop
 
 
 func _ready() -> void:
+	if _sim_threaded:
+		# only the renderer runs on the main thread between these two, so nothing else can touch the sim
+		RenderingServer.frame_pre_draw.connect(_start_sim)
+		RenderingServer.frame_post_draw.connect(_join_sim)
 	_trace("ready start")
 	# Started by the loading screen (meta "staged_start"): the start-up is cut into steps with a frame between them, so the loading animation keeps
 	# turning, and nothing runs until it is done. Started any other way it runs straight through.
@@ -651,7 +659,22 @@ func _update_spl_meter(delta: float) -> void:
 		_spl_rig.set_reading(SplMeter.text(_spl_db))
 
 
+func _start_sim() -> void:
+	if _sim_job.is_valid():
+		_sim_task = WorkerThreadPool.add_task(_sim_job, true)
+		_sim_job = Callable()
+
+
+func _join_sim() -> void:
+	if _sim_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_sim_task)
+		_sim_task = -1
+
+
 func _process(delta: float) -> void:
+	if _sim_job.is_valid(): # the last frame was never drawn (minimised, headless): run its step here
+		_sim_job.call()
+		_sim_job = Callable()
 	_frame += 1
 	if _frame <= 120 or _frame % 120 == 0:
 		_trace("frame %d" % _frame)
@@ -763,7 +786,11 @@ func _process(delta: float) -> void:
 		# Get throttle override from ECU (quickshifter cut/blip)
 		# ECU timers advance only in the fixed physics loop.
 		
-		_sim.step(delta, spec, _throttle, _ignition, wants_start and in_neutral_or_pulled, _digital_clutch, _brake_held, _panel.lambda())
+		var step := _sim.step.bind(delta, spec, _throttle, _ignition, wants_start and in_neutral_or_pulled, _digital_clutch, _brake_held, _panel.lambda())
+		if _sim_threaded:
+			_sim_job = step
+		else:
+			step.call()
 		# State guidance for a dead start. A stall is a self-sustaining engine that then goes out on its own, so
 		# arming reads the same idle-target reference the dyno's idle window and the bike tests use (idle_target_rpm
 		# * 0.8): a start that never caught is never armed, and its death stays silent. One flash per event,
