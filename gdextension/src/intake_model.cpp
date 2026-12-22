@@ -11,6 +11,14 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 
 double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// Pressure ratio of a geared centrifugal blower: port of EngineAir.blower_pressure_ratio (see there for the physics).
+double blower_pressure_ratio(const IntakeSpec &spec, double rpm) {
+    const double k = (intake::GAMMA - 1.0) / intake::GAMMA;
+    const double top = std::max(spec.max_boost_ratio, 1.0);
+    const double speed = std::max(rpm, 0.0) * spec.supercharger_drive_ratio / spec.supercharger_rated_rpm;
+    return std::min(std::pow(1.0 + (std::pow(top, k) - 1.0) * speed * speed, 1.0 / k), top);
+}
 } // namespace
 
 void IntakeModel::setup(const IntakeSpec &spec, std::shared_ptr<const CompressorMap> map) {
@@ -72,7 +80,10 @@ void IntakeModel::supply_head(double dt, double throttle, double drawn_kg_s, con
             }
         }
 
-        if (spec->compressor_map_id.empty() && !spec->electric_compressor && !spec->uses_geometry()) {
+        if (spec->compressor_map_id.empty() && spec->geared_blower()) {
+            // geared to the crank: no spool lag, and the throttle sits after it
+            boost_ratio = blower_pressure_ratio(*spec, rpm);
+        } else if (spec->compressor_map_id.empty() && !spec->electric_compressor && !spec->uses_geometry()) {
             // A turbo or blower without a compressor map has no spool model: it is at its configured boost whenever the engine runs
             // and the throttle is open, and follows the throttle with the configured time constant. (There was an engine-speed ramp
             // here, from 1,500 to 5,000 rpm, but it was overwritten for every engine and its two speeds were not sourced: removed.)

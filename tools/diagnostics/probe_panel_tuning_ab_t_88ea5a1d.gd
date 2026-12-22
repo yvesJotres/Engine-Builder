@@ -41,13 +41,13 @@ func run_phase(tag: String) -> int:
 	var picker: OptionButton = panel._controls["exhaust_ir_path"]
 	print("%s picker: item_count=%d selected=%d text='%s'" % [tag, picker.item_count, picker.selected, picker.get_item_text(picker.selected)])
 	check(IrLibrary.path_of(picker.get_item_text(picker.selected)) == NINJA, "the Ninja 300 panel shows the Ninja IR")
-	check(absf(panel._controls["sound_rasp"].value - 1.0) < 1e-6 and absf(panel._controls["sound_valvetrain"].value - 1.2) < 1e-6, "the Ninja 300 panel shows its own rasp and valvetrain levels")
+	check(absf(panel._controls["sound_valvetrain"].value - 1.2) < 1e-6, "the Ninja 300 panel shows its own valvetrain level")
 	var spec := EngineSpec.new()
 	panel.apply_to(spec)
 	check(spec.exhaust_ir_path == NINJA, "the picker reaches the spec")
-	panel._controls["sound_tone_high_db"].value = 3.0
+	panel._controls["sound_intake"].value = 0.5
 	check(panel.sound_changed(), "moving a Sound control is a change")
-	panel._set_quiet(panel._controls["sound_tone_high_db"], 0.0)
+	panel._set_quiet(panel._controls["sound_intake"], 1.0)
 	check(not panel.sound_changed(), "putting it back is not")
 	picker.select(0)
 	check(panel.sound_changed(), "choosing another IR is a change")

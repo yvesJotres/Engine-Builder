@@ -1,6 +1,10 @@
 {
   "display_name": "Kawasaki Ninja 150 RR (KR150, 2015)",
   "geometry": {
+    "final_drive_chain_size": 520,
+    "front_sprocket_teeth": 14,
+    "rear_sprocket_teeth": 39,
+    "fork_tube_mm": 33,
     "throttle_bore_mm": 28,
     "wheelbase_mm": 1305,
     "front_tire_width_mm": 90,
@@ -42,6 +46,8 @@
     "exhaust_lift_mm": 0.0
   },
   "drivetrain": {
+    "frame_style": "perimeter_cradle",
+    "electrical_load_w": 220.0,
     "redline_rpm": 12000.0,
     "primary_ratio": 3.238,
     "final_drive": 2.786,

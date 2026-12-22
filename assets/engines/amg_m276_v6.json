@@ -60,6 +60,7 @@
     "exhaust_close_ramp_deg": 20
   },
   "drivetrain": {
+    "electrical_load_w": 220.0,
     "redline_rpm": 6800,
     "primary_ratio": 1,
     "final_drive": 3.27,

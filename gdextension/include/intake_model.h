@@ -35,6 +35,8 @@ struct IntakeSpec {
     double compressor_power_w = 2000.0;
     double compressor_charge_w = 1000.0;
     double boost_spool_time = 0.6;
+    double supercharger_drive_ratio = 1.0; // impeller turns per crank turn
+    double supercharger_rated_rpm = 0.0;   // impeller rpm at which the blower makes max_boost_ratio; 0 = not given
     double compressor_inertia_kgm2 = 0.00005;
     std::string wastegate_type = "internal"; // internal, external, none
     double wastegate_pressure_ratio = 0.0;
@@ -58,6 +60,7 @@ struct IntakeSpec {
     double intercooler_effectiveness = 0.0;
     double intercooler_pressure_drop = 0.0;
 
+    bool geared_blower() const { return mechanical_blower && !electric_compressor && supercharger_rated_rpm > 0.0; }
     int geometry_count() const {
         return (compressor_exducer_mm > 0.0) + (compressor_exit_blade_height_mm > 0.0) + (compressor_backsweep_deg >= 0.0) +
                (compressor_slip_factor > 0.0) + (compressor_efficiency > 0.0) + (compressor_inducer_area_mm2 > 0.0) +

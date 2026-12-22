@@ -22,7 +22,20 @@ func _init() -> void:
 			spec.set(key, Presets.PRESETS[preset_id][key])
 		model.set_assembled_view(false)
 		model.build(spec)
-		assert(model._covers.size() == 1 + 4 * spec.cylinders)
+		# Inline cylinders may share a casting. Sump ribs and the alternator
+		# are separate covers, so a fixed count per cylinder is incorrect.
+		var names := model._covers.map(func(part): return part.name)
+		assert(names.has(&"CrankcaseCover") and names.has(&"AlternatorCover"))
+		assert(names.has(&"OilPan"))
+		if names.has(&"InlineCylinderCasting"):
+			assert(names.has(&"InlineCylinderHead") and names.has(&"InlineHeadGasket") and names.has(&"InlineCamCover"))
+		else:
+			for i in spec.cylinders:
+				for prefix in ["CylinderCover", "HeadCover", "HeadGasket", "RockerCover"]:
+					assert(names.has(StringName(prefix + str(i))))
+		var alternator := model.get_node("AlternatorCover") as MeshInstance3D
+		assert(alternator.material_override.vertex_color_use_as_albedo)
+		assert(is_equal_approx(alternator.material_override.albedo_color.a, 0.2))
 		var crank := model._crank_node as Crankshaft
 		var case_mesh: Mesh = model._covers[0].mesh
 		var case_size := case_mesh.get_aabb().size
@@ -70,6 +83,7 @@ func _init() -> void:
 		for cover in model._covers:
 			assert(cover.visible)
 		model.set_assembled_view(true)
+		assert(is_equal_approx(alternator.material_override.albedo_color.a, 1.0))
 		for cover in model._covers:
 			assert(cover.visible)
 		for shell in model._inspection_shells:

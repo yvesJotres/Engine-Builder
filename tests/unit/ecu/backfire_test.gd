@@ -17,6 +17,7 @@ func _init() -> void:
 	await process_frame
 	var spec := EngineSpec.new()
 	var sim := EngineSim.new()
+	sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
 	for i in 720:
 		sim.step(1.0 / 60.0, spec, 0.0, true, true, false, false, 1.0)
 	for i in 600:

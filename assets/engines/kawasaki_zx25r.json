@@ -1,6 +1,18 @@
 {
   "display_name": "Kawasaki ZX-25R (2020)",
   "geometry": {
+    "final_drive_chain_size": 520,
+    "front_sprocket_teeth": 14,
+    "rear_sprocket_teeth": 48,
+    "clutch_release_model": "cover_pull",
+    "block_model": "bank_casting",
+    "casting_profile": "ribbed_primary",
+    "fork_model": "inverted_37",
+    "front_brake_model": "radial_310",
+    "rear_brake_model": "sliding_220",
+    "wheel_model": "split_spoke",
+    "throttle_link_model": "push_pull",
+    "final_drive_chain_links": 114,
     "wheelbase_mm": 1380,
     "front_tire_width_mm": 110,
     "front_tire_aspect": 0.7,
@@ -52,6 +64,9 @@
     "exhaust_valve_mm": 18.5
   },
   "drivetrain": {
+      "frame_style": "trellis_plate",
+      "rear_suspension": "horizontal_back_link",
+      "sound_pressure_playback": true,
       "redline_rpm": 17000.0,
       "primary_ratio": 2.9,
     "primary_crank_teeth": 30,
@@ -67,9 +82,13 @@
         1.037
       ],
       "header": "stock",
+      "exhaust_route": "underbody",
+      "underbody_joint": "integrated",
+      "underbody_volume_l": 4.5,
+      "header_balance_pipe": true,
       "fuel": "ron95",
+      "electrical_load_w": 125.0,
       "idle_target_rpm": 1500.0,
-      "idle_air_scale": 0.7,
       "ve_scale": 1.0,
       "lambda_target": null,
       "ignition_offset_deg": 0.0,
@@ -78,7 +97,7 @@
       "has_quickshifter": true,
       "quickshifter": true,
       "quickshifter_cut_time": 0.05,
-      "quickshifter_min_rpm": 3000.0,
+      "quickshifter_min_rpm": 2500.0,
       "power_mode": "F",
       "has_launch_control": false,
       "launch_control": false,
@@ -93,7 +112,7 @@
     "source": "Otomotifnet MY2022 + Autocar India + engine-sim zx_25r.mr (MIT, Copyright 2022 Ange Yaghi)",
     "year": 2020,
     "region": "ID",
-    "revision": 2,
+    "revision": 3,
     "notes": "Bore x stroke from Otomotifnet MY2022 and Autocar India: 50.0 x 31.8 mm = 249.6 cc. Primary 2.900 (87/30) and final 3.429 (48/14). Gear ratios, rod ratio, flywheel from engine-sim zx_25r.mr. Increased flywheel inertia for launch stability (was 1.0kg/53mm). Quickshifter, launch control, slipper clutch, and power modes (F/M/L) enabled per SE spec."
   }
 }

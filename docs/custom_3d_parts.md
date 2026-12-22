@@ -20,6 +20,38 @@ Optional `body.glb` replaces the generated seat. Its origin is the tank outlet a
 
 No OEM models are included. The game does not yet offer an in-game file picker, automated fitting, clipping checks or authored caliper replacements.
 
+## Modular running gear
+
+In the **Vehicle** tab, choose the front fork, front brake, rear brake, wheels, swingarm, throttle link and clutch link independently. Save a build to keep the combination. A preset can select defaults using the keys in `scripts/presets/schema.json`. `BikeRunningGear.from_spec()` builds the selected modules from the spec. The ZX-25R and ZX-25R SE select the same geometry. The Ninja 300 selects a different combination from the same kit.
+
+Wheels and their rotor hardware turn together. Fork and swingarm mounts hold the calipers and ABS pickups. A model placed in an existing wheel or rotor GLB slot uses the same mounts and the selected brake envelope. Check fit when pairing authored rims or rotors with a different assembly.
+
+| Preset | Front fork | Front brake | Rear brake |
+|---|---|---|---|
+| 2020 ZX-25R and ZX-25R SE | 37 mm inverted, 24.2° rake | Single 310 mm right semi-floating disc, five hub bolts, radial four-piston caliper | 220 mm right disc, four hub bolts, one-piston sliding caliper |
+| 2013 Ninja 300 | 37 mm conventional, 27° rake | Single 290 mm right petal disc, five hub bolts, two-piston sliding caliper | 220 mm right petal disc, three hub bolts, two-piston sliding caliper |
+
+The Ninja 300 uses 2.75- and 4.00-inch rim widths with its factory 110 mm front and 140 mm rear tyre sections and a box-section swingarm. The ZX-25R SE has factory ABS. The standard Indonesian ZX-25R and the US Ninja 300 preset can display ABS hardware when ABS is selected. Diagrams and photos establish the hardware layout. The casting profiles, offsets, drill patterns, petal outlines and bobbin placement are visual estimates. The model has no moving suspension linkage or brake hydraulic simulation in these assemblies.
+
+- ZX-25R launch photos and dimensions from [Young Machine](https://young-machine.com/2020/07/17/113295/), the inverted fork from [Kawasaki Indonesia](https://www.youtube.com/watch?v=AKh3kZOFYaU), and front and rear fastening and piston counts from the [Kawasaki parts catalogue](https://kawasakikorea.com/post_file_download.cm?c=YTo1OntzOjEwOiJib2FyZF9jb2RlIjtzOjIyOiJiMjAyMjEwMjg1NzI0Y2U0YTBmOWYxIjtzOjk6InBvc3RfY29kZSI7czoyMjoicDIwMjIxMDI4NGYwYWY2ZmFmZTg0MiI7czo5OiJmaWxlX2NvZGUiO3M6MjI6InAyMDIyMTAyODQ1ZDg4ZGRiYjUzNGIiO3M6MTk6InBvc3RfZG93bmxvYWRfdG9rZW4iO3M6MTM6IjY5ZTQ4ZTI4YjdjYTMiO3M6MTE6Im1lbWJlcl9jb2RlIjtOO30%3D#page=68).
+- Ninja 300 dimensions and detail photographs from the [Kawasaki 2013 model information](https://www.inter-motos.ch/kawasaki/files/ninja%20300%20f.pdf#page=12). The [front](https://www.kawasaki.com/en-us/OwnerCenter/DownloadDiagramPdf/266696?modelcode=EX300BDFA&modelyear=2013) and [rear](https://www.kawasaki.com/en-us/OwnerCenter/DownloadDiagramPdf/266698?modelcode=EX300BDFA&modelyear=2013) Kawasaki parts diagrams show the sliding mounts, pistons and fastening. Disc thickness uses the midpoints of the [Kawasaki service-manual ranges](https://manualzz.com/doc/o/8qlsr/kawasaki-ninja-300-abs-service-manual-brake-disc).
+
+Fork sizes and angles for the other bikes are in [front_suspension_references.md](front_suspension_references.md).
+
+## Cylinder blocks and control lines
+
+In the **Engine** tab, **Cylinder block** selects separate jackets, a shared casting for each bank, or finned barrels for a four-stroke. The cylinder centres and bore diameter come from the existing engine geometry. Block selection retains the piston and port coordinates. A shared casting groups the cylinders by bank angle and preserves individual bores. The inline case deck bridges the crankcase to the cylinder mounting face where the layout leaves a gap. Cylinder, gasket and cooling-fin profiles are generic estimates based on the [Kawasaki twin-cylinder assembly](https://www.kawasaki.com/en-us/ownercenter/downloaddiagrampdf/266578?modelcode=EX300ADF&modelyear=2013#page=1) and [Honda air- and liquid-cooled cylinder examples](https://www.honda4fun.com/dwnload/Shop-Manual/Honda-Common-Service-Manual.pdf#page=141).
+
+In the **Vehicle** tab, the throttle link can use one Bowden cable, separate opening and closing cables, or an electrical harness. The clutch link can use a Bowden cable or a hydraulic line. Sheaths follow guides at the steering head and engine or swingarm, with terminations at the selected control hardware. Brake hoses use the same curved-tube mesh. Guide positions and sheath dimensions are visual estimates. The harness depicts a generic electrical run. The clutch lever, line, release mechanism and plate pack differ per preset; [clutch_references.md](clutch_references.md) lists what each one is based on and what is unsourced. The [Kawasaki Ninja 300 cable diagram](https://content.kawasaki.com/en-us/OwnerCenter/DownloadDiagramPdf/266705?modelcode=EX300BDFA&modelyear=2013#page=2) identifies separate throttle opening and closing cables and the clutch cable.
+
+## Engine and transmission cutaways
+
+The shared motorcycle transmission uses each build's gear count and ratios, with preset tooth counts when available. Sliding collars on alternate shafts lock the selected free gear through four interlocking dogs. Neutral sits between first and second. The drum grooves and shift-fork travel use the same cam profile, with a dwell between adjacent engagements. The layout, gear spacing, and dog and cam dimensions are generic visual estimates. The clutch and sprocket keep their mounting positions. [Kawasaki Ninja 300 transmission diagram](https://www.kawasaki.com/en-us/OwnerCenter/DownloadDiagramPdf/213468?modelcode=EX300BGF&modelyear=2016#page=1), [Ninja 300 drum and forks](https://www.kawasaki.com/en-us/owner-center/parts/213399/2017/EX300AHF)
+
+Piston and rod geometry uses the build's bore, stroke, rod ratio and crank-pin layout. Four-stroke pistons have twin compression rings and a two-rail oil ring. Ported two-strokes have twin compression rings, wider skirts and needle bearings at the wrist pins. Ring packs, skirt profiles and bearing details depict representative hardware. [Kawasaki Ninja 300 piston assembly](https://www.kawasaki.com/en-us/owner-center/parts/213391/2016/EX300AGF), [Yamaha RD250/RD350 crank and piston diagram](https://www.rd400.org/Technik/Doku/74-RD250-350-Parts-List.pdf#page=19)
+
+In the **Engine** tab, **Connecting rod** selects a split cap with plain bearing shells or a one-piece rod with big-end rollers. **By stroke type** chooses the split cap for four-strokes and the roller assembly for two-strokes. The CBR150R presets select the one-piece rod for their four-stroke singles. A preset can set `geometry.rod_model` to `auto`, `split_shell`, or `pressed_roller`. [Honda CBR150R crankshaft and piston catalogue](https://www.hondacengkareng.com/wp-content/uploads/2021/01/Katalog-Suku-Cadang-Honda-New-CBR150R-K45M.pdf#page=62)
+
 ## Car differential (2026-11-16)
 
 `scripts/model/bike/car_differential.gd` (`CarDifferential`) replaces the plain cylinder the car drivetrain drew for the rear (and, for all-wheel

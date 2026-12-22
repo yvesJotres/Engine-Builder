@@ -50,14 +50,14 @@ func _test_build_round_trip(panel: ControlPanel) -> void:
 	panel._controls["intake_valve_mm"].value = 30.0
 	panel._controls["runner_length_m"].value = 0.1
 	panel._controls["idle"].value = 1100.0
-	var sound_before: float = panel._controls["sound_rasp"].value
-	panel._controls["sound_rasp"].value = sound_before + 2.0
+	var sound_before: float = panel._controls["sound_intake"].value
+	panel._controls["sound_intake"].value = sound_before + 2.0
 	panel._builds.select(_find_build("Round trip", panel))
 	panel._load_build()
 	check(is_equal_approx(panel._controls["intake_valve_mm"].value, 24.0), "intake valve restored, got %.1f" % panel._controls["intake_valve_mm"].value)
 	check(is_equal_approx(panel._controls["runner_length_m"].value, 0.3), "runner restored, got %.2f" % panel._controls["runner_length_m"].value)
 	check(is_equal_approx(panel._controls["idle"].value, 1350.0), "idle restored, got %.0f" % panel._controls["idle"].value)
-	check(is_equal_approx(panel._controls["sound_rasp"].value, sound_before), "sound levels are saved with the build, got %.2f" % panel._controls["sound_rasp"].value)
+	check(is_equal_approx(panel._controls["sound_intake"].value, sound_before), "sound levels are saved with the build, got %.2f" % panel._controls["sound_intake"].value)
 
 	var spec := EngineSpec.new()
 	panel.apply_to(spec)

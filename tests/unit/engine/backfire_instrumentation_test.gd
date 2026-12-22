@@ -23,12 +23,11 @@ func _spec(pop: bool) -> EngineSpec:
 	var spec := EngineSpec.new()
 	for key in Presets.PRESETS["harley_sportster_883"].keys():
 		spec.set(key, Presets.PRESETS["harley_sportster_883"][key])
-	spec.overrun_pop = pop
-	spec.decel_cut = true
+	spec.decel_cut = not pop # an ECU with no decel cut keeps fuelling on the overrun; whether that charge pops is the engine's doing
 	return spec
 
 
-# Same drive as overrun_pop_test: start, neutral WOT wind-up, snap shut, 4 s coast. Returns the coast
+# Same drive as the old overrun pop test: start, neutral WOT wind-up, snap shut, 4 s coast. Returns the coast
 # rpm trace plus the counters, so off/on parity is checked frame by frame, not just at the end.
 func _run(log_on: bool) -> Dictionary:
 	var spec := _spec(true)

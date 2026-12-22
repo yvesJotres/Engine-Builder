@@ -185,8 +185,8 @@ func scenario_a() -> bool:
 	sim.gear.gear = 1 # the request; the sim must say NO
 	var events := sim.gear.drain_events()
 	var refused := sim.gear.gear == g0
-	var clash := first_event(events, "clash")
-	say("  after request: gear %d (requested 1), events %d, clash F_req %.0f N vs fork %.0f N" % [
+	var clash := first_event(events, "held") # wedged: the slider never reaches the target dogs
+	say("  after request: gear %d (requested 1), events %d, held F_req %.0f N vs fork %.0f N" % [
 		sim.gear.gear, events.size(), float(clash.get("f_req_n", -1)), float(clash.get("f_avail_n", -1))])
 	# Hold WOT for the whole attempt window: it must never go in.
 	for i in 40:
@@ -201,9 +201,7 @@ func scenario_a() -> bool:
 	if not still:
 		ok = fail("a", "gear changed during the WOT attempt window")
 	if clash.is_empty():
-		ok = fail("a", "no clash event emitted")
-	elif not write_wav("clash_wot.wav", clash):
-		ok = false
+		ok = fail("a", "no held event emitted")
 	if not before.instant:
 		ok = fail("a", "before-run did not reproduce the legacy instant shift")
 	return ok

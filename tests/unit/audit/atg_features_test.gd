@@ -32,7 +32,7 @@ const CHECKS := [
 		"ATG leaks gas to a fixed crankcase reservoir. We have none."],
 	["Dedicated audio thread", "synthesizer.cpp / simulator.cpp", ["sound"], ["Thread", "WorkerThreadPool"],
 		"ATG renders audio on its own thread. Ours renders in _process on the main thread."],
-	["1D exhaust wave model", "ATG has none (lumped volumes)", ["exh"], ["HLLE", "hlle", "CELL_M"],
+	["1D exhaust wave model", "ATG has none (lumped volumes)", ["exh"], ["CELL_M"],
 		"Ours is an advantage: pressure waves travel along the pipes."],
 	["Procedural sound layers", "ATG has none", ["sound"], ["LayerBank", "layer_bank"],
 		"Ours is an advantage: starter, dynamo, gear whine, valvetrain, knock."],

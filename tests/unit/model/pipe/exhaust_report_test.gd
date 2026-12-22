@@ -46,6 +46,10 @@ func _init() -> void:
 					check(row["shell_mm"] >= 50.0 and row["shell_mm"] <= 80.0,
 						"%s: catalyst shell %.1f mm is outside 50-80 mm" % [id, row["shell_mm"]])
 				"muffler":
+					if id == "kawasaki_zx25r": # a V4 keeps a side can, see exhaust_clearance_test.gd
+						check(row.oval > 1.0, "%s: the low chamber must be wider than it is tall" % id)
+						check(absf(row.volume_l - 4.5) < 0.01, "ZX-25R chamber must hold 4.5 litres")
+						continue
 					# Floor 80 mm (was 90): the Fireblade SC82 G3 factory-derived can is 86.6 +/-5 mm
 					# (documented -38% system volume -> V=0.62x stock, dia x sqrt(0.62)), so the plausible
 					# floor is 81.6 mm, not 90. Cite reports/fireblade_calibration/round3/STOP_REPORT.md (G3

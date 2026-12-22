@@ -22,6 +22,7 @@ func _init() -> void:
 	_spec.vehicle_type = "motorcycle"
 	_spec.transmission_type = "manual"
 	_spec.has_quickshifter = true
+	_spec.quickshifter_down = true
 	_spec.quickshifter = true
 	_sim.gear.gear_ratios = _spec.gear_ratios
 
@@ -98,6 +99,15 @@ func _init() -> void:
 	check(_sim.gear.gear == 2, "a downshift with the quickshifter off still drops a gear")
 	check(not _blips(), "a downshift with the quickshifter off does not blip")
 	_spec.quickshifter = true
+
+	# 8. The blip must be fuelled: a closed-throttle decel has the fuel cut latched when the rider changes down.
+	_spec.decel_cut = true
+	_clear_blip()
+	_sim.ecu.update(0.01, 9000.0, 0.0, true, _spec)
+	check(_sim.ecu.overrun(), "closed throttle at high rpm cuts the fuel")
+	_sim.ecu.trigger_quickshifter_downshift(_spec)
+	_sim.ecu.update(0.01, 9000.0, 0.0, true, _spec)
+	check(not _sim.ecu.overrun(), "the blip lifts the fuel cut")
 
 	_main.free()
 	print("RESULT: " + ("PASS" if _fails == 0 else "FAIL"))

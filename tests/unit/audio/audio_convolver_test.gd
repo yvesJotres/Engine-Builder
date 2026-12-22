@@ -1,8 +1,6 @@
 extends SceneTree
 
-# The exhaust body convolution: it must run at the output rate and use the whole impulse
-# response, not an 8 ms slice of it. The native AudioConvolver is checked for correctness
-# (delay, gain, long tail) and EngineSound's constants are checked against the IR length.
+# Standalone native utility. The player must work without this class.
 # Run: godot --headless --path . -s tests/unit/audio/audio_convolver_test.gd
 
 var _fails := 0
@@ -60,13 +58,10 @@ func _init() -> void:
 			late = maxf(late, absf(tail[i]))
 		check(late > 0.0, "the impulse response tail is audible 23 ms after the impulse")
 
-	# the sound must convolve at the output rate, over the whole recording, not an 8 ms slice
 	check(is_equal_approx(EngineSound.RATE, 44100.0), "the sound runs at 44.1 kHz")
-	var muffled := EngineSound._kernel("res://assets/ir/mild_exhaust.wav")
-	check(float(muffled.size()) / EngineSound.RATE >= 0.2,
-			"the muffled impulse response is used in full (%.0f ms, not 8 ms)" % (1000.0 * muffled.size() / EngineSound.RATE))
-	check(muffled.size() <= EngineSound.MAX_TAPS, "the kernel stays inside MAX_TAPS")
-	check(EngineSound.FALLBACK_TAPS > 0, "a GDScript fallback kernel exists for a missing library")
+	var player := EngineSound.new()
+	check(not player.has_method("_convolve") and not player.has_method("_load_ir"), "live audio has no convolution path")
+	player.free()
 
 	if _fails == 0:
 		print("audio_convolver_test: PASSED")

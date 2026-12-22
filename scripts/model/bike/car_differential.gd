@@ -105,11 +105,11 @@ func build(final_drive: float, nose_forward := true) -> void:
 		var sg := Node3D.new()
 		sg.name = "SideGear%d" % k
 		add_child(sg)
-		var sign := -1.0 if k == 0 else 1.0
+		var side_sign := -1.0 if k == 0 else 1.0
 		var mesh_node := BoostHardware._mesh_node("teeth", bevel_mesh(SIDE_TEETH, pitch_half_angle(SIDE_TEETH, SPIDER_TEETH), 0.3, 0.62), steel, sg)
-		if sign < 0.0:
+		if side_sign < 0.0:
 			mesh_node.basis = Basis(Vector3.UP, PI)
-		BoostHardware._cylinder("stub", 0.28, 0.28, 0.8, Vector3(sign * 0.95, 0.0, 0.0), dark, sg)
+		BoostHardware._cylinder("stub", 0.28, 0.28, 0.8, Vector3(side_sign * 0.95, 0.0, 0.0), dark, sg)
 		_side.append(sg)
 	if not nose_forward:
 		rotation_degrees = Vector3(0.0, 180.0, 0.0)

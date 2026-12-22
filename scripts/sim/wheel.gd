@@ -57,12 +57,12 @@ static func slip_ratio(omega_rad_s: float, speed_m_s: float, radius: float) -> f
 # Friction coefficient at a given slip: rises to the peak, then decays to the sliding value over about a quarter of a
 # slip unit. A locked tyre keeps roughly 70 % of its peak grip, which is why a lock-up costs distance but does not
 # simply double it. This is the legacy curve; Pacejka routing lives in tyre_mu() below.
-static func mu(slip: float) -> float:
-	return _simple_mu(slip)
+static func mu(longitudinal_slip: float) -> float:
+	return _simple_mu(longitudinal_slip)
 
 
-static func _simple_mu(slip: float) -> float:
-	var s := absf(slip)
+static func _simple_mu(longitudinal_slip: float) -> float:
+	var s := absf(longitudinal_slip)
 	var k := s / TYRE_SLIP_PEAK
 	if k <= 1.0:
 		return TYRE_MU_PEAK * (2.0 * k / (1.0 + k * k))

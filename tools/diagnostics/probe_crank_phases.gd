@@ -46,7 +46,6 @@ func _phases(main, starter: bool) -> void:
 		"wheels": func() -> void: main._update_vehicle_wheels(d),
 		"sound": func() -> void:
 			main._sound.drive.update_from(sim, spec, main._throttle)
-			main._sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
 			main._sound.push_flow(sim.exhaust.take_flow() if sim.uses_pipe_sound() else sim.take_blowdown())
 			main._sound.push_intake_flow(sim.take_intake_flow()),
 		"exhaust+plume": func() -> void:

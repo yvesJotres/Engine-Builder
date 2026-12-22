@@ -33,7 +33,7 @@ var throw_radius := 0.0 # scene units, the crank radius (half the stroke)
 # pitch: station spacing, scene units. body_half: half the crank's overall length, so the nose and flange ends stay
 # where the rest of the engine expects them: the primary gear and clutch line up on the nose stub at world -X (the
 # rider's RIGHT, the bike facing +Z), the flywheel on the flange stub at +X (the rider's left).
-func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float) -> void:
+func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float, flange_extension := 0.0, bearing_limit := INF) -> void:
 	_spec = spec
 	body_half = half_length
 	throw_radius = spec.crank_throw_m() * M
@@ -80,7 +80,14 @@ func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float
 	var gap := maxf(pitch - bay, mj_w) # the journal fills the space the counterweights leave between two bays
 	for edge in edges:
 		_add_journal(edge - gap * 0.5, edge + gap * 0.5, mj_r, steel)
-	_add_journal(right, body_half - flange_w, mj_r, steel)
+	var flange_end := body_half + flange_extension
+	# The outboard nose carries the balance and timing drives. Keep the
+	# stationary bearing on the journal inboard of those gear faces.
+	var journal_end := clampf(bearing_limit, right, flange_end - flange_w)
+	_add_journal(right, journal_end, mj_r, steel)
+	var nose_length := flange_end - flange_w - journal_end
+	if nose_length > 0.0:
+		_add_cyl(self, mj_r, nose_length, Vector3(journal_end + nose_length * 0.5, 0, 0), steel).name = "DriveNose"
 
 	# one throw per pin: the pin at its angle, with a counterweight either side, opposite the pin
 	for i in pin_layout.size():
@@ -111,20 +118,20 @@ func build(spec: EngineSpec, pin_layout: Array, pitch: float, half_length: float
 	pulley_flange.name = "PulleyFlange"
 
 	# the flywheel end: a flange on the crank, then the flywheel bolted to its face
-	flywheel_flange = _add_cyl(self, flange_r, flange_w, Vector3(body_half - flange_w * 0.5, 0.0, 0.0), steel)
+	flywheel_flange = _add_cyl(self, flange_r, flange_w, Vector3(flange_end - flange_w * 0.5, 0.0, 0.0), steel)
 	flywheel_flange.name = "FlywheelFlange"
 	# six flange bolts, on the bolt circle between the shaft and the flange rim
 	var bolt := _mat(Color(0.72, 0.72, 0.75), 0.3)
 	for k in 6:
 		var a := TAU * k / 6.0
-		var at := Vector3(body_half - flange_w, flange_r * 0.62 * cos(a), flange_r * 0.62 * sin(a))
+		var at := Vector3(flange_end - flange_w, flange_r * 0.62 * cos(a), flange_r * 0.62 * sin(a))
 		_add_cyl(self, flange_r * 0.09, flange_w * 1.4, at, bolt).name = "FlangeBolt%d" % k
 
 	var fw_r := maxf(spec.rotor_radius_m() * M, 0.001)
 	var fw_t := clampf(spec.flywheel_width_mm, 5.0, 120.0) * Units.MM_TO_SCENE
 	flywheel = Node3D.new()
 	flywheel.name = "Flywheel"
-	flywheel.position = Vector3(body_half + fw_t * 0.5, 0.0, 0.0)
+	flywheel.position = Vector3(flange_end + fw_t * 0.5, 0.0, 0.0)
 	add_child(flywheel)
 	# shortcut: shape dimensions are visual estimates; inertia remains the spec's solid-disc approximation.
 	var rotor := CSGCombiner3D.new()
@@ -190,7 +197,7 @@ func _add_counterweight(parent: Node3D, arm_radius: float, mass_radius: float, t
 
 # Outline of one web, in the y-z plane, with the pin toward +y: the arm that reaches past the pin, then the balance
 # mass on the far side. Solid plate, so the outline is a single closed curve and the journal passes through it.
-static func counterweight_outline(arm_radius: float, mass_radius: float, arm_deg: float, span_deg: float) -> PackedVector2Array:
+static func counterweight_outline(arm_radius: float, mass_radius: float, arm_deg: float, _span_deg: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var arm := deg_to_rad(arm_deg)
 	var seg := OUTLINE_SEGMENTS

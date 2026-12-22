@@ -9,10 +9,16 @@ const Tutorial := preload("res://scripts/tutorial/tutorial.gd")
 
 signal resume_requested
 signal quality_changed(index: int) # 0 = Low, 1 = High
-signal accuracy_changed(index: int) # index into PHYSICS_RATES
+signal accuracy_changed(index: int) # index into PHYSICS_RATES (or PHYSICS_RATES.size() for custom)
 const PHYSICS_RATES := [1200, 2400, 3600, 7200, 10800, 14400, 28800] # physics steps per second the player can choose from
+const MIN_CUSTOM_PHYSICS_RATE := 1
+const MAX_CUSTOM_PHYSICS_RATE := 1000000
+const DEFAULT_CUSTOM_PHYSICS_RATE := 2400
 signal blur_toggled(on: bool) # frame blend motion blur, off by default
 signal sound_toggled(on: bool) # the engine sound, on or off
+signal volume_changed(db: float) # one level for every engine
+const VOLUME_MIN_DB := -20.0
+const VOLUME_MAX_DB := 30.0
 signal fps_toggled(on: bool) # the frame-rate strip, off by default
 signal fps_cap_changed(index: int) # 0 = 60 fps, 1 = unlimited
 const FPS_CAPS := [60, 0] # frames a second: the panel's own rate, or no cap at all
@@ -23,6 +29,7 @@ var settings_path := "user://settings.cfg"
 var _settings := ConfigFile.new()
 var _quality: OptionButton
 var _accuracy: OptionButton
+var _custom_accuracy: SpinBox
 var _blur_box: CheckBox
 var _fps_box: CheckBox
 var _hud_mode: OptionButton
@@ -121,16 +128,29 @@ func _ready() -> void:
 	accuracy_label.text = "Physics steps per second"
 	options_box.add_child(accuracy_label)
 	var accuracy := OptionButton.new()
-	for rate in PHYSICS_RATES:
-		var suffix := "  (fast)" if rate == 1200 else ("  (balanced, recommended)" if rate == 2400 else ("  (accurate)" if rate == 3600 else "  (ultra, slow)"))
-		accuracy.add_item("%s steps a second%s" % [rate, suffix])
+	populate_accuracy_options(accuracy)
 	accuracy.custom_minimum_size = Vector2(0, 48)
-	accuracy.select(clampi(_setting("accuracy", 1), 0, PHYSICS_RATES.size() - 1))
-	accuracy.item_selected.connect(func(i: int) -> void:
-		_save_setting("accuracy", i)
-		accuracy_changed.emit(i))
+	accuracy.select(clampi(_setting("accuracy", 1), 0, PHYSICS_RATES.size()))
 	options_box.add_child(accuracy)
 	_accuracy = accuracy
+
+	var custom_accuracy := make_custom_rate_spinbox(int(_setting("physics_steps_custom", DEFAULT_CUSTOM_PHYSICS_RATE)))
+	custom_accuracy.visible = accuracy.selected == PHYSICS_RATES.size()
+	options_box.add_child(custom_accuracy)
+	_custom_accuracy = custom_accuracy
+
+	accuracy.item_selected.connect(func(i: int) -> void:
+		_save_setting("accuracy", i)
+		custom_accuracy.visible = i == PHYSICS_RATES.size()
+		if custom_accuracy.visible:
+			_save_setting("physics_steps_custom", int(custom_accuracy.value))
+		accuracy_changed.emit(i))
+	custom_accuracy.value_changed.connect(func(v: float) -> void:
+		_save_setting("physics_steps_custom", int(v))
+		if accuracy.selected != PHYSICS_RATES.size():
+			accuracy.select(PHYSICS_RATES.size())
+			_save_setting("accuracy", PHYSICS_RATES.size())
+		accuracy_changed.emit(PHYSICS_RATES.size()))
 
 	var fullscreen := CheckBox.new()
 	fullscreen.text = "Fullscreen (F11)"
@@ -163,6 +183,24 @@ func _ready() -> void:
 		sound_toggled.emit(on))
 	options_box.add_child(sound)
 	_sound_box = sound
+
+	# Quiet engines need it on a phone speaker: the engines keep their real loudness against each other.
+	var volume_label := Label.new()
+	options_box.add_child(volume_label)
+	var volume := HSlider.new()
+	volume.min_value = VOLUME_MIN_DB
+	volume.max_value = VOLUME_MAX_DB
+	volume.step = 1.0
+	volume.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN)
+	volume.value = clampf(_setting("volume_db", 0.0), VOLUME_MIN_DB, VOLUME_MAX_DB)
+	var show_volume := func(db: float) -> void: volume_label.text = "Engine volume: %+d dB" % int(db)
+	show_volume.call(volume.value)
+	volume.value_changed.connect(func(db: float) -> void:
+		show_volume.call(db)
+		_save_setting("volume_db", db)
+		volume_changed.emit(db))
+	options_box.add_child(volume)
+	_volume = volume
 
 	var fps := CheckBox.new()
 	fps.text = "Show FPS"
@@ -218,25 +256,12 @@ func _ready() -> void:
 	_probe_button = _button("Frame cost probe (writes a log)", options_box, "")
 	_probe_button.visible = OS.is_debug_build() # a debug tool: a player's build does not show it
 	_probe_button.pressed.connect(func() -> void: probe_requested.emit())
-	var credits := _button("Credits", box, "")
-	var credits_text := Label.new()
-	credits_text.name = "CreditsText"
-	credits_text.text = preload("res://scripts/ui/credits.gd").TEXT
-	credits_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	credits_text.custom_minimum_size.x = 260
-	credits_text.visible = false
-	box.add_child(credits_text)
-	credits.pressed.connect(func() -> void: credits_text.visible = not credits_text.visible)
-
 	# The Lessons list: one row per built lesson, its title, minutes and a tick once done; picking a row starts it.
 	# As the old Restart tutorial button did, starting takes a second tap while a lesson is running: the run on screen would be thrown away.
 	_lesson_box = VBoxContainer.new()
 	_lesson_box.add_theme_constant_override("separation", 10)
 	box.add_child(_lesson_box)
 	_build_lessons()
-	# leaving drops the engine as it stands on screen (saved builds stay), so it takes two taps, like Quit
-	menu_button = _button("Main menu", box, "")
-	menu_button.pressed.connect(_on_menu_pressed)
 	# R5: "Main menu" and "Credits" are commands, not lessons. They get their own separator and head, so the
 	# Lessons block ends where its rows end and the row grammar (title — minutes — tick) belongs to lessons alone.
 	_nav_box = VBoxContainer.new()
@@ -246,11 +271,21 @@ func _ready() -> void:
 	var nav_head := Label.new()
 	nav_head.text = "Menu"
 	_nav_box.add_child(nav_head)
-	_nav_box.add_child(menu_button)
-	_nav_box.add_child(credits)
+	# leaving drops the engine as it stands on screen (saved builds stay), so it takes two taps, like Quit
+	menu_button = _button("Main menu", _nav_box, "")
+	menu_button.pressed.connect(_on_menu_pressed)
+	var credits := _button("Credits", _nav_box, "")
+	var credits_text := Label.new()
+	credits_text.name = "CreditsText"
+	credits_text.text = preload("res://scripts/ui/credits.gd").TEXT
+	credits_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credits_text.custom_minimum_size.x = 260
+	credits_text.visible = false
 	_nav_box.add_child(credits_text)
+	credits.pressed.connect(func() -> void: credits_text.visible = not credits_text.visible)
+
 	visibility_changed.connect(_disarm)
-	visibility_changed.connect(func() -> void: if visible: _resume_button.grab_focus.call_deferred()) # Enter or a pad's A resumes
+	visibility_changed.connect(_focus_resume, CONNECT_DEFERRED)
 
 	# Resume (the main choice) on its own full-width row, Quit last: a thumb aimed at Resume cannot land on Quit. Quit takes two taps.
 	var resume := _button("Resume", box, "PrimaryButton")
@@ -270,6 +305,12 @@ func _ready() -> void:
 	if quit != null:
 		box.move_child(quit.get_parent().get_child(quit.get_index() - 1), box.get_child_count() - 2) # its gap, then Quit itself
 		box.move_child(quit, box.get_child_count() - 1)
+
+
+func _focus_resume() -> void:
+	# Enter or a pad's A resumes while the menu is still on screen.
+	if _resume_button.is_visible_in_tree():
+		_resume_button.grab_focus()
 
 
 # Tall buttons so they are easy to tap on a phone; the accent colour marks the main choice.
@@ -356,6 +397,32 @@ var tutorial_running: Callable # set by main: true while the tutorial is on scre
 var menu_button: Button
 
 
+func physics_rate() -> int:
+	if _accuracy != null and _accuracy.selected == PHYSICS_RATES.size() and _custom_accuracy != null:
+		return clampi(int(_custom_accuracy.value), MIN_CUSTOM_PHYSICS_RATE, MAX_CUSTOM_PHYSICS_RATE)
+	var idx := clampi(_accuracy.selected if _accuracy != null else 1, 0, PHYSICS_RATES.size() - 1)
+	return PHYSICS_RATES[idx]
+
+
+static func populate_accuracy_options(option: OptionButton) -> void:
+	for rate in PHYSICS_RATES:
+		var suffix := "  (fast)" if rate == 1200 else ("  (balanced, recommended)" if rate == 2400 else ("  (accurate)" if rate == 3600 else "  (ultra, slow)"))
+		option.add_item("%s steps a second%s" % [rate, suffix])
+	option.add_item("Custom...")
+
+
+static func make_custom_rate_spinbox(initial_rate: int) -> SpinBox:
+	var spin := SpinBox.new()
+	spin.min_value = MIN_CUSTOM_PHYSICS_RATE
+	spin.max_value = MAX_CUSTOM_PHYSICS_RATE
+	spin.step = 1
+	spin.rounded = true
+	spin.suffix = " steps/s"
+	spin.custom_minimum_size = Vector2(0, 44)
+	spin.value = clampi(initial_rate, MIN_CUSTOM_PHYSICS_RATE, MAX_CUSTOM_PHYSICS_RATE)
+	return spin
+
+
 # Keeps the checkbox in step with the Sound button and M, without sending the signal back.
 func set_sound_checked(on: bool) -> void:
 	if _sound_box:
@@ -368,6 +435,7 @@ func apply_settings() -> void:
 	accuracy_changed.emit(_accuracy.selected)
 	blur_toggled.emit(_blur_box.button_pressed)
 	sound_toggled.emit(_sound_box.button_pressed)
+	volume_changed.emit(_volume.value)
 	fps_toggled.emit(_fps_box.button_pressed)
 	fps_cap_changed.emit(_fps_cap.selected)
 	hud_changed.emit(_hud_mode.selected)
@@ -376,6 +444,7 @@ func apply_settings() -> void:
 
 
 var _sound_box: CheckBox
+var _volume: HSlider
 var _hud_style: OptionButton
 
 

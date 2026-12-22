@@ -1,7 +1,8 @@
 extends SceneTree
 
-# The mechanical layer: finite and bounded, silent when stopped, rumble and whine rise with rpm, the whine sits on the gear mesh
-# frequency, and two instances render the same. Exits 1 on any failure.
+# The mechanical layer: finite and bounded, silent when stopped, the shake and whine rise with rpm, the whine sits on the gear mesh
+# frequency, the shake is the reciprocating inertia orders of the real cylinder layout (no broadband noise), and two instances
+# render the same. Exits 1 on any failure.
 # Run: godot --headless --path . -s res://tests/unit/audio/mechanical_layer_test.gd
 
 const LAYER := preload("res://scripts/audio/layers/mechanical_layer.gd")
@@ -21,10 +22,11 @@ func check(ok: bool, msg: String) -> void:
 func _ctx(rpm: float, load: float = 0.5, running: bool = true) -> Variant:
 	var c = CTX.new()
 	c.rpm = rpm
-	c.load = load
+	c.engine_load = load
 	c.running = running
 	c.fire_time = 10.0 # long past the fade-in, so the tests hear the settled whine
 	c.primary_ratio = 1.0
+	c.cylinder_phase_deg = PackedFloat32Array([0.0, 180.0, 360.0, 540.0]) # flat-plane inline-4: crank angles 0, 180, 0, 180
 	return c
 
 
@@ -64,6 +66,10 @@ func _goertzel(x: PackedFloat32Array, f: float) -> float:
 func _init() -> void:
 	# 1. finite and bounded across a rpm sweep, on one continuous instance
 	var sweep: Variant = LAYER.new()
+	var spec_zx := EngineSpec.new() # real ZX-25R geometry: the default 57.8 mm stroke is not a 14,000 rpm engine
+	spec_zx.stroke_mm = 31.8
+	spec_zx.rod_ratio = 2.0
+	sweep.configure(spec_zx)
 	var bounded := true
 	var finite := true
 	for rpm in [600.0, 1500.0, 4000.0, 9000.0, 14000.0]:
@@ -116,6 +122,49 @@ func _init() -> void:
 	var p_idle := _goertzel(idle_seg, mesh_hz)
 	var p_full := _goertzel(full_seg, mesh_hz)
 	check(p_idle * 100.0 <= p_full, "idle whine power (%f) is at least 20 dB under the full-load whine (%f)" % [p_idle, p_full])
+
+	# 4c. the shake is the inertia force orders of the cylinder layout. A flat-plane inline-4 cancels the 1st order and keeps the
+	# 2nd; a single cylinder keeps both. At 6000 rpm the crank turns at 100 Hz, so the orders sit at 100 and 200 Hz.
+	var spec_i := EngineSpec.new()
+	spec_i.primary_crank_teeth = 30
+	var inl: Variant = LAYER.new()
+	inl.configure(spec_i)
+	var seg4 := _render(inl, _ctx(6000.0, 0.0), warm + int(RATE_HZ)).slice(warm)
+	check(_goertzel(seg4, 200.0) >= 100.0 * _goertzel(seg4, 100.0), "inline-4 2nd order (200 Hz) is at least 20 dB over its cancelled 1st order (100 Hz)")
+	var one: Variant = LAYER.new()
+	one.configure(spec_i)
+	var c1 = _ctx(6000.0, 0.0)
+	c1.cylinder_phase_deg = PackedFloat32Array([0.0])
+	var seg1 := _render(one, c1, warm + int(RATE_HZ)).slice(warm)
+	check(_goertzel(seg1, 100.0) >= 10.0 * _goertzel(seg1, 200.0), "a single cylinder keeps a 1st order (100 Hz) well over its 2nd (200 Hz)")
+	# no broadband noise: a frequency that is not an order, the mesh or the mode holds almost nothing (the old rumble was white noise)
+	check(_goertzel(seg4, 200.0) >= 1000.0 * _goertzel(seg4, 137.0), "energy between the orders (137 Hz) is at least 30 dB under the 2nd order")
+	# inertia does not depend on load or fuel: the shake is the same at closed throttle as at full load
+	var lo: Variant = LAYER.new()
+	var hi: Variant = LAYER.new()
+	lo.configure(spec_i)
+	hi.configure(spec_i)
+	var seg_lo := _render(lo, _ctx(6000.0, 0.0), warm + int(RATE_HZ)).slice(warm)
+	var seg_hi := _render(hi, _ctx(6000.0, 1.0), warm + int(RATE_HZ)).slice(warm)
+	var p_lo := _goertzel(seg_lo, 200.0)
+	var p_hi := _goertzel(seg_hi, 200.0)
+	check(absf(p_lo - p_hi) <= 0.05 * p_hi, "2nd order power at closed throttle (%f) matches full load (%f)" % [p_lo, p_hi])
+
+	# 4d. the shake is continuous across block edges. 7300 rpm does not fit a whole number of turns in a 441-frame block, so a
+	# shake that restarted its angle every block would jump at each edge. The largest step at an edge stays within the largest
+	# step inside the blocks.
+	var cont: Variant = LAYER.new()
+	cont.configure(spec_i)
+	var segc := _render(cont, _ctx(7300.0, 0.0), int(RATE_HZ)).slice(warm)
+	var edge_step := 0.0
+	var body_step := 0.0
+	for n in range(1, segc.size()):
+		var d := absf(segc[n] - segc[n - 1])
+		if (n + warm) % BLOCK == 0:
+			edge_step = maxf(edge_step, d)
+		else:
+			body_step = maxf(body_step, d)
+	check(edge_step <= body_step * 1.05, "largest step at a block edge (%f) is within the largest step inside blocks (%f)" % [edge_step, body_step])
 
 	# 5. two fresh instances with the same context render the same samples
 	var a: Variant = LAYER.new()

@@ -54,7 +54,7 @@ var engagement_gate_enabled := true
 
 # Fork-pressure attempt latched by a refused request: {target: int, ttl: float}. Re-evaluated in tick().
 var _attempt: Dictionary = {}
-# Engagement events for the sound/HUD to drain: {type: "engage"/"clash"/"refuse", from, to, slip_omega,
+# Engagement events for the sound/HUD to drain: {type: "engage"/"clash"/"held"/"refuse", from, to, slip_omega,
 # torque_nm, f_req_n, f_avail_n, intensity}. Capped so an undrained queue cannot grow without bound.
 var events: Array = []
 const MAX_EVENTS := 64
@@ -123,6 +123,8 @@ static func dog_gate(torque_nm: float, slip_omega: float, clutch_engage: float,
 
 
 func _request_engagement(value: int) -> void:
+	_gear = _attempt.get("from", _gear) # a new press while the slider is in the gap starts from the old gear
+	_attempt.erase("from")
 	var ctx := _context()
 	if not ctx.get("armed", false):
 		# Unbound gearbox, engine not running, DCT or synchromesh car: no live dog physics to gate against.
@@ -138,8 +140,10 @@ func _request_engagement(value: int) -> void:
 	else:
 		# The fork presses, the dogs refuse: latch the attempt and report the clash. The rider's lever is still
 		# down; tick() keeps pressing until the torque/slip state lets it in or the press times out.
-		_attempt = {"target": value, "ttl": SHIFT_ATTEMPT_TIME}
-		_emit("clash", _gear, value, gate, ctx, _clash_intensity(gate, value, ctx))
+		# A wedged slider has not moved, so it cannot touch the target dogs: "held" (silent), not "clash".
+		var contact: bool = gate["f_wedge"] <= gate["f_avail"]
+		_attempt = {"target": value, "ttl": SHIFT_ATTEMPT_TIME, "contact": contact}
+		_emit("clash" if contact else "held", _gear, value, gate, ctx, _clash_intensity(gate, value, ctx))
 
 
 # The force balance as it stands RIGHT NOW (no attempt needed): what the fork would have to overcome to move
@@ -165,6 +169,7 @@ func tick(delta: float) -> void:
 		return
 	var ctx := _context()
 	if not ctx.get("armed", false):
+		_gear = _attempt.get("from", _gear)
 		_attempt = {}
 		return
 	var target: int = _attempt["target"]
@@ -172,8 +177,18 @@ func tick(delta: float) -> void:
 	if gate["engages"]:
 		_engage(target, gate, ctx)
 		return
+	if not _attempt["contact"] and gate["f_wedge"] <= gate["f_avail"]:
+		# The load came off and the slider travelled into mismatched dogs: they butt now.
+		_attempt["contact"] = true
+		_emit("clash", _gear, target, gate, ctx, _clash_intensity(gate, target, ctx))
+	# Auto-blip downshift: the free slider leaves the old gear and waits in the gap between the two, so the blip can
+	# spin the input shaft up to the lower gear. Held in the old gear, the road speed would pin the revs.
+	if _gear > target and target > 0 and ctx["sim"].ecu.quickshifter_blip_active() and gate["f_wedge"] <= gate["f_avail"]:
+		_attempt["from"] = _gear
+		_gear = 0
 	_attempt["ttl"] = float(_attempt["ttl"]) - delta
 	if float(_attempt["ttl"]) <= 0.0:
+		_gear = _attempt.get("from", _gear) # never matched: the lever is released and the old gear taken up again
 		_attempt = {}
 		_emit("refuse", _gear, target, gate, ctx, _clash_intensity(gate, target, ctx))
 
@@ -189,7 +204,7 @@ func drain_events() -> Array:
 
 
 func _engage(value: int, gate: Dictionary, ctx: Dictionary) -> void:
-	var from := _gear
+	var from: int = _attempt.get("from", _gear)
 	_gear = value
 	_attempt = {}
 	# Engagement severity is the slip the dogs take at the moment they go in (0 = clean, 1 = bang).
@@ -230,7 +245,8 @@ func _context() -> Dictionary:
 	var spec = sim.last_spec
 	if spec == null or spec.vehicle_type != "motorcycle" or spec.transmission_type != "manual":
 		return {"armed": false}
-	return {"armed": true, "torque": sim.gearbox_load, "engage": sim.clutch_engage, "sim": sim, "spec": spec}
+	# The dogs are on the mainshaft, behind the primary reduction: they carry clutch torque times that ratio.
+	return {"armed": true, "torque": sim.gearbox_load * spec.primary_ratio, "engage": sim.clutch_engage, "sim": sim, "spec": spec}
 
 
 # Circumferential slip across the target dogs, rad/s at the mainshaft: slider side (input shaft) minus the
@@ -258,4 +274,6 @@ func shift_down() -> void:
 
 
 func label() -> String:
+	if _attempt.has("from"):
+		return "-" # between gears, mid auto-blip
 	return "N" if gear == 0 else str(gear)

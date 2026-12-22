@@ -24,23 +24,21 @@ func _init() -> void:
 			printerr("FAIL: sim.running")
 			quit(1)
 			return
-	# Enabling the wave solver must not retain the previous mean-pressure pumping loss.
+	# The pipes carry their own resistance: the estimated mean pressure must not be charged on top.
 	var spec := EngineSpec.new()
 	for key in Presets.PRESETS["honda_cbr250rr"]:
 		spec.set(key, Presets.PRESETS["honda_cbr250rr"][key])
 	var speeds: Array[float] = []
-	for old_pressure in [0.0, 100000.0]:
-		var sim := EngineSim.new()
-		sim.exhaust_solver = true
-		sim.audio_enabled = false
-		sim.backpressure_gauge_pa = old_pressure
-		sim.rpm = 5000.0
-		sim.omega = sim.rpm * TAU / 60.0
-		sim.running = true
-		sim.step(1.0 / 60.0, spec, 0.5, true, false, true, false, 1.0)
-		speeds.append(sim.rpm)
-	if not (is_equal_approx(speeds[0], speeds[1])):
-		printerr("FAIL: is_equal_approx(speeds[0], speeds[1])")
+	var piped := EngineSim.new()
+	piped.audio_enabled = false
+	piped.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
+	piped.backpressure_gauge_pa = 100000.0
+	piped.rpm = 5000.0
+	piped.omega = piped.rpm * TAU / 60.0
+	piped.running = true
+	piped.step(1.0 / 60.0, spec, 0.5, true, false, true, false, 1.0)
+	if piped.backpressure_gauge_pa != 0.0:
+		printerr("FAIL: the mean exhaust pressure is charged twice: %s Pa" % piped.backpressure_gauge_pa)
 		quit(1)
 		return
 	# Exercise opening and closing the throttle through the coupled wave path.
@@ -51,6 +49,7 @@ func _init() -> void:
 		var sim := EngineSim.new()
 		sim.exhaust_solver = true
 		sim.audio_enabled = false
+		sim.set_audio_layout(ExhaustLayout.build(transient_spec), transient_spec.cylinders)
 		for frame in 300:
 			var throttle := 1.0 if frame >= 120 and frame < 180 else 0.0
 			sim.step(1.0 / 60.0, transient_spec, throttle, true, frame < 90, false, false, 1.0)

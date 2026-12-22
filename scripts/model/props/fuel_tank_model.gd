@@ -8,6 +8,11 @@ const BASE_SIZE := Vector3(2.3, 1.45, 3.6) # scene units, 12 L
 var size := BASE_SIZE * pow(FuelTank.TANK_LITRES / 12.0, 1.0 / 3.0)
 
 var _level: MeshInstance3D
+var _underside: Array = [] # [z, bottom] of the shaped tank
+var _pump: Node3D
+var _gauge: MeshInstance3D
+var _gauge_x := 0.0
+var _gauge_scale := 1.0
 var _level_mesh: CylinderMesh
 var _level_material: StandardMaterial3D
 var _bottom := 0.0
@@ -68,6 +73,8 @@ func _ready() -> void:
 	gauge.material_override = _mat(Color(0.09, 0.1, 0.11), 0.5, false)
 	gauge.position = Vector3(-size.x * 0.45, -size.y * 0.05, -size.z * 0.2)
 	add_child(gauge)
+	_gauge = gauge
+	_gauge_x = -size.x * 0.45
 	_level_mesh = CylinderMesh.new()
 	_level_mesh.top_radius = 0.02
 	_level_mesh.bottom_radius = 0.02
@@ -115,19 +122,123 @@ func _tank_mesh() -> ArrayMesh:
 			var angle := TAU * vertex / 16.0
 			ring.append(Vector3(cos(angle) * size.x * 0.5 * section.y, sin(angle) * size.y * 0.5 * section.z, section.x * size.z))
 		rings.append(ring)
+	return _loft(rings)
+
+
+func _loft(rings: Array[PackedVector3Array]) -> ArrayMesh:
+	var sides := rings[0].size()
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for section_index in rings.size() - 1:
-		for vertex in 16:
-			var next := (vertex + 1) % 16
-			for point in [rings[section_index][vertex], rings[section_index][next], rings[section_index + 1][vertex], rings[section_index][next], rings[section_index + 1][next], rings[section_index + 1][vertex]]:
+		for vertex in sides:
+			var next := (vertex + 1) % sides
+			for point in [rings[section_index][vertex], rings[section_index + 1][vertex], rings[section_index][next], rings[section_index][next], rings[section_index + 1][vertex], rings[section_index + 1][next]]:
 				surface.add_vertex(point)
-	for vertex in 16:
-		var next := (vertex + 1) % 16
-		for point in [Vector3(0.0, 0.0, -size.z * 0.5), rings[0][next], rings[0][vertex], Vector3(0.0, 0.0, size.z * 0.5), rings[-1][vertex], rings[-1][next]]:
+	var rear := Vector3.ZERO
+	var front := Vector3.ZERO
+	for vertex in sides:
+		rear += rings[0][vertex] / sides
+		front += rings[-1][vertex] / sides
+	for vertex in sides:
+		var next := (vertex + 1) % sides
+		for point in [rear, rings[0][vertex], rings[0][next], front, rings[-1][next], rings[-1][vertex]]:
 			surface.add_vertex(point)
 	surface.generate_normals()
 	return surface.commit()
+
+
+# ZX-25R tank: flat topped hump, knee recess behind, arched underneath over the air cleaner and ECU, pump in its floor.
+# keep_out is their box in the tank's parent space; empty restores the plain tank. Call after place(). Proportions are
+# read off photos and the OEM Fuel Tank diagram (docs/fuel_system_references.md), not measured.
+func fit_zx25r(keep_out: AABB) -> void:
+	var shell := get_node("TankShell") as MeshInstance3D
+	var cap := get_node("FillerCap") as Node3D
+	var outlet := get_node("TankOutlet") as Node3D
+	if is_instance_valid(_pump):
+		_pump.free()
+	var was := cap.position.y
+	_underside = []
+	var cap_y := size.y * 0.42
+	if keep_out.size == Vector3.ZERO:
+		shell.mesh = _tank_mesh()
+		outlet.visible = true
+		_gauge_x = -size.x * 0.45
+		_gauge_scale = 1.0
+		_bottom = -size.y * 0.2
+	else:
+		var k := _size_factor
+		var box := AABB((keep_out.position - position) / k, keep_out.size / k)
+		# z, half width, top, bottom, all as shares of the tank's size, rear to front
+		var sections := [[-0.5, 0.30, 0.08, -0.32], [-0.36, 0.62, 0.24, -0.46], [-0.17, 0.64, 0.40, -0.46], [0.06, 0.95, 0.52, -0.42], [0.28, 1.0, 0.46, -0.30], [0.5, 0.45, 0.18, -0.10]]
+		var rings: Array[PackedVector3Array] = []
+		var smooth: Array = [] # three rings a bay, curved through the sections
+		for i in sections.size() - 1:
+			for j in 3:
+				var row: Array = []
+				for c in 4:
+					row.append(cubic_interpolate(sections[i][c], sections[i + 1][c], sections[maxi(i - 1, 0)][c], sections[mini(i + 2, sections.size() - 1)][c], j / 3.0))
+				smooth.append(row)
+		smooth.append(sections[-1])
+		sections = smooth
+		for i in sections.size():
+			var s: Array = sections[i]
+			var z: float = s[0] * size.z
+			var bottom: float = s[3] * size.y
+			# a section also clears what lies under the next half bay either side, since the skin is straight between them
+			var back: float = (sections[maxi(i - 1, 0)][0] * size.z + z) * 0.5
+			var front: float = (sections[mini(i + 1, sections.size() - 1)][0] * size.z + z) * 0.5
+			if front >= box.position.z - 0.25 and back <= box.end.z + 0.25:
+				bottom = maxf(bottom, box.end.y + 0.24) # room for the pump flange and nipple
+			var top: float = maxf(s[2] * size.y, bottom + 0.3)
+			_underside.append([z, bottom])
+			var ring := PackedVector3Array()
+			for vertex in 24:
+				var a := TAU * vertex / 24.0
+				ring.append(Vector3(signf(cos(a)) * pow(absf(cos(a)), 0.7) * size.x * 0.5 * s[1],
+					(top + bottom) * 0.5 + signf(sin(a)) * pow(absf(sin(a)), 0.7) * (top - bottom) * 0.5, z))
+			rings.append(ring)
+		shell.mesh = _loft(rings)
+		cap_y = maxf(sections[9][2] * size.y, _underside[9][1] + 0.3) + 0.01
+		outlet.visible = false
+		_gauge_x = -size.x * 0.33 # against the knee recess, where the tank is shallow
+		_gauge_scale = 0.5
+		_build_pump()
+		_bottom = _underside[6][1] + 0.05 # the gauge stays above the raised floor
+	_gauge.scale.y = _gauge_scale
+	_gauge.position = Vector3(_gauge_x, _bottom + size.y * 0.15 * _gauge_scale, _gauge.position.z)
+	for child in get_children():
+		if child is MeshInstance3D and child != shell and absf(child.position.y - was) < 0.05:
+			child.position.y += cap_y - was
+
+
+# The pump module's flange bolted into the floor at the rear, with the hose nipple under it.
+func _build_pump() -> void:
+	_pump = Node3D.new()
+	_pump.name = "FuelPump"
+	_pump.position = Vector3(0, _underside[6][1], _underside[6][0])
+	add_child(_pump)
+	var metal := _mat(Color(0.62, 0.63, 0.66), 0.35, false)
+	var parts := [["Flange", size.x * 0.17, 0.05, Vector3(0, -0.02, 0)], ["Motor", 0.19, 0.55, Vector3(0, 0.29, 0)], ["Nipple", 0.045, 0.14, Vector3(0, -0.11, 0.1)]]
+	for i in 6:
+		parts.append(["Bolt%d" % i, 0.025, 0.03, Vector3(cos(TAU * i / 6.0) * size.x * 0.14, -0.055, sin(TAU * i / 6.0) * size.x * 0.14)])
+	for p in parts:
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = p[1]
+		mesh.bottom_radius = p[1]
+		mesh.height = p[2]
+		var part := MeshInstance3D.new()
+		part.name = p[0]
+		part.mesh = mesh
+		part.material_override = metal
+		part.position = p[3]
+		_pump.add_child(part)
+
+
+# Where the feed hose starts: the pump's nipple, or the plain tank's outlet.
+func feed_position() -> Vector3:
+	if not is_instance_valid(_pump):
+		return outlet_position()
+	return position + (_pump.position + Vector3(0, -0.18, 0.1)) * _size_factor
 
 
 # Puts the tank over centre_z with its underside at bottom_y.
@@ -146,9 +257,9 @@ func outlet_position() -> Vector3:
 # fraction: 0 to 1 of the tank full. colour: fuel colour, petrol blue or E85 green.
 
 func update(fraction: float, colour: Color) -> void:
-	var h := maxf(clampf(fraction, 0.0, 1.0), 0.001) * size.y * 0.3
+	var h := maxf(clampf(fraction, 0.0, 1.0), 0.001) * size.y * 0.3 * _gauge_scale
 	_level_mesh.height = h
-	_level.position = Vector3(-size.x * 0.45 - 0.025, _bottom + h * 0.5, -size.z * 0.2)
+	_level.position = Vector3(_gauge_x - 0.025, _bottom + h * 0.5, -size.z * 0.2)
 	_level_material.albedo_color = Color(0.45, 0.38, 0.22).lerp(colour, 0.15)
 
 

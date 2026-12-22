@@ -11,7 +11,8 @@ extends SceneTree
 
 const DT := 1.0 / 600.0
 const RPM := 4000.0
-const SPEC_KEYS := ["electric_compressor", "mechanical_blower", "compressor_map_id", "max_boost_ratio", "compressor_battery_wh", "compressor_power_w",
+const H2R_RPM := 14000.0 # its blower is geared to the crank, so it makes its full boost only at the rated speed
+const SPEC_KEYS := ["electric_compressor", "mechanical_blower", "supercharger_drive_ratio", "supercharger_rated_rpm", "compressor_map_id", "max_boost_ratio", "compressor_battery_wh", "compressor_power_w",
 	"compressor_charge_w", "boost_spool_time", "compressor_inertia_kgm2", "wastegate_type", "wastegate_pressure_ratio",
 	"turbine_efficiency", "intake_area_scale", "throttle_bore_mm", "throttle_count", "manifold_volume_scale",
 	"compressor_exducer_mm", "compressor_exit_blade_height_mm", "compressor_backsweep_deg", "compressor_slip_factor",
@@ -40,12 +41,13 @@ func _run(preset: String, times: Array) -> Dictionary:
 	var nat := IntakeNative.new()
 	nat.setup(spec_dict, {})
 	var out := {"max": spec.max_boost_ratio}
+	var rpm := H2R_RPM if spec.mechanical_blower else RPM
 	var steps := roundi(float(times.back()) / DT)
 	var next := 0
 	for i in steps:
-		var drawn := 0.02 * (RPM / 6000.0) * air.pressure / EngineAir.P0
-		air.manifold_update(DT, 1.0, drawn, spec, RPM, true, 0.0)
-		nat.manifold_update(DT, 1.0, drawn, RPM, true, 0.0)
+		var drawn := 0.02 * (rpm / 6000.0) * air.pressure / EngineAir.P0
+		air.manifold_update(DT, 1.0, drawn, spec, rpm, true, 0.0)
+		nat.manifold_update(DT, 1.0, drawn, rpm, true, 0.0)
 		if next < times.size() and float(i + 1) * DT >= float(times[next]) - DT * 0.5:
 			out[times[next]] = [air.boost_ratio, nat.get_boost_ratio()]
 			next += 1

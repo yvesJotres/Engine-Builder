@@ -16,7 +16,13 @@ func _init() -> void:
 	panel._vehicle_settings = {"vehicle_type": "car", "wheelbase_mm": 2500.0, "runner_bore_mm": 41.0, "wall_heat_capacity_j_k": 1000.0, "coolant_heat_capacity_j_k": 2000.0, "wall_coolant_conductance_w_k": 100.0, "radiator_conductance_w_k": 10.0}
 	var oil := {"oil_pressure_enabled": true, "oil_pump_ratio": 0.5, "oil_pump_displacement_m3_rev": 0.000001, "oil_pump_efficiency": 0.9, "oil_viscosity_pa_s": 0.1, "oil_viscosity_min_c": 90.0, "oil_viscosity_max_c": 110.0, "oil_gallery_conductance_m3_s_pa": 0.000000001, "oil_relief_pressure_pa": 100000.0, "oil_relief_conductance_m3_s_pa": 0.000000002}
 	panel._vehicle_settings.merge(oil)
+	for key in ["qs_enabled", "launch_control", "qs_down"]:
+		panel._controls[key].select(0 if key == "qs_down" else 1)
+	panel._controls["qs_min_rpm"].value = 6000.0
 	panel._save_build()
+	for key in ["qs_enabled", "launch_control", "qs_down"]:
+		panel._controls[key].select(1 if key == "qs_down" else 0)
+	panel._controls["qs_min_rpm"].value = 2000.0
 	panel._controls["bore"].value = 50.0
 	panel._controls["flywheel_width"].value = 20.0
 	panel._controls["flywheel_holes"].value = 3.0
@@ -34,6 +40,7 @@ func _init() -> void:
 	ok = ok and spec.flywheel_width_mm == 45.0 and spec.flywheel_holes == 7.0
 	ok = ok and spec.wall_heat_capacity_j_k == 1000.0 and spec.coolant_heat_capacity_j_k == 2000.0
 	ok = ok and spec.wall_coolant_conductance_w_k == 100.0 and spec.radiator_conductance_w_k == 10.0
+	ok = ok and spec.quickshifter and spec.launch_control and not spec.quickshifter_down and spec.quickshifter_min_rpm == 6000.0
 	for key in oil:
 		ok = ok and spec.get(key) == oil[key]
 	panel._vehicle_settings = {}

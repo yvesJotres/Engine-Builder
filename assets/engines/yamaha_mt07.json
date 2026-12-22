@@ -1,6 +1,15 @@
 {
   "display_name": "Yamaha MT-07 (2014)",
   "geometry": {
+    "final_drive_chain_size": 525,
+    "front_sprocket_teeth": 16,
+    "rear_sprocket_teeth": 43,
+    "final_drive_chain_links": 108,
+    "fork_tube_mm": 41,
+    "fork_travel_mm": 130,
+    "rake_deg": 24.83,
+    "trail_mm": 90,
+    "clutch_release_model": "cover_rack",
     "vehicle_mass_includes_rider": false,
     "throttle_bore_mm": 38.0,
     "throttle_count": 2,
@@ -54,6 +63,8 @@
     "exhaust_duration_050_deg": 220.0
   },
   "drivetrain": {
+    "frame_style": "backbone",
+    "electrical_load_w": 220.0,
     "redline_rpm": 10500.0,
     "primary_ratio": 1.925,
     "final_drive": 2.687,

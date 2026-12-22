@@ -140,10 +140,7 @@ static func write_build(panel: ControlPanel, build_name: String) -> void:
 			values[key] = (control as SpinBox).value
 		elif (def.type == "option"):
 			var option: OptionButton = control as OptionButton
-			if key == "live_exhaust_physics":
-				values[key] = option.selected == 1
-			else:
-				values[key] = option.get_item_text(option.selected)
+			values[key] = PanelSchema.raw(key, option.get_item_text(option.selected))
 		elif (def.type == "toggle"):
 			values[key] = (control as ToggleSwitch).selected
 	var config := ConfigFile.new()
@@ -179,19 +176,34 @@ static func load_build(panel: ControlPanel) -> void:
 	var saved_index := panel._preset_ids.find(saved_id)
 	if saved_index >= 0:
 		panel._on_preset_selected(saved_index)
-	var reference: Dictionary = ControlPanel.ENGINE_LIBRARY.get_instance().get_library().get(saved_id, {})
+	var preset_reference: Dictionary = ControlPanel.ENGINE_LIBRARY.get_instance().get_library().get(saved_id, {})
 	panel._vehicle_settings = preset_data.duplicate(true)
 	for key in ["throttle_bore_mm", "throttle_count", "individual_throttles", "throttle_body_length_mm", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider", "wall_heat_capacity_j_k", "coolant_heat_capacity_j_k", "wall_coolant_conductance_w_k", "radiator_conductance_w_k", "oil_heat_capacity_j_k", "oil_cooler_conductance_w_k", "flywheel_draw_diameter_mm"]:
-		if not panel._vehicle_settings.has(key) and reference.has(key):
-			panel._vehicle_settings[key] = reference[key]
+		if not panel._vehicle_settings.has(key) and preset_reference.has(key):
+			panel._vehicle_settings[key] = preset_reference[key]
 	for key in PanelSpec.OIL_PRESSURE_FIELDS:
-		if not panel._vehicle_settings.has(key) and reference.has(key):
-			panel._vehicle_settings[key] = reference[key]
+		if not panel._vehicle_settings.has(key) and preset_reference.has(key):
+			panel._vehicle_settings[key] = preset_reference[key]
 	for key in ["wheelbase_mm", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in"]:
-		if not panel._vehicle_settings.has(key) and reference.has(key):
-			panel._vehicle_settings[key] = reference[key]
+		if not panel._vehicle_settings.has(key) and preset_reference.has(key):
+			panel._vehicle_settings[key] = preset_reference[key]
+	for key in Presets.VISUAL_FITMENT_FIELDS:
+		if not panel._vehicle_settings.has(key) and preset_reference.has(key):
+			panel._vehicle_settings[key] = preset_reference[key]
+	if not panel._vehicle_settings.has("supercharger_rated_rpm") and preset_reference.has("supercharger_rated_rpm"):
+		for key in ["supercharger_rated_rpm", "supercharger_drive_ratio", "supercharger_blades"]: # an older H2R build holds the estimated 8.0 ratio and 9 blades
+			panel._vehicle_settings[key] = preset_reference[key]
+	if not values.has("exhaust_route"):
+		values["exhaust_route"] = panel._vehicle_settings.get("exhaust_route", "side")
+	if not values.has("underbody_joint"):
+		values["underbody_joint"] = panel._vehicle_settings.get("underbody_joint", "separate")
+	for key in ["exhaust_outlets", "collector_mm", "collector_back_mm", "exhaust_tail_mm"]:
+		if not values.has(key):
+			values[key] = "by_count" if key == "exhaust_outlets" else 0.0 # builds saved before these existed
+	if not values.has("catalytic_converter"):
+		values["catalytic_converter"] = true # builds saved before the delete switch all had the catalyst
 	for capability in ["has_quickshifter", "has_launch_control", "has_abs", "has_traction_control"]:
-		panel._vehicle_settings[capability] = bool(preset_data.get(capability, reference.get(capability, false)))
+		panel._vehicle_settings[capability] = bool(preset_data.get(capability, preset_reference.get(capability, false)))
 	# Historical builds used a different control key for the quickshifter switch.
 	if not values.has("qs_enabled") and values.has("quickshifter"):
 		values["qs_enabled"] = values["quickshifter"]
@@ -221,7 +233,7 @@ static func load_build(panel: ControlPanel) -> void:
 			panel._set_quiet(control, float(values[key]))
 		elif (def.type == "option") and values[key] is String:
 			panel._select_text(control, values[key])
-		elif (def.type == "toggle") and values[key] is bool:
+		elif (def.type == "toggle") and (values[key] is bool or values[key] is int): # saved as 0 or 1; old builds hold a bool
 			control.select(1 if values[key] else 0)
 	# The ratio is a control now, so it is restored from the build's own section key AFTER the controls dictionary: an
 	# older build's controls block carries the value the panel happened to be showing, which would overwrite the tweak.

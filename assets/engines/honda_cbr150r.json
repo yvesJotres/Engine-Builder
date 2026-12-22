@@ -1,6 +1,13 @@
 {
   "display_name": "Honda CBR150R K45N (2017)",
   "geometry": {
+    "final_drive_chain_size": 428,
+    "front_sprocket_teeth": 15,
+    "rear_sprocket_teeth": 45,
+    "final_drive_chain_links": 120,
+    "fork_tube_mm": 31,
+    "clutch_release_model": "cover_push",
+    "clutch_spring_count": 3,
     "wheelbase_mm": 1309,
     "front_tire_width_mm": 100,
     "front_tire_aspect": 0.8,
@@ -13,6 +20,7 @@
     "bore_mm": 57.3,
     "stroke_mm": 57.8,
     "rod_ratio": 1.6,
+    "rod_model": "pressed_roller",
     "layout": "inline",
     "compression_ratio": 11.3,
     "twin_pin_deg": 360,
@@ -52,6 +60,7 @@
     "exhaust_close_ramp_deg": 15.0
   },
   "drivetrain": {
+    "frame_style": "truss",
     "redline_rpm": 10600.0,
     "primary_ratio": 3.26,
     "final_drive": 3.0,
@@ -65,7 +74,8 @@
     ],
     "header": "stock",
     "fuel": "ron95",
-    "idle_target_rpm": 1200.0,
+    "electrical_load_w": 100.0,
+    "idle_target_rpm": 1600.0,
     "ve_scale": 1.0,
     "lambda_target": null,
     "ignition_offset_deg": 0.0,
@@ -80,6 +90,6 @@
     "source": "Webike Japan spec + Otomotifnet dyno",
     "year": 2017,
     "region": "JP",
-    "notes": "Bore x stroke from Webike Japan spec. Redline from press dyno test (Otomotifnet, 2021). Flywheel, rod ratio, primary drive, final drive, gear ratios: estimates, no service manual source found."
+    "notes": "Bore x stroke from Webike Japan spec. Redline from press dyno test (Otomotifnet, 2021). Flywheel, rod ratio, primary drive, final drive, gear ratios: estimates, no service manual source found. Idle 1,600 rpm: Honda's owner's manual 32K45B000 (2018), 1,600 +/- 100."
   }
 }

@@ -86,6 +86,41 @@ func _init() -> void:
 		# widest flash the game ships — one plate, one rule.
 		await _toast_clears(main, "ENGINE STALLED: HOLD START TO RESTART", size)
 		await _toast_clears(main, "IGNITION IS OFF: SET IT TO RUN FOR THE DYNO TEST", size)
+	# t_80a0f8c9: the real A56 canvas. The handset screen is 2340x1080 physical, window/stretch/scale.mobile=1.4
+	# (project.godot b5f50a7) -> the game lays out on 1671x771 logical. On a phone an interlock refusal is the ONLY
+	# answer a STARTER pad press ever gets (main.gd:729-732), and the desktop 16 px toast measured ~1.5 mm of glyph
+	# there — a refused start looked like a dead button. A refusal on the phone must be legible: bigger copy, a
+	# taller plate, a longer hold, and it must still keep the R1 clearance and fit the canvas.
+	root.size = Vector2i(1671, 771)
+	await _frames(10)
+	main._hud._compact = true # the mobile HUD branch (OS.has_feature("mobile") on the handset)
+	main._hud.set_style(main._hud.style)
+	await _frames(6)
+	for text in ["PULL CLUTCH OR SHIFT TO NEUTRAL TO START", "IGNITION IS OFF: SET IT TO RUN TO START"]:
+		main._fps.shown = true
+		main._hud.flash(text)
+		await _frames(4)
+		var lbl: Label = main._hud._toast_label
+		var fs: int = lbl.get_theme_font_size("font_size")
+		var plate: Rect2 = main._hud._toast.get_global_rect()
+		check(fs >= 20, "the phone refusal toast is legible: %d px (16 px is ~1.5 mm on the A56)" % fs)
+		check(plate.size.y >= 44.0, "the phone refusal plate is tall enough to notice: %.0f px" % plate.size.y)
+		check(plate.position.x >= 0.0 and plate.end.x <= 1671.0 and plate.end.y <= 771.0,
+			"the phone refusal toast fits the A56 canvas: %s" % str(plate))
+		check(plate.position.y >= float(UiTheme.TOP_BAND) - 2.0,
+			"the phone refusal toast stays below the perf band: %s" % str(plate))
+		check(not main._fps.label.get_global_rect().intersects(plate),
+			"the phone refusal toast clears the perf strip: strip %s plate %s" % [str(main._fps.label.get_global_rect()), str(plate)])
+		# the hold: the pad press re-flashes every frame while held; after the finger lifts the refusal must
+		# stay up long enough to be read (a 2.0 s tail while the eye is still on the pad was missed)
+		check(main._hud._toast_time >= 2.8, "the phone refusal holds after release: %.1f s" % main._hud._toast_time)
+	# the desktop copy stays byte-identical (the look gate): the same flash off the phone branch keeps 16 px and 2 s
+	main._hud._compact = false
+	main._hud.set_style(main._hud.style)
+	main._hud.flash("PULL CLUTCH OR SHIFT TO NEUTRAL TO START")
+	await _frames(2)
+	check(main._hud._toast_label.get_theme_font_size("font_size") == 16, "the desktop toast keeps its 16 px")
+	check(main._hud._toast_time >= 1.9, "the desktop toast keeps its 2.0 s hold: %.1f" % main._hud._toast_time)
 	if saved_engine.is_empty():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PanelPresets.LAST_ENGINE_FILE))
 	else:

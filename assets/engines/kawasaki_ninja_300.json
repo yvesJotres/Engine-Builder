@@ -1,6 +1,14 @@
 {
   "display_name": "Kawasaki Ninja 300 (2013)",
   "geometry": {
+    "clutch_release_model": "cover_pull",
+    "clutch_spring_count": 3,
+    "block_model": "bank_casting",
+    "fork_model": "conventional_37",
+    "front_brake_model": "petal_290",
+    "rear_brake_model": "petal_220",
+    "wheel_model": "narrow_split_spoke",
+    "throttle_link_model": "push_pull",
     "vehicle_mass_includes_rider": false,
     "throttle_bore_mm": 32,
     "throttle_count": 2,
@@ -54,6 +62,9 @@
     "exhaust_valve_mm": 24
   },
   "drivetrain": {
+    "frame_style": "diamond",
+    "rear_suspension": "frame_rocker",
+    "swingarm_style": "double_sided_box",
     "redline_rpm": 12750,
     "primary_ratio": 1.857,
     "final_drive": 2.8,
@@ -67,9 +78,11 @@
     ],
     "header": "stock",
     "fuel": "ron95",
+    "electrical_load_w": 125.0,
     "idle_target_rpm": 1400,
-    "exhaust_ir_path": "res://assets/ir/ninja300_fullsystem_ir.wav",
-    "snd_rasp": 1.0,
+    "slip_on_outlet_mm": 28.0,
+    "slip_on_insert_length_mm": 68.0,
+    "slip_on_sleeve_mm": 300.0,
     "snd_valvetrain": 1.2,
     "ve_scale": 0.73,
     "ignition_offset_deg": 0,

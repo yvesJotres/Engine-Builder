@@ -53,8 +53,12 @@ func _init() -> void:
 	var target: float = sim.ecu.get_launch_target_rpm()
 	for i in 60:
 		sim.step(DT, spec, 1.0, true, false, false, false, 1.0)
-	check(absf(sim.rpm - target) < target * RPM_TOLERANCE,
-		"the rpm settles on the launch target while the lever is in, rpm %.0f target %.0f" % [sim.rpm, target])
+	var held := 0.0 # mean of one second: the hold swings about the target, so one frame can land on a crest
+	for i in 60:
+		sim.step(DT, spec, 1.0, true, false, false, false, 1.0)
+		held += sim.rpm / 60.0
+	check(absf(held - target) < target * RPM_TOLERANCE,
+		"the rpm settles on the launch target while the lever is in, mean rpm %.0f target %.0f" % [held, target])
 
 	# launch: let the lever go, and the clutch slips while the rpm holds
 	sim.clutch_pull = 0.0
@@ -91,9 +95,13 @@ func _init() -> void:
 	hsim.clutch_pull = 1.0
 	for i in 180:
 		hsim.step(DT, h2, 1.0, true, false, true, false, 1.0)
-	print("H2R hold: rpm %.0f, target %.0f" % [hsim.rpm, h2.launch_rpm])
-	check(absf(hsim.rpm - h2.launch_rpm) < h2.launch_rpm * RPM_TOLERANCE,
-		"the 9,000 target is held at 9,000, not 9,800 (rpm %.0f)" % hsim.rpm)
+	var h2_held := 0.0 # mean of one second, as above
+	for i in 60:
+		hsim.step(DT, h2, 1.0, true, false, true, false, 1.0)
+		h2_held += hsim.rpm / 60.0
+	print("H2R hold: mean rpm %.0f, target %.0f" % [h2_held, h2.launch_rpm])
+	check(absf(h2_held - h2.launch_rpm) < h2.launch_rpm * RPM_TOLERANCE,
+		"the 9,000 target is held at 9,000, not 9,800 (mean rpm %.0f)" % h2_held)
 
 	# the clutch key writes the lever the launch reads: without it the feature never armed on a keyboard
 	var main = load("res://scenes/main.tscn").instantiate()

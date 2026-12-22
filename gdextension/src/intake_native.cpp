@@ -33,6 +33,8 @@ void IntakeNative::set_spec(const Dictionary &d) {
 	spec.compressor_power_w = d.get("compressor_power_w", spec.compressor_power_w);
 	spec.compressor_charge_w = d.get("compressor_charge_w", spec.compressor_charge_w);
 	spec.boost_spool_time = d.get("boost_spool_time", spec.boost_spool_time);
+	spec.supercharger_drive_ratio = d.get("supercharger_drive_ratio", spec.supercharger_drive_ratio);
+	spec.supercharger_rated_rpm = d.get("supercharger_rated_rpm", spec.supercharger_rated_rpm);
 	spec.compressor_inertia_kgm2 = d.get("compressor_inertia_kgm2", spec.compressor_inertia_kgm2);
 	spec.wastegate_type = str(d.get("wastegate_type", String(spec.wastegate_type.c_str())));
 	spec.wastegate_pressure_ratio = d.get("wastegate_pressure_ratio", spec.wastegate_pressure_ratio);
@@ -126,6 +128,7 @@ void IntakeNative::individual_book(const PackedFloat64Array &plate_masses, const
 }
 
 void IntakeNative::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("has_geared_blower"), &IntakeNative::has_geared_blower);
 	ClassDB::bind_method(D_METHOD("individual_update", "dt", "throttle", "drawn_each", "rpm", "running", "bike_speed_ms"), &IntakeNative::individual_update);
 	ClassDB::bind_method(D_METHOD("node_pressure", "i"), &IntakeNative::node_pressure);
 	ClassDB::bind_method(D_METHOD("node_drawn", "i"), &IntakeNative::node_drawn);

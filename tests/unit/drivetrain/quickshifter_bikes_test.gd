@@ -28,6 +28,7 @@ func test_bike(bike_id: String):
     
     # Quick check: run sim for a few frames to verify no crashes
     var sim = ENGINE_SIM.new()
+    sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders) # the engine breathes through its pipes, as in the game
     sim.clutch_pull = 0.0
     for i in 50:
         sim.step(1.0/120.0, spec, 1.0, true, false, false, false, 1.0)

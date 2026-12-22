@@ -170,7 +170,7 @@ func _init() -> void:
 		for pipe in layout.pipes:
 			var skip := 4 if pipe.kind == "primary" else 0 # a primary starts at its port, inside the cylinder head
 			for i in range(skip, pipe.pts.size()):
-				var r: float = pipe.radii[i] * 0.85
+				var r: float = pipe.outer_radii()[i] * 0.85
 				var centre: Vector3 = pipe.pts[i]
 				var half := Vector3(r, r, r)
 				var probe := AABB(centre - half, half * 2.0)

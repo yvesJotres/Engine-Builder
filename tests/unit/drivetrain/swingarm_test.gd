@@ -48,8 +48,12 @@ func _init() -> void:
 		# the arm has to reach the axle and sit outboard of the tyre
 		var nearest_axle := INF
 		var innermost := INF
+		# the chain-side blade moves out with a chain wider than 520
+		var end_x := rear_half + 0.18
+		if signf(pair[1]) == signf(dt._chain_x):
+			end_x += dt._dims.outer_face - Drivetrain.CHAIN_OUTER_FACE
 		for v in verts:
-			nearest_axle = minf(nearest_axle, Vector3(v.x, v.y, v.z).distance_to(Vector3(signf(pair[1]) * (rear_half + 0.18), rear.y, rear.z)))
+			nearest_axle = minf(nearest_axle, Vector3(v.x, v.y, v.z).distance_to(Vector3(signf(pair[1]) * end_x, rear.y, rear.z)))
 			# the pivot end is narrower than the tyre on purpose; it is the axle end that has to keep clear of it
 			if absf(v.z - rear.z) < 0.5:
 				innermost = minf(innermost, absf(v.x))
@@ -139,9 +143,14 @@ func _init() -> void:
 
 	var pivot := chassis.get_node_or_null("SwingarmPivot") as MeshInstance3D
 	check(pivot != null, "the pivot tube runs through the frame")
-	if pivot != null:
+	var plate_a := chassis.get_node_or_null("PivotPlate-1") as MeshInstance3D
+	var plate_b := chassis.get_node_or_null("PivotPlate1") as MeshInstance3D
+	check(plate_a != null and plate_b != null, "the frame has a pivot plate on each side (it narrows at the pivot)")
+	check(chassis.get_node_or_null("SwingarmYoke") != null, "a swingarm yoke tube crosses the front of the arms")
+	if pivot != null and plate_a != null and plate_b != null:
 		var tube := pivot.mesh as CylinderMesh
-		check(tube.height > 2.0, "the pivot tube spans both arms (%.2f long)" % tube.height)
+		var gap := _plate_span(pivot.position.y, [plate_a, plate_b])
+		check(tube.height >= gap, "the pivot tube spans the plates (%.2f long, outermost low plate vertices %.2f apart)" % [tube.height, gap])
 
 	var brace := chassis.get_node_or_null("SwingarmBrace") as MeshInstance3D
 	check(brace != null, "a cross-brace ties the arms together")
@@ -164,6 +173,18 @@ func _vertices(mesh_instance: MeshInstance3D) -> Array:
 	for v in verts:
 		out.append(v)
 	return out
+
+
+# Outermost-to-outermost x span of the plates' vertices at or below the pivot.
+func _plate_span(pivot_y: float, plates: Array) -> float:
+	var lo := INF
+	var hi := -INF
+	for plate in plates:
+		for v in _vertices(plate):
+			if v.y <= pivot_y + 0.5:
+				lo = minf(lo, v.x)
+				hi = maxf(hi, v.x)
+	return hi - lo if lo != INF else 0.0
 
 
 # The section's depth (across y) among the vertices in a slice of the arm at `at_z`, which is how the taper is measured.

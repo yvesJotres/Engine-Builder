@@ -1,6 +1,11 @@
 {
   "display_name": "Harley-Davidson Sportster 883 (2018)",
   "geometry": {
+    "fork_tube_mm": 39,
+    "fork_travel_mm": 92,
+    "rake_deg": 30.0,
+    "trail_mm": 117,
+    "clutch_release_model": "cover_ramp",
     "cylinders": 2,
     "displacement_cc": 883.0,
     "bore_mm": 76.2,
@@ -21,6 +26,7 @@
     "flywheel_radius_mm": 100.0
   },
   "valvetrain": {
+    "cam_layout": "ohv",
     "header_primary_mm": 44.5,
     "header_primary_mm": 44.5,
     "runner_length_m": 0.292,
@@ -32,9 +38,12 @@
     "exhaust_lift_mm": 7.0
   },
   "drivetrain": {
+    "frame_style": "backbone_cradle",
+    "rear_suspension": "twin_shock",
+    "electrical_load_w": 220.0,
     "redline_rpm": 6000.0,
     "primary_ratio": 1.88,
-    "final_drive": 2.6,
+    "final_drive": 2.345,
     "gear_ratios": [
       2.57,
       1.8,
@@ -43,6 +52,7 @@
       0.94
     ],
     "header": "stock",
+    "exhaust_outlets": "twin",
     "fuel": "ron95",
     "idle_target_rpm": 1000.0
   },

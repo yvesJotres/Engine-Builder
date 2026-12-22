@@ -4,7 +4,6 @@ extends RefCounted
 # PanelPresets: panel_presets.gd, moved out of ControlPanel. Each function takes the panel first and works on its members.
 
 # The engine that was applied last, so the game opens with it again.
-const IrLibrary := preload("res://scripts/audio/ir_library.gd")
 const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 const LAST_ENGINE_FILE := "user://last_engine.cfg"
 
@@ -35,7 +34,7 @@ static func restore_last_engine(panel: ControlPanel) -> bool:
 	return true
 
 
-static func select_preset(panel: ControlPanel, index: int) -> void:
+static func select_preset(panel: ControlPanel, index: int, remember := true) -> void:
 	if index >= panel._preset_ids.size():
 		return
 	var id: String = panel._preset_ids[index]
@@ -46,7 +45,8 @@ static func select_preset(panel: ControlPanel, index: int) -> void:
 	panel._preset_button.select(index) # the dropdown shows the preset that is applied, however it was chosen
 	panel._preset_button.tooltip_text = str(p.get("display_name", id))
 	panel._vehicle_settings = p
-	remember_engine(id)
+	if remember:
+		remember_engine(id)
 
 	# ---- Set every schema-driven control from the preset ----
 	for key in PanelSchema.all_keys():
@@ -76,10 +76,6 @@ static func select_preset(panel: ControlPanel, index: int) -> void:
 			elif key == "intake_display":
 				var label: String = "Velocity stack" if str(value) == "velocity_stack" else "Stock"
 				panel._select_text(option, label)
-			elif key == "exhaust_ir_path":
-				option.select(maxi(IrLibrary.items().find(IrLibrary.label_of(str(value) if value != null else "")), 0))
-			elif key == "live_exhaust_physics":
-				option.select(1 if (value != null and bool(value)) else 0)
 			else:
 				if value != null:
 					panel._select_text(option, str(value))

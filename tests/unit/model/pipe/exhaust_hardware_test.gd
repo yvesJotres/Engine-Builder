@@ -82,6 +82,27 @@ func _init() -> void:
 			"%s: both studs carry a nut" % pipe.name)
 	check(flanges == prim.size(), "every primary got its flange (%d of %d)" % [flanges, prim.size()])
 
+	# Every branch of a merge has to meet the next tube all around its rim.
+	for pipe in layout.pipes:
+		if pipe.feeders.size() < 2:
+			continue
+		for index in pipe.feeders:
+			var inlet: ExhaustLayout.Pipe = layout.pipes[index]
+			var joint := exhaust.get_node_or_null("Joint_" + inlet.name.replace(" ", "")) as MeshInstance3D
+			check(joint != null, "%s: open seam at %s" % [inlet.name, pipe.name])
+			if joint == null:
+				continue
+			var vertices: PackedVector3Array = joint.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for k in Exhaust.SEGMENTS:
+				check(is_equal_approx(vertices[k].distance_to(pipe.pts[0]), inlet.radii[-1]),
+					"%s: joint starts at inlet radius" % inlet.name)
+				check(is_equal_approx(vertices[-1 - k].distance_to(pipe.pts[0]), pipe.radii[0]),
+					"%s: joint reaches outlet radius" % inlet.name)
+
+	var twin := build(spec_of("yamaha_rd350"))[0] as Exhaust
+	check(twin.has_node("Flange_1") and twin.has_node("Flange_2"), "a flange on each expansion chamber")
+	twin.queue_free()
+
 	# ---- a spring either side of every slip joint ----
 	var joints := 0
 	for kind in ["collector", "muffler"]:
@@ -124,7 +145,7 @@ func _init() -> void:
 					best_d = flat.length()
 					best = index
 			var station := float(best) / float(maxi(canister.pts.size() - 1, 1))
-			var radius: float = canister.radii[mini(best, canister.radii.size() - 1)]
+			var radius: float = canister.outer_radii()[mini(best, canister.radii.size() - 1)]
 			var lift: float = hanger.global_position.y - canister.pts[best].y
 			check(best_d < 0.05, "the hanger stands on the canister axis (%.3f units off it)" % best_d)
 			check(station > 0.35 and station < 0.75,

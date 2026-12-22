@@ -39,6 +39,9 @@ double EcuModel::get_qs_cut_time(const EcuSpec &spec, int gear) const {
 	if (profile.empty()) {
 		return spec.quickshifter_cut_time;
 	}
+	if (current_rpm_ <= profile[0][0]) {
+		return profile[0][1] / 1000.0; // below the table: its first cut, not the high-rpm one at its end
+	}
 	for (size_t i = 0; i + 1 < profile.size(); i++) {
 		if (current_rpm_ >= profile[i][0] && current_rpm_ <= profile[i + 1][0]) {
 			double t = (current_rpm_ - profile[i][0]) / (profile[i + 1][0] - profile[i][0]);
@@ -84,7 +87,8 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 		if (blip_timer_ <= 0.0) {
 			blip_active_ = false;
 		}
-		return spec->quickshifter_blip_throttle;
+		overrun_ = false; // the blip has to burn fuel: lift a latched closed-throttle cut
+		return std::max(throttle, spec->quickshifter_blip_throttle);
 	}
 
 	// Speed limiter: closes the throttle at the limit and lets go 2 km/h under it, so the bike holds the limit without chattering
@@ -129,6 +133,9 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 		}
 	}
 
+	const double cycle_s = 120.0 / std::max(rpm, ACTIVE_RPM);
+	rpm_rate_ = (rpm - rpm_mean_) / std::max(cycle_s, dt);
+	rpm_mean_ += rpm_rate_ * dt;
 	// the ECU stays out of the way while the engine is starting and climbing, and only holds the idle once it is running
 	if (!running || throttle > IDLE_THROTTLE || rpm < ACTIVE_RPM) {
 		overrun_ = false;
@@ -155,13 +162,14 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 	bool cut_on_overrun = spec == nullptr || spec->decel_cut;
 	if (cut_on_overrun && rpm > target_rpm * OVERRUN_CUT) {
 		overrun_ = true;
-	} else if (rpm < target_rpm * OVERRUN_RESUME || !cut_on_overrun) {
+	} else if (rpm < target_rpm * OVERRUN_RESUME + std::max(-rpm_rate_, 0.0) * cycle_s * RESUME_LEAD_CYCLES || !cut_on_overrun) {
 		overrun_ = false;
 	}
 	if (overrun_) {
 		// The fuel is cut, so the idle loops hold what they have learned. The proportional term would slam the valve shut
 		// against the huge overrun error; keep the valve where the idle loop left it so the engine can catch when the fuel
 		// returns instead of hunting between the cut and the catch.
+		falling_off_cut_ = true;
 		air_log_ = air_integral_;
 		trim = integral_;
 		return -1.0;
@@ -174,6 +182,15 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 	}
 
 	double error = effective_target - rpm;
+	// Coming down off a blip the speed is still above the target but already bound to fall through it before a new charge can push.
+	// Shutting the valve and retarding the spark there puts out a charge the closed throttle has already half filled with burnt gas,
+	// so the loops hold what they have learned until the fall is caught.
+	falling_off_cut_ = falling_off_cut_ && error < 0.0;
+	if (falling_off_cut_ && rpm + std::min(rpm_rate_, 0.0) * cycle_s * RESUME_LEAD_CYCLES < effective_target) {
+		air_log_ = air_integral_;
+		trim = integral_;
+		return -1.0;
+	}
 	// the idle-air valve: below the target it opens, above it closes. The error is relative to the target, so the loop gains
 	// the same response at a 700 rpm V6 idle and a 1500 rpm four.
 	double error_frac = error / std::max(effective_target, 1.0);
@@ -182,7 +199,7 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 	// start boost: a just-fired engine is well below the idle speed, so the valve opens wide at once, as an ECU's start air does.
 	// It is held to a crank speed the engine cannot sustain on its own: above that the idle loop must do the work, or the boost
 	// and the idle loop fight and the speed hunts between them.
-	if (rpm < START_BOOST_RPM) {
+	if (rpm < effective_target * START_BOOST_FRAC) {
 		air_log_ = std::max(air_log_, START_BOOST_LOG);
 	}
 	// catch: an engine that has fallen well under the target is about to stop firing altogether, and in that state the idle

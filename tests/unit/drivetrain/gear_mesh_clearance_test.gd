@@ -4,7 +4,10 @@ extends SceneTree
 func _init() -> void:
 	await process_frame
 	var failures := 0
-	var combinations: Array[Vector2i] = []
+	var combinations: Array[Vector2i] = [
+		Vector2i(EngineModel.BALANCE_TEETH, EngineModel.IDLER_TEETH),
+		Vector2i(EngineModel.IDLER_TEETH, EngineModel.IDLER_TEETH),
+	]
 	for id in Presets.PRESETS:
 		var spec := EngineSpec.new()
 		for key in Presets.PRESETS[id]:

@@ -23,7 +23,6 @@ func _spec() -> EngineSpec:
 	for key in Presets.PRESETS[PRESET].keys():
 		spec.set(key, Presets.PRESETS[PRESET][key])
 	spec.decel_cut = true # stock closed-throttle fuel cut
-	spec.overrun_pop = false
 	spec.launch_control = false
 	return spec
 

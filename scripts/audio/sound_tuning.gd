@@ -5,11 +5,9 @@ extends RefCounted
 # file (render_sound.gd tuning=1), so a render is exactly what the owner tuned by ear.
 
 static var PATH := "user://sound_tuning.json" # a test points it at an empty file so the owner's saved tuning cannot change its result
-const IR_KEY := "exhaust_ir_path" # the picker's choice: a path, not a number, so it is kept beside the numeric keys
-const IrLibrary := preload("res://scripts/audio/ir_library.gd")
 const KEYS: Array[String] = [
-	"sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_rasp", "sound_intake",
-	"sound_mic_exhaust_m", "sound_mic_engine_m", "sound_ir_amount", "sound_tone_low_db", "sound_tone_high_db",
+	"sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_intake",
+	"sound_mic_exhaust_m", "sound_mic_engine_m",
 ]
 
 
@@ -39,10 +37,6 @@ static func save(preset_id: String, spec: EngineSpec, path: String = PATH) -> vo
 		# "tuned" means different from what the panel loads for this preset (its own snd_* value, else the PanelSchema default), which is not EngineSpec's default
 		if absf(value - _default_of(key, preset_id)) > 1.0e-6:
 			changed = true
-	entry[IR_KEY] = spec.exhaust_ir_path
-	var preset_ir: String = str((Presets.PRESETS.get(preset_id, {}) as Dictionary).get(IR_KEY, ""))
-	if spec.exhaust_ir_path != preset_ir:
-		changed = true
 	if changed:
 		all[preset_id] = entry
 	elif all.has(preset_id):
@@ -68,9 +62,6 @@ static func apply(preset_id: String, spec: EngineSpec, path: String = PATH) -> i
 		if values.has(key):
 			spec.set(key, float(values[key]))
 			count += 1
-	if values.has(IR_KEY):
-		spec.exhaust_ir_path = str(values[IR_KEY])
-		count += 1
 	return count
 
 
@@ -82,8 +73,4 @@ static func restore(panel: ControlPanel, preset_id: String, path: String = PATH)
 		if values.has(key) and panel._controls.has(key):
 			panel._set_quiet(panel._controls[key], float(values[key]))
 			count += 1
-	if values.has(IR_KEY) and panel._controls.has(IR_KEY):
-		var option: OptionButton = panel._controls[IR_KEY]
-		option.select(maxi(IrLibrary.items().find(IrLibrary.label_of(str(values[IR_KEY]))), 0))
-		count += 1
 	return count

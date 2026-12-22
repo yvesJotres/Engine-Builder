@@ -27,6 +27,8 @@ var credits_button: Button
 var quit_button: Button
 var credits_dialog: AcceptDialog
 var options_dialog: AcceptDialog
+var _accuracy_option: OptionButton
+var _custom_accuracy: SpinBox
 var _margin: MarginContainer
 var _column: VBoxContainer
 var _title: Label
@@ -274,6 +276,32 @@ func _build_options() -> void:
 	quality.select(clampi(int(_setting("quality", 0 if OS.has_feature("mobile") else 1)), 0, 1))
 	quality.item_selected.connect(func(i: int) -> void: _save_setting("quality", i))
 	box.add_child(quality)
+	var accuracy_label := Label.new()
+	accuracy_label.text = "Physics steps per second"
+	box.add_child(accuracy_label)
+	var accuracy := OptionButton.new()
+	PauseMenu.populate_accuracy_options(accuracy)
+	accuracy.custom_minimum_size = Vector2(0, 44)
+	accuracy.select(clampi(int(_setting("accuracy", 1)), 0, PauseMenu.PHYSICS_RATES.size()))
+	box.add_child(accuracy)
+	_accuracy_option = accuracy
+	var custom_accuracy := PauseMenu.make_custom_rate_spinbox(int(_setting("physics_steps_custom", PauseMenu.DEFAULT_CUSTOM_PHYSICS_RATE)))
+	custom_accuracy.visible = accuracy.selected == PauseMenu.PHYSICS_RATES.size()
+	box.add_child(custom_accuracy)
+	_custom_accuracy = custom_accuracy
+	accuracy.item_selected.connect(func(i: int) -> void:
+		_save_setting("accuracy", i)
+		custom_accuracy.visible = i == PauseMenu.PHYSICS_RATES.size()
+		if custom_accuracy.visible:
+			_save_setting("physics_steps_custom", int(custom_accuracy.value)))
+	custom_accuracy.value_changed.connect(func(v: float) -> void:
+		_save_setting("physics_steps_custom", int(v))
+		if accuracy.selected != PauseMenu.PHYSICS_RATES.size():
+			accuracy.select(PauseMenu.PHYSICS_RATES.size())
+			_save_setting("accuracy", PauseMenu.PHYSICS_RATES.size()))
+	options_dialog.confirmed.connect(func() -> void:
+		if custom_accuracy.visible:
+			custom_accuracy.apply())
 	var sound := CheckBox.new()
 	sound.text = "Sound"
 	sound.button_pressed = bool(_setting("sound", true))

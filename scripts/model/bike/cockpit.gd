@@ -4,15 +4,13 @@ extends RefCounted
 # The steering head and the rider's controls: yokes, stem nut, clip-ons, grips, levers and the lever perch.
 # Every builder that adds nodes takes the node it draws into as `host`.
 
-const FORK_LEG_OFFSET := BikeChassis.FORK_LEG_OFFSET # the bar clamps to the fork tube
 const BAR_END_X := 4.05 # where the bar ends, out from the centre line: 700 mm across between the grips
 const BAR_END_Z := -1.90 # and this far behind the steering head, swept back over the tank as clip-ons are
 const BAR_RADIUS := 0.10 # 20 mm tube
 const GRIP_LENGTH := 1.20 # 120 mm of grip
 const GRIP_RADIUS := 0.15 # 30 mm across, the usual grip size
 const LEVER_LENGTH := 1.70 # 170 mm lever
-const LEVER_PIVOT_OFFSET := Vector3(0.0, 0.0, 0.20)
-const FORK_TUBE_RADIUS := 0.09 # the upper leg the yokes grip, 36 mm across # the pivot sits 20 mm forward of the bar, as a radial master's does
+const LEVER_PIVOT_OFFSET := Vector3(0.0, 0.0, 0.26) # far enough ahead that a lever pulled right in still clears the grip
 
 
 # Every side word in the model is the RIDER's side, and the bike faces +Z, so world -X is the rider's RIGHT and world +X
@@ -24,8 +22,8 @@ static func _rider_tag(side: float) -> String:
 
 
 static func clip_on(host: Node3D, head: Vector3, side: float) -> Array:
-	var leg_x: float = host._front_half + FORK_LEG_OFFSET
-	var start := head + Vector3(side * leg_x, 0.26, -0.16) # on the fork tube, where the clamp is
+	var ends := BikeForks.leg(host, side)
+	var start := BikeForks.at_height(ends[0], ends[1], head.y + 0.26) # on the fork tube, where the clamp is
 	var finish := head + Vector3(side * BAR_END_X, 0.14, BAR_END_Z)
 	var dir := (finish - start).normalized()
 	return [start, finish, dir, finish - dir * GRIP_LENGTH] # start, end, direction, where the grip begins
@@ -40,42 +38,29 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 	var cockpit := Node3D.new()
 	cockpit.name = "Cockpit"
 	host.add_child(cockpit)
-	var leg_x: float = host._front_half + FORK_LEG_OFFSET
-	# the two yokes: castings that pinch both fork tubes and carry the steering stem between them
-	for item in [["TopYoke", Vector3(2.0 * leg_x + 0.34, 0.16, 0.46), Vector3(0.0, 0.44, -0.16), alu],
-			["BottomYoke", Vector3(2.0 * leg_x + 0.22, 0.14, 0.40), Vector3(0.0, 0.10, -0.20), alu]]:
-		var yoke := MeshInstance3D.new()
-		yoke.name = item[0]
-		var slab := BoxMesh.new()
-		slab.size = item[1]
-		yoke.mesh = slab
-		yoke.material_override = item[3]
-		yoke.position = head + item[2]
-		cockpit.add_child(yoke)
+	var parts: BikeRunningGear = host._running_gear
+	var top_radius := parts.fork_top_radius()
+	BikeForks.add_yoke(host, cockpit, "TopYoke", BikeForks.TOP_YOKE, 0.16, alu)
+	BikeForks.add_yoke(host, cockpit, "BottomYoke", BikeForks.LOWER_YOKE, 0.14, alu)
 	# The fork clamps: the bosses each tube actually passes through, with pinch bolts on the front face. A yoke slab on
 	# its own grips nothing - a real triple clamp has a bored boss per leg with a bolt through the split.
-	var front: Vector3 = host._front_wheel.position # local, not global: this runs before the wheel is in the tree
-	for item in [["Top", 0.44, -0.16, 0.30], ["Bottom", 0.10, -0.20, 0.26]]:
+	for item in [["Top", BikeForks.TOP_YOKE, 0.30], ["Bottom", BikeForks.LOWER_YOKE, 0.26]]:
 		for side in [-1.0, 1.0]:
 			var tag := _rider_tag(side)
-			var fork_bottom := front + Vector3(side * leg_x, 0.0, 0.0)
-			var fork_top := head + Vector3(side * leg_x, 0.5, -0.14)
-			var leg_axis := (fork_top - fork_bottom).normalized()
-			# on the leg itself at the yoke's height, rather than at the yoke's own z: the leg slants, so a clamp placed
-			# by z alone floats off the tube by 35 mm at the top and 165 mm at the bottom
-			var t: float = clampf((head.y + item[1] - fork_bottom.y) / (fork_top.y - fork_bottom.y), 0.0, 1.0)
+			var ends := BikeForks.leg(host, side)
+			var leg_axis := (ends[1] - ends[0]).normalized()
 			var clamp_node := Node3D.new()
 			clamp_node.name = "ForkClamp%s%s" % [item[0], tag]
-			clamp_node.position = fork_bottom.lerp(fork_top, t)
+			clamp_node.position = BikeForks.at_height(ends[0], ends[1], head.y + item[1])
 			clamp_node.quaternion = Quaternion(Vector3.UP, leg_axis) # bored along the leg, not along world up
 			cockpit.add_child(clamp_node)
-			var bore_radius: float = FORK_TUBE_RADIUS
+			var bore_radius := top_radius
 			var boss := MeshInstance3D.new()
 			boss.name = "Boss"
 			var boss_mesh := CylinderMesh.new()
 			boss_mesh.top_radius = bore_radius + 0.10
 			boss_mesh.bottom_radius = bore_radius + 0.10
-			boss_mesh.height = item[3]
+			boss_mesh.height = item[2]
 			boss_mesh.radial_segments = 16
 			boss.mesh = boss_mesh
 			boss.material_override = alu
@@ -92,44 +77,48 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 				bolt.mesh = bolt_mesh
 				bolt.material_override = steel
 				bolt.rotation.x = PI * 0.5 # the bolt runs through the clamp face, across the leg
-				bolt.position = Vector3(0.0, (0.5 - float(bolt_index)) * item[3] * 0.28, bore_radius + 0.11)
+				bolt.position = Vector3(0.0, (0.5 - float(bolt_index)) * item[2] * 0.28, bore_radius + 0.11)
 				clamp_node.add_child(bolt)
 	# the steering stem nut, sitting proud in the middle of the top yoke
 	var stem := MeshInstance3D.new()
 	stem.name = "SteeringStemNut"
 	var stem_mesh := CylinderMesh.new()
-	stem_mesh.top_radius = 0.09
-	stem_mesh.bottom_radius = 0.09
+	stem_mesh.top_radius = 0.17
+	stem_mesh.bottom_radius = 0.17
+	stem_mesh.radial_segments = 6
 	stem_mesh.height = 0.10
 	stem.mesh = stem_mesh
 	stem.material_override = steel
-	stem.position = head + Vector3(0.0, 0.55, -0.16)
+	stem.transform = Transform3D(BikeForks.leg_basis(BikeForks.leg(host, 0.0)), BikeForks.steer_point(host, BikeForks.TOP_YOKE + 0.11))
 	cockpit.add_child(stem)
 	# one clip-on per fork tube: a clamp round the tube, a bar swept back and in, a grip on the end and a lever perch
 	for side in [-1.0, 1.0]:
 		var tag := _rider_tag(side)
+		var bar := clip_on(host, head, side)
+		var ends := BikeForks.leg(host, side)
+		var fork_axis := (ends[1] - ends[0]).normalized()
 		var cap := MeshInstance3D.new()
 		cap.name = "ForkCap" + tag
 		var cap_mesh := CylinderMesh.new()
-		cap_mesh.top_radius = 0.12
-		cap_mesh.bottom_radius = 0.12
+		cap_mesh.top_radius = top_radius + 0.03
+		cap_mesh.bottom_radius = top_radius + 0.03
 		cap_mesh.height = 0.08
 		cap.mesh = cap_mesh
 		cap.material_override = steel
-		cap.position = head + Vector3(side * leg_x, 0.57, -0.14)
+		cap.position = ends[1] + fork_axis * 0.05
+		cap.quaternion = Quaternion(Vector3.UP, fork_axis)
 		cockpit.add_child(cap)
-		var clamp := MeshInstance3D.new()
-		clamp.name = "ClipOnClamp" + tag
+		var clip_clamp := MeshInstance3D.new()
+		clip_clamp.name = "ClipOnClamp" + tag
 		var clamp_mesh := CylinderMesh.new()
-		clamp_mesh.top_radius = 0.16
-		clamp_mesh.bottom_radius = 0.16
+		clamp_mesh.top_radius = top_radius + 0.07
+		clamp_mesh.bottom_radius = top_radius + 0.07
 		clamp_mesh.height = 0.16
-		clamp.mesh = clamp_mesh
-		clamp.material_override = steel
-		clamp.position = head + Vector3(side * leg_x, 0.26, -0.16)
-		clamp.rotation.z = PI * 0.5 # a collar round the tube, so its bore runs across the bike
-		cockpit.add_child(clamp)
-		var bar := clip_on(host, head, side)
+		clip_clamp.mesh = clamp_mesh
+		clip_clamp.material_override = steel
+		clip_clamp.position = bar[0]
+		clip_clamp.quaternion = Quaternion(Vector3.UP, fork_axis)
+		cockpit.add_child(clip_clamp)
 		var bar_start: Vector3 = bar[0]
 		var bar_end: Vector3 = bar[1]
 		var bar_dir: Vector3 = bar[2]
@@ -189,7 +178,7 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		perch.name = "LeverPerch" + tag
 		perch.position = grip_from - bar_dir * 0.12 + LEVER_PIVOT_OFFSET
 		cockpit.add_child(perch)
-		# the pivot bolt itself, so the lever visibly hangs off something
+		# the pivot bolt itself, so the lever visibly hangs off something (the clutch lever's comes with its perch, in control_lines.gd)
 		var bolt := MeshInstance3D.new()
 		bolt.name = "PivotBolt"
 		var bolt_mesh := CylinderMesh.new()
@@ -199,14 +188,19 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		bolt.mesh = bolt_mesh
 		bolt.material_override = steel
 		bolt.position = perch.position
-		cockpit.add_child(bolt)
+		if side < 0.0:
+			cockpit.add_child(bolt)
+		else:
+			bolt.free()
 		var pivot := Node3D.new()
 		pivot.name = ("FrontBrakeLever" if side < 0.0 else "ClutchLever")
 		pivot.position = perch.position
 		cockpit.add_child(pivot)
-		var blade_end: Vector3 = bar_dir * LEVER_LENGTH + Vector3(0.0, -0.02, 0.0)
+		# at rest the blade stands open by the whole swing, so that pulled right in it lies along the bar, not through the grip
+		var open_dir := bar_dir.rotated(Vector3.UP, -side * host.LEVER_TRAVEL)
+		var blade_end: Vector3 = open_dir * LEVER_LENGTH + Vector3(0.0, -0.02, 0.0)
 		BikeChassis.add_member(pivot, "Blade", Vector3.ZERO, blade_end, 0.035, steel)
-		BikeChassis.add_member(pivot, "Ball", blade_end, blade_end + bar_dir * 0.10, 0.06, steel)
+		BikeChassis.add_member(pivot, "Ball", blade_end, blade_end + open_dir * 0.10, 0.06, steel)
 		if side < 0.0:
 			host._brake_lever = pivot
 		else:

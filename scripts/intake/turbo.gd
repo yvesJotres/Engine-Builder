@@ -48,8 +48,8 @@ static func compressor_geometry(omega: float, m_total: float, spec: EngineSpec, 
 
 # Advances the geometry compressor: shaft energy 1/2 I omega^2 changes by (turbine power - compressor power) dt.
 static func update_geometry(air: EngineAir, dt: float, spec: EngineSpec, m_dot_engine: float) -> void:
-	air._flow_avg += (m_dot_engine - air._flow_avg) * (1.0 - exp(-dt / FLOW_AVG_TIME))
-	var m_flow: float = air._flow_avg
+	air.compressor_flow_avg += (m_dot_engine - air.compressor_flow_avg) * (1.0 - exp(-dt / FLOW_AVG_TIME))
+	var m_flow: float = air.compressor_flow_avg
 	var omega: float = air.compressor_speed_rpm * TAU / 60.0
 	var c := compressor_geometry(omega, m_flow, spec, EngineAir.T0, EngineAir.P0)
 	var p_comp: float = c["flow"] * c["work"]
@@ -93,8 +93,8 @@ static func update_map(air: EngineAir, dt: float, spec: EngineSpec, m_dot_engine
 	var P_in: float = EngineAir.P0
 
 	# Corrected flow from engine demand
-	air._flow_avg += (m_dot_engine - air._flow_avg) * (1.0 - exp(-dt / FLOW_AVG_TIME))
-	var m_flow: float = air._flow_avg
+	air.compressor_flow_avg += (m_dot_engine - air.compressor_flow_avg) * (1.0 - exp(-dt / FLOW_AVG_TIME))
+	var m_flow: float = air.compressor_flow_avg
 	var corr_flow = air.compressor_map.correct_flow(m_flow, T_in, P_in)
 
 	# Current corrected speed

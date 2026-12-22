@@ -43,6 +43,7 @@ var _peak := 0.0 # highest throttle within the last LIFT_WINDOW
 var _peak_age := 0.0 # seconds since _peak was set
 var _cooldown := 0.0 # seconds until another blow-off is allowed
 var _blades := DEFAULT_BLADES # compressor wheel blades, from the spec
+var _flutter_boost := WASTEGATE_BOOST # boost above which this engine's wastegate flutters, from the spec
 
 var _spool_k := 1.0 - exp(-1.0 / (RATE * SPOOL_TIME)) # per-sample smoothing factor
 var _chirp_len := int(CHIRP_LEN * RATE)
@@ -62,6 +63,12 @@ func _init() -> void:
 
 func configure(spec: EngineSpec) -> void:
 	_blades = maxf(spec.turbo_blade_count, 1.0)
+	if spec.wastegate_type == "none":
+		_flutter_boost = INF
+	elif spec.wastegate_pressure_ratio > 1.0:
+		_flutter_boost = spec.wastegate_pressure_ratio * 0.98 # a boost held at the gate's own pressure only approaches it
+	else:
+		_flutter_boost = WASTEGATE_BOOST
 	reset()
 
 
@@ -106,7 +113,7 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 	if _peak - c.throttle > LIFT_DROP and c.boost_ratio > BLOW_BOOST and _cooldown <= 0.0:
 		_blow_env = BLOW_AMP * target
 		_cooldown = BLOW_COOLDOWN
-	var flutter := c.boost_ratio > WASTEGATE_BOOST
+	var flutter := c.boost_ratio > _flutter_boost
 
 	for i in frames:
 		_spool += (target - _spool) * _spool_k

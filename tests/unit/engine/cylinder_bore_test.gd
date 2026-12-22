@@ -31,6 +31,16 @@ func _init() -> void:
 		for hole in barrel.find_children("CylinderBore*", "CSGCylinder3D", false, false):
 			var x: float = hole.position.x
 			assert(not intersects(mesh, Vector3(x, half_height, 0), Vector3(x, -half_height, 0)))
+			# Probe the actual jacket between its two full-width flanges.
+			var bore := spec.bore_mm * Units.MM_TO_SCENE
+			for side in ([-1.0, 1.0] if spec.casting_profile == "ribbed_primary" else []):
+				var start := Vector3(x, 0, side * bore * 0.57)
+				var outside := Vector3(x, 0, side * bore * 0.61)
+				assert(not intersects(mesh, start, outside))
+				assert(intersects(mesh, Vector3(x, 0, side * bore * 0.52), start))
+				for end in [-1.0, 1.0]:
+					var offset: Vector3 = Vector3.UP * end * (casting.size.y * 0.5 - bore * 0.05)
+					assert(intersects(mesh, start + offset, outside + offset))
 			var metal_x := x + spec.bore_mm * Units.MM_TO_SCENE * 0.55
 			assert(intersects(mesh, Vector3(metal_x, half_height, 0), Vector3(metal_x, -half_height, 0)))
 		var gasket_names := ["HeadGasket0"] if id == "honda_cbr150r" else ["InlineHeadGasket", "InlineCylinderBaseGasket"]

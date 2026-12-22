@@ -24,10 +24,14 @@ public:
 	void build(const Dictionary &layout);
 	double port_pressure(int cylinder_index) const;
 	double port_temperature(int cylinder_index) const;
+	double port_incident(int cylinder_index) const;
+	double port_impedance(int cylinder_index) const;
 	void apply_valve(int cylinder_index, double mdot, double power);
 	void add_energy(int cylinder_index, double joules);
 	void mark_unlit(int cylinder_index, double charge_kg, double q_per_kg);
 	double unlit_kg() const;
+	double max_wall_temperature() const;
+	void set_wall_temperature(double kelvin);
 	double burned_j() const;
 	double vented_kg() const;
 	void set_flame_speed(double v);
@@ -36,6 +40,7 @@ public:
 	PackedFloat32Array take_flow();
 	void advance(double dt);
 	void set_record_audio(bool record);
+	bool has_packing() const { return true; } // a marker: this library knows a packed silencer
 };
 
 } // namespace godot

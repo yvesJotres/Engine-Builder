@@ -1,19 +1,113 @@
 # Sound layers: physical basis and status
 
-The procedural sound is a set of layers added under the exhaust. Each layer is now driven by the engine's
-geometry, running state or a per-preset hardware field instead of a single hardcoded number. Defaults are
-documented estimates; a preset can override any field.
+## Live exhaust rendering (2026-12-18)
+
+The game feeds the mass flow and energy from every exhaust valve to the native one-dimensional gas solver.
+It advances pressure, velocity and temperature through the current pipe layout each gas step. The solver
+samples total outlet volume flow at 44.1 kHz. After filtering out standing flow, the mixer estimates
+pressure at 1.8 m from the change in flow using `p = rho * dQ/dt / (4 pi r)`. Local lip noise depends on
+outlet area and flow. Backfire energy enters the pipes once. The mixer adds the intake, starter, mechanical
+and other procedural layers. The dashboard reads source pressure before digital playback gain.
+
+The starter has its own playback gain of 0.95. Engine gain rises from 1 to 14 when combustion catches
+and eases to 4.5 during fuel cut. An 18 ms smoothing time avoids gain jumps. Compression based on the
+running engine's mean square limits sustained loud signals without letting the starter suppress the engine.
+After tone adjustment and DC rejection, the soft ceiling of 0.68 leaves room for +3 dB near the camera.
+These playback estimates apply across presets and do not affect the gas solver.
+
+Every engine breathes against the waves in its own pipes, and the sound is what leaves the same pipes. The solver
+keeps running with sound muted, because it also sets the torque.
+The WAV export uses the same geometry and signal path with a fixed 3,600 Hz physics clock.
+
+The main thread feeds Godot's generator in blocks of up to 512 frames. Desktop playback starts with
+2,560 frames of silence (58.0 ms), plus the audio backend's own latency. The headless Dummy driver gets
+another 4,096 frames for its larger reads. Catch-up work is capped at 2,048 samples and a 4 ms budget checked
+between blocks. The input queue tolerates one missed block. Beyond 4,096 frames it drops older input and counts it in `dropped_frames`.
+Performance depends on the machine and physics rate.
+
+The [stock ZX-25R SE comparison](zx25r_se_stock_sound.md) measures the live gas path against two phone recordings.
+Use `py -3.12 tools/diagnostics/audio_lab/check_stock_sound.py --live` on Windows to include a real-time mixer capture.
+
+The old IR picker and blend are retired. Playback ignores legacy preset and tuning fields. Recording-derived
+filters and the transfer-matrix model remain available for historical comparisons only. Earlier measurements
+below describe the signal path in use on their dates and do not establish accuracy for the live gas model.
+
+## Exhaust pulse texture against the phone recordings (2026-12-17)
+
+The original idle had an audible tick on every exhaust pulse. Its average spectrum could look close while the
+noise between pulses almost disappeared. The table measures that gap at 2,400 physics steps/s, 44.1 kHz audio,
+live solver, panel defaults. **Swing** is the difference between the 95th and 20th percentiles of 1–6 kHz power
+in 88-sample windows, in dB. **Spectral error** is the RMS level difference in five octave bands from 125 Hz
+through 4 kHz, each clip relative to its loudest band. These measurements exclude absolute phone loudness.
+
+| Recording | Real swing | Original | Revised | Spectral error, original → revised |
+|---|---:|---:|---:|---:|
+| Ninja 300 exhaust idle | 9.9 | 17.0 | 10.0 | 2.2 → 2.3 dB |
+| Ninja 300 engine idle | 7.7 | 8.2 | 8.2 | 2.3 → 2.3 dB |
+| Ninja 300 light rev | 9.5 | 19.9 | 15.1 | 2.0 → 1.7 dB |
+| CBR150R K45R idle | 15.3 | 30.3 | 17.1 | 4.3 → 3.0 dB |
+| CBR150R K45R second take | 16.4 | 30.3 | 17.1 | 6.7 → 5.2 dB |
+
+### What changed
+
+- Removing the edge alone increased Ninja idle swing to 21.5 dB. Removing rasp gave 18.4 dB.
+  The old noise amplitude was proportional to instantaneous signed flow. Now `ExhaustSound.excite()`
+  averages squared flow with an estimated 8 ms time constant, then multiplies the existing colored noise by
+  the square root of that power. The deterministic flow and edge stay separate. Fresh samples are required
+  for noise, and a stall clears the state. The seven matched RPM logs were byte-identical across the edit.
+- The CBR's original 0.2 rasp setting left swing at 21.8 dB after this change. At 0.4 it fell to 17.1 dB.
+  At 0.6 the high band lost too much impact (raw kurtosis 7.7 versus 12.9 in Cbr). The K45R audio preset
+  therefore uses 0.4. Saved user settings still take precedence. The two existing FIR files are unchanged.
+- The 64-tap script fallback previously took the nearly silent beginning of both 2,048-tap recording-derived
+  filters. Both peak at tap 1,024. The fallback now centers on the strongest tap and normalizes just that
+  window. It loses delay and tail detail. Native playback still convolves the full 2,048 taps.
+- A 5 Hz high-pass after the soft clip and effects removes offset introduced by the mix. All seven matched
+  six-second renders passed `tools/wav_spectrogram.py`. Extra six-second R1M idle (2,400 steps/s) and K45R
+  idle (1,200 steps/s) had mean samples of −0.000135 and −0.000136, over the 0.0001 absolute limit.
+  The same tests at 12 s gave −0.000043 and −0.000057. No peak clipped.
+
+### Reproduction and remaining differences
+
+Use `tools/diagnostics/audio_lab/render_sound.gd` with `panel=1 physics_hz=2400 solver=live seconds=6`.
+For the exhaust idle and light rev use `preset=kawasaki_ninja_300 mic_exhaust=0.5 mic_engine=0.95`.
+Use `profile=idle` or `profile=follow` with the track from `eval_match.sh`. For the engine idle
+replace the mic distances with `mic=engine_side`. For the single use `preset=honda_cbr150r_k45r` and the same
+exhaust distances, an estimate because the phone position is unknown. Run from the project root with the
+recordings in `reference_sounds/my_recordings` and the four renders named as below.
+
+```powershell
+py -3.12 tools/diagnostics/audio_lab/match_report.py --idle-ex ninja.wav --idle-eng engine.wav --rev rev.wav --cbr-idle cbr.wav
+```
+
+The existing composite score in `similarity.py` improved on Ninja exhaust idle (68.6 → 80.5), engine idle
+(69.6 → 70.2), Cbr (63.2 → 83.9) and Cbr2 (73.3 → 78.5). It fell on light rev (80.0 → 71.0).
+The light-rev recording has occasional strong bursts, including one at 0.31 s. Its whole-window raw high-band
+kurtosis is 17.8, versus 16.1 originally and 9.5 now. Most individual pulses are much smoother. The source
+of those bursts is uncertain. These scores describe the signals, not a listener's rating of realism.
+
+Next checks, in order:
+
+1. Isolate the short spikes that still depend on the solver rate. At 28,800 steps/s, K45R idle raw high-band
+   kurtosis fell from 83.6 to 48.0, still far above both recordings (12.9 and 17.7). Compare the raw blowdown,
+   post-IR signal and mechanical bus at equal RPM before adding more brightness.
+2. Separate engine radiation from tailpipe noise with fixed-position recordings. Cbr and Cbr2 are still
+   4.6 and 9.0 dB stronger than the revised render in the 1–2 kHz octave. Both have idle peaks near 1.17 kHz.
+   The Vario's 26–30 s segment has only 8.0 dB of swing, so its texture is a poor substitute for the CBR.
+3. Keep key-on sound separate from crank-driven layers. The two CBR takes have tones at 3,144 and 3,152 Hz
+   before the engine starts, with harmonics near 6.3 and 9.45 kHz. Check their timing against the ignition
+   switch. For loaded and high-RPM sound, collect a synchronized rev and throttle trace with fixed mic gain.
+   These idle and light-rev comparisons cannot validate the top end.
 
 ## Layers
 
 | Layer | Physical source | Formula / behaviour | Status |
 |---|---|---|---|
 | Valvetrain | Poppet valve seat impact and cam-chain rattle | Each valve event at its real intake/exhaust open and close angle, per cylinder, from `SoundContext.cylinder_phase_deg`, is an impulse into three damped resonators (the head's modes), so the sound is linear in the events. The impulse size is the valve's speed through the 0.050 inch checking lift (from the engine's own lift curve), which goes with rpm, times the valves seating together; it rises with rpm up to the redline. Chain rattle remains a separate noise texture. | Resonator frequencies (1.5, 2.45, 4 kHz) and ring time (1 ms) are estimates; the absolute level is one anchor constant (`ANCHOR`), matched to the previous model's rms at 12000 rpm on the ZX-25R, not derived. The rise of impact with valve speed is physical reasoning, not checked against a recording. Per-bike chain tension is not measured |
-| Mechanical | Primary gear mesh, bearing/structure rumble, 2nd-order torsional harmonic | Mesh `rpm/60 * primary_crank_teeth`, a tone plus its 2nd harmonic (periodic forcing); fixed 400 Hz structure mode excited by rpm-scaled noise; primary whine has a load floor. The per-tooth noise click was removed: a gear mesh is periodic forcing, so noise on every tooth had no physical basis, and it was the idle hiss (it doubled the share of energy above 1 kHz in the ZX-25R idle). | ZX25R uses 30T (87/30); other tooth counts are defaults. The rumble's rpm^0.7 scaling, the 400 Hz mode and the load floor are by-ear estimates |
+| Mechanical | Reciprocating inertia shake, block structure mode, primary gear mesh, 2nd-order torsional harmonic | Shake: each cylinder's `m r w^2 (cos t + (r/l) cos 2t)` from `EngineSpec.reciprocating_kg()`, stroke and rod ratio, summed at the cylinders' own crank offsets, so the engine's balance (inline-4: 2nd order only) and the rpm-squared growth come from the geometry; it does not follow load or fuel, so it stays on the overrun. It drives the fixed 400 Hz structure mode. Mesh `rpm/60 * primary_crank_teeth`, a tone plus its 2nd harmonic, with a load floor. The old rpm^0.7 white-noise rumble was removed (2026-12-20): it had no physical source and was the hiss heard on a closed-throttle overrun. | ZX25R uses 30T (87/30); other tooth counts are defaults. The radiated level per newton (`RUMBLE_GAIN`, `RUMBLE_RESONANCE_GAIN`) is anchored so the ZX-25R's mean level over 4,000-16,000 rpm equals the old rumble's, not measured. The 400 Hz mode and the whine load floor are by-ear estimates. A V engine's bank angle is not resolved (one axis) |
 | Driveline | Gearbox mesh, chain link impacts, gear-change clunk, dry-clutch rattle | Gear mesh `(rpm/primary_ratio)/60 * gearbox_input_teeth`; chain `wheel_rps * rear_sprocket_teeth`; rattle only when `dry_clutch`. | Tooth counts and clutch type are defaults unless the preset sets them |
 | Turbo | Compressor blade-pass tone, wastegate flutter, diverter blow-off | `compressor_speed_rpm/60 * turbo_blade_count`; boost sets the level. Only for a turbo, not a blower. | Uses the simulated shaft speed; map-less engines use a documented fallback |
-| Supercharger | Roots lobe mesh or centrifugal impeller blade pass, plus drive-gear mesh | Roots `rpm/60 * drive_ratio * lobes`; centrifugal `rpm/60 * drive_ratio * blades`; optional two-speed shift and gear tone. | H2R is centrifugal, two-speed (drive ratios estimated); no wastegate/blow-off |
-| Starter | Commutator segment brush ring, pinion rattle, compression modulation, relay click | Segment rate `rpm/60 * starter_reduction * starter_segments`; one pinion burst per crank turn; compression cycles per cylinder. | Reduction and segment count are per-spec; defaults remain estimates |
+| Supercharger | Roots lobe mesh or centrifugal impeller blade pass, plus drive-gear mesh | Roots `rpm/60 * drive_ratio * lobes`; centrifugal `rpm/60 * drive_ratio * blades`; gear tone. A partial fades out between 0.40 and 0.45 of the sample rate, so none folds back as a false tone. | H2R is centrifugal, one 9.2 ratio and 12 blades (Kawasaki press kit); no wastegate/blow-off |
+| Starter | Relay, brush impacts, housing resonance and gear chatter | Segment rate follows the rotor speed referred to the crank times reduction and segment count, divided by 60. The one-way clutch load drives gear vibration on sequential starts. | The ZX-25R SE uses the rotor model. Other presets approximate speed from crank rpm capped at free speed. |
 | Dynamo | Alternator rotor pole/slot passing | `rpm/60 * alternator_drive_ratio * alternator_poles` | Default is crank-mounted 1:1, 12 poles; per-bike poles are estimates |
 | Knock | Bore-direction combustion resonance | `f1 = 900000 / (PI * 0.5 * bore_mm)` Hz; `f2 = 1.58 * f1`; per-engine override. | 50 mm ZX25R ~11.46 kHz; 81 mm Panigale ~7.07 kHz |
 | Electric compressor | Electric compressor blade pass | `compressor_speed_rpm/60 * compressor_blade_count` in `EngineSound`; load-based pitch is only a fallback. | Uses the simulated shaft speed |
@@ -23,7 +117,7 @@ documented estimates; a preset can override any field.
 `EngineSpec` adds `primary_crank_teeth`, `gearbox_input_teeth`, `rear_sprocket_teeth`,
 `alternator_drive_ratio`, `alternator_poles`, `starter_reduction`, `starter_segments`,
 `turbo_blade_count`, `compressor_blade_count`, `supercharger_type`, `supercharger_drive_ratio`,
-`supercharger_high_drive_ratio`, `supercharger_shift_rpm`, `supercharger_lobes`,
+`supercharger_rated_rpm`, `supercharger_lobes`,
 `supercharger_blades`, `supercharger_gear_teeth`, `dry_clutch` and
 `knock_frequency_hz`. They are optional; defaults preserve the old sound except where a formula was
 clearly wrong.
@@ -37,18 +131,12 @@ clearly wrong.
 - Valve event timing comes from the EngineSpec cam fields, the same ones the cylinder model uses.
 
 
-## Exhaust body
+## Exhaust verification
 
-The convolution impulse response is no longer shared between stock bikes. `EngineSound._load_ir()` takes the
-recorded base (`mild_exhaust.wav` with a muffler, `sharp_01.wav` without) and runs it through
-`ExhaustIr.modify()`, which adds early reflections, quarter-wave pipe resonances and a displacement-dependent
-diffuse tail from the actual `ExhaustLayout` and engine spec. The result is cached by base path plus a full
-pipe-geometry/spec fingerprint.
-
-This is a geometry-derived body, not a measured impulse response. A measured per-bike IR still wins through
-`EngineSpec.exhaust_ir_path`. Per-engine exhaust bodies are verified by
-`tests/unit/audio/exhaust_ir_test.gd` and the CBR150R/ZX25R/R1M exhaust-only renders in
-`tools/diagnostics/out/audio/`.
+`tests/unit/audio/live_tail_test.gd` isolates the simulated tail. It checks sample counts, combustion,
+geometry, both coupling modes, a two-stroke and silence without flow. `tests/unit/audio/ir_picker_test.gd`
+checks sample equality with and without legacy IR settings. Use `tools/diagnostics/audio_lab/live_capture.gd`
+to check the real-time mixer for missed reads and discarded frames.
 
 ## Known estimates
 
@@ -193,9 +281,9 @@ clicky and the body low-pass is a gentle 1-pole; softening it is a shared-filter
 change that needs a Ninja IR rebuild (the +13 dB at 150 Hz line is still unproven).
 Both are filed as follow-up, not forced here. `win3` is unstable and was not tuned on.
 
-### Exhaust IR picker (2026-11-17)
+### Retired exhaust IR picker (2026-11-17)
 
-The Sound tab has an `Exhaust IR` picker: `Automatic (from the pipes)` or any WAV in `res://assets/ir` (`scripts/audio/ir_library.gd` lists them; drop a 16-bit 44.1 kHz WAV there and it appears). The choice writes `EngineSpec.exhaust_ir_path` and takes effect while the engine runs (`EngineSound.apply_levels` reloads the IR when the path changes); a chosen IR plays wet only with the unit-energy gain, Automatic keeps the old mix. The preset's own `exhaust_ir_path` is what the picker shows on loading it. The choice is kept per preset with the other Sound values (`sound_tuning.gd`, key `exhaust_ir_path`).
+The Sound tab previously had an `Exhaust IR` picker: `Automatic (from the pipes)` or any WAV in `res://assets/ir` (`scripts/audio/ir_library.gd` lists them; drop a 16-bit 44.1 kHz WAV there and it appears). The choice writes `EngineSpec.exhaust_ir_path` and takes effect while the engine runs (`EngineSound.apply_levels` reloads the IR when the path changes); a chosen IR plays wet only with the unit-energy gain, Automatic keeps the old mix. The preset's own `exhaust_ir_path` is what the picker shows on loading it. The choice is kept per preset with the other Sound values (`sound_tuning.gd`, key `exhaust_ir_path`).
 
 Bug found and fixed while adding it: the tuning was saved on every panel change, including the ones fired while the panel was built and a preset was loading, so a Ninja 300 entry holding the panel defaults was written and then restored over the preset's own `snd_rasp`, `snd_valvetrain` and IR. It is now saved only when `ControlPanel.sound_changed()` says a Sound control differs from the baseline the preset (and any saved tuning) set, and "tuned" is measured against the preset's own values, not the panel defaults. Tests: `tests/unit/audio/ir_picker_test.gd`, `sound_tuning_panel_test.gd`.
 
@@ -238,3 +326,119 @@ Idle-loop follow-up (also not shipped). With the sync gate on, the ZX-25R stall 
 ### K45R stock-pipe IR (2026-11-18)
 
 `assets/ir/honda_cbr150r_k45r_stock_ir.wav`, set as `exhaust_ir_path` in `honda_cbr150r_k45r.json`. Built with `build_ir_from_recording.py` (`IR_SMOOTH=5 IR_MAX_GAIN=30 IR_HIGH_START=7500 IR_HIGH_END=9500`) from the owner's Cbr idle (16.9 to 22.2 s) against the sim's idle body with an identity IR (K45R, rasp default, mic 0.5 m exhaust / 0.95 m engine). The mic spot of the recordings is unknown. Checked with `audio_lab/k45r_similarity.py` on Cbr2 idle, a take it was not built from: core similarity 47 percent with the automatic IR, 64 with this one (ceiling, Cbr against Cbr2: 68). On its own build clip it scores 65. An IR built from Cbr2 scores 72 on Cbr2 but 57 on Cbr, and one built from both clips together 71 and 58, so the Cbr build generalises best. High-band texture stays low (17 to 23 against 73 between the two real takes): the sim's idle 1 to 6 kHz is still clickier than the recordings. Idle only (1,600 rpm); the blips to 3,500 rpm are not checked. `panel_preset_fields_test` now points `SoundTuning.PATH` at an empty file: the owner's saved tuning (Ninja's IR picked for K45R) made it fail.
+
+
+## Overrun level (2026-12-20)
+
+`EngineSound` used to drop its output gain from 14 to 4.5 (-10 dB) the moment the ECU flagged a fuel cut. The sim already loses the
+combustion pulses on a fuel cut, so the gain step counted that loss twice. Measured against the rpm-tracked free-rev decel in stock
+clip B (18.7-20.6 s), level relative to the last firing at the same rpm on the way down:
+
+| rpm | 15k | 13k | 11k | 9k | 7k | 5k | 3k |
+|---|---|---|---|---|---|---|---|
+| Stock B | -2.3 | -5.5 | -12.0 | -17.2 | -16.3 | -19.9 | -19.9 |
+| ZX-25R, with the gain step | -16.4 | -17.8 | -19.5 | -22.6 | -24.3 | -25.3 | -22.4 |
+| ZX-25R, gain step removed | -7.4 | -8.5 | -10.1 | -13.0 | -14.6 | -15.5 | -12.7 |
+| ZX-25R SE, gain step removed | -4.9 | -6.4 | -6.8 | -1.2 | -0.6 | -1.9 | -3.8 |
+
+The step is removed. The SE still rebounds at 9k-5k: that is its `exhaust_reversion_wave` correction, whose weight
+`1 - pulse_strength(firing Hz)` (engine_sim.gd) was set at wide open throttle, where the reverse valve flow peaks near 4 g/s; on a
+closed-throttle overrun it peaks near 50 g/s. With the correction off the SE falls monotonically (-4.9 ... -12.8 dB). Open.
+Stock clips A and B are the same recordings the Chebyshev pulse terms and the valvetrain gain were estimated from, so they are not
+an independent check; only the rpm-tracked decel shape above is new.
+
+### Pipe resolution, valve pressure and the heat handover (2026-12-21)
+
+The same recorded valve flow replayed through `ExhaustGas` at finer cells (ZX-25R SE, tail dQ/dt, overrun relative to firing at 9k/7k/5k rpm):
+0.24 m -26.5/-18.7/-11.8 dB, 0.015 m -4.7/-7.6/-9.5, 0.00375 m -3.6/-7.2/-9.9. The shipped 0.24 m grid hides most of the overrun. The ratio
+settles near 1.5 cm; the absolute level does not (firing still gains about 4 dB per halving).
+
+- Letting the valve see the pipe pressure and temperature moves the ratio by about 2 dB at 1.5 cm, mostly louder. It is not the cause of the loud overrun.
+- `GasProperties` counts enthalpy from 300 K and the pipe gas from 0 K, so 300 K gas reached the pipe at 69 K. `Cylinder.pipe_power()` converts it
+  (`valve_enthalpy_test`). Correct at 300 K; hot gas stays within 10 % because the pipe's specific heat is constant.
+- At 0.24 m the conversion makes the SE's overrun louder below 9k rpm (-6.3/-2.0/-0.3 dB at 9k/7k/5k, was -10.8/-11.2/-8.5): the cold gas had been hiding it.
+- Jet mixing noise is zero at zero speed (`ExhaustSound`, the 2.0 floor is gone).
+
+The pipe scheme's resolution is settled and packing is in (`docs/exhaust_wave_validation.md`). Open: what is really inside each stock silencer. The two-stroke counts from 0 K already.
+
+### Ninja 300 reference, physics only (2026-12-21)
+
+No recorded impulse response. Same three clips as 2026-11-17, preset as shipped (stock header, 28 mm insert). Diagnosis only; no game code changed.
+
+Corrections to the notes above:
+
+- The 150 Hz hump is not a fixed resonance. Over 96 windows (1,333 to 1,565 rpm) it moves 0.102 Hz per rpm; rpm-locked would be 0.105. It is the third multiple of the 180 degree
+  pair spacing. The humps near 207, 301 and 450 Hz move much less than rpm-locked and may be partly resonant.
+- The "engine-off" tail of the light-rev clip is the engine idling at about 1,420 rpm (cycle correlation 0.94), so its lines are not evidence of an ambient source.
+
+| idle, exhaust mic, dB re loudest octave | 63 | 125 | 250 | 500 | 1k | 2k | 4k | third pulse |
+|---|---|---|---|---|---|---|---|---|
+| recording | -13 | 0 | -9 | -29 | -41 | -44 | -47 | 0.43 |
+| sim, free idle (about 21 kPa) | -5 | 0 | -8 | -28 | -53 | -56 | -58 | 0.69 |
+| sim held at 1,400 rpm, 54 kPa (braked test, not an idle) | -8 | 0 | -10 | -27 | -48 | -60 | -64 | 0.36 |
+
+- **Idle vacuum.** The sim idles at 21 kPa absolute, so gas rushes into the cylinder when the exhaust valve opens (16 g/s in, 7 g/s out). The 54 kPa row is not a target: holding 1,400 rpm there
+  took a 9 Nm brake (3.85 bar MEP), so a free idle cannot sit at that pressure. A Kawasaki service page lists 29.7 kPa of vacuum at idle (depth below atmosphere, model not named), but that is a damped gauge right behind
+  each throttle, where the pressure swings, so it is not comparable to the plenum mean. Extra loss moves the idle little: 1 bar MEP is worth about 12 kPa.
+- **Leftover-gas heat was counted twice (fixed 2026-12-21, script and native).** The burnt gas already mixes with the fresh charge during the intake stroke, but intake closing added its heat again, about 200 K in the test
+  case. That step is gone, and gas that overlap pushes into the port now comes back at its own temperature, not the manifold's (`residual_heat_test`). Ninja idle goes from 20.8 to 22.5 kPa; peak power moves by about 1% or less on
+  nearly every preset; the idle sound score does not move (0.9 dB before and after).
+- **Exhaust came back cold (fixed 2026-12-21).** Without the pipe solver, gas pulled back in past the exhaust valve was 300 K air counted as burnt gas, dense enough to leave the ZX-25R's cylinder at 253 K when the valve
+  closed. It now returns at the temperature the cylinder last pushed out (`Cylinder.port_gas_temp`), in the engine and in the sound's volume flow (`exhaust_return_heat_test`). Burnt share at idle: ZX-25R 0.59 to 0.43,
+  CBR1000RR-R 0.71 to 0.56, Ninja 0.45 to 0.32. No port heat loss is modelled; the pipe solver with 600 K walls gives 0.47, 0.58 and 0.35. Idle vacuum gets slightly deeper (Ninja 22.5 to 21.3 kPa) and the Ninja's
+  125 Hz to 1 kHz sound error grows from 0.9 to 2.9 dB.
+- **Slower burn (2026-12-21, script and native).** A charge full of burnt gas now burns slower: `Cylinder.burn_scale` multiplies the burn length by viscosity^(1/3) x (1/flame speed)^(2/3) (Hires, Tabaczynski and Novak,
+  SAE 780232), with the Metghalchi and Keck flame speed. Dilution was only measured to 20%; above that it is extrapolated, and it is steep (x1.5 at 20%, x3.5 at 40%, x7 at the 45% clamp). Burnt share at idle: ZX-25R 0.43
+  to 0.33, CBR1000RR-R 0.56 to 0.38, Ninja 0.32 to 0.25; the R1M is still at 0.45. Overlap gas was also counted twice; fixed at the same time.
+- **Metered start on every four-stroke.** `sequential_start` (cam sync, metered cranking air, speed lead) is now the default. With the slower burn the CBR1000RR-R stalls after the start flare without it: the idle valve shuts too far,
+  burnt gas passes 45% and the burn dies. Without it the ZX-25R also failed one hot restart and the TRX520 failed 6 of 9. The W17 opts out (it idles at 5,000 rpm).
+- **Cost and open faults.** Ninja 125 Hz to 1 kHz sound error 2.9 to 4.4 dB. The SE's start peaks near 2,330 rpm where the recording holds about 2,550 (`zx25r_se_response_test`). The blank engine can stall with 4 to 5 degrees of
+  retard (`ignition_offset_test`) and the CBR150R burns late 2 s into a start (`two_stroke_combustion_test`). The R1M's burn centre at idle is about 110 degrees after top dead centre, where a real engine would misfire: the misfire
+  limit is not applied and the flame speed is extrapolated past 20% dilution. The tests were left as they are. The M276 DE30LA still hunts and stalls on its 4 kg flywheel (it hunted before too); it holds 700 rpm with the sister preset's 8.5 kg, but neither figure is sourced.
+- **Highs.** Above 1 kHz the recording pulses with the exhaust; the sim is 12 dB short there because the insert path carries no flow noise. The path without an insert has the opposite fault.
+- **Third pulse.** It comes 120 degrees after the second in the recording and near 200 in the sim. Not explained.
+- **Geometry.** The recorded bike has an aftermarket full system of unknown make. In the 1.5 cm pipe with a packed can, a can 1.5 times longer and 120 mm wide moves the 125 Hz to 1 kHz error from 7.1 to 2.5 dB,
+  so the real dimensions are needed before the pipe can be judged.
+
+## Backfire pops come from the hot pipe wall (2026-12-20)
+
+`overrun_pop` is gone (spec field, the λ 0.55 overrun enrichment, the "Decel Pops" panel toggle, `overrun_pop_test`). A pop is not a feature to switch on: it happens when unburnt charge reaches a pipe hot enough to light it.
+
+- **Pipe wall.** The pipe solver carries a wall temperature per cell: a 1.2 mm stainless tube (ESTIMATE) heated by the gas with Dittus-Boelter forced convection (Incropera eq. 8.60, laminar floor Nu 3.66, Sutherland viscosity) and cooled outside by natural convection (10 W/m²K) and radiation (ε 0.8). Walls start at ambient, so a cold bike does not pop; after a 20 s full-load pull the ZX-25R SE header reaches about 470 K, with a time constant near a minute.
+- **One pipe solver.** Only the native solver carries the wall now; `ExhaustGas` passes calls on to it. The exchange uses `sqrt` alone for x^0.8, so every platform's math library gives the same result.
+- **Pipe burns on the normal path.** `pipe_burns` now follows `propagate`, not pressure feedback: whenever the gas grid carries the sound it also carries and burns the unlit charge, and the cylinder's valve rule (5 % of its energy injected as a pulse) no longer adds a second bang.
+- **Not modelled.** Pulsation-enhanced heat transfer (Caton & Heywood 1981), ram air, and the PAIR secondary-air system.
+- **Open.** `backfire_gas_gate_test` reports gd 416 vs native 414 events, identical after the wall math was rewritten and with `pipe_burns` reverted, so it most likely predates this change (a failure on event count is also noted on 2026-12-17). The two-stroke presets (Ninja 150RR, RD350) give an empty dyno curve with or without the wall.
+
+## 2026-12-22 one fixed level for every engine
+
+The mix used to be boosted 14 times and then compressed toward one loudness, so idle played as loud as full throttle and a 150 as loud as a
+1000. Both are gone, with the exhaust's own smoothing filters and the fake stereo. The outlet's flow radiates as pressure at 1.8 m, the layers add to it,
+and `EngineSound.FULL_SCALE_PA` (30 Pa) turns the sum into the output for every engine. The figure comes from the loudest four-stroke: the
+Fireblade peaks at 19.8 Pa in a full-throttle sweep to its redline and the 3D player needs 3 dB of room. `playback_limiter.gd` acts only above that ceiling.
+
+Open:
+- The two-strokes have no silencer in the model, so the RD350 reaches 170 Pa and leans on the limiter. No silencer dimensions have a source yet.
+- The layer levels (valves, gears, starter, turbo) are estimates carried over unchanged, now read as pascals. The hardest gear clash is set to 1 Pa, an ESTIMATE.
+- `sound_pressure_playback` now only chooses the airbox model for the intake noise. It is drawn for a 250 four, so only the two ZX-25Rs use it.
+- The layer sliders still work. The rasp and tone sliders are gone, see below.
+
+## 2026-12-22 gas noise from the gas speed, and one engine volume
+
+The rasp was white noise shaped to the pulses, with a level fitted to idle recordings, a mixture term and a slider. It is gone, with the bass and treble shelves
+(`sound_tone.gd`), the noise multiplied onto the intake, and the `snd_rasp` values of three presets. The schema still accepts the old keys, and saved tunings and builds load without them.
+
+`ExhaustSound` now adds the noise of the gas leaving the pipe, from its speed U (tail flow over outlet area A):
+`W = rho0 A U^3 (K6 M^3 + K8 M^5)`, `M = U / 343`.
+- K8 = 3e-5: free jet mixing, U^8. [von Glahn, NASA TM X-68059](https://ntrs.nasa.gov/api/citations/19720017061/downloads/19720017061.pdf): data 3e-5 to 6e-5, no effect of jet density from ambient to 2,460 R.
+- K6 = 8.5e-6: the lip of a plain pipe, U^6, which leads below about 180 m/s. Set from the 2 inch pipe in [Gordon, NASA, fig. 4](https://ntrs.nasa.gov/api/citations/19690002231/downloads/19690002231.pdf).
+  `sound_levels_test.gd` plays the model at four of his speeds: 70.0, 79.5, 100.3 and 121.8 dB against 70, 80, 99 and 121.5 read off the plot.
+- Spectrum: the fine-scale shape G of [Tam, Golebiowski and Seiner, AIAA 96-1716, eq. 6](https://ntrs.nasa.gov/api/citations/19970011091/downloads/19970011091.pdf), as three one-pole filters. The peak is put at f D / U = 0.2.
+
+Open:
+- ESTIMATE: each instant of the pulsing outflow sounds like a steady jet at that speed, equally loud in every direction. No measurement of a pulsing tailpipe was found.
+- Every four-stroke preset has the same 56 mm tailpipe, from a 150 to a 16-cylinder. The noise goes with the 6th to 8th power of speed, so a small bike with a real, smaller outlet would hiss far more. No outlet sizes have a source yet.
+- Noise made inside the silencer (baffles, perforated tube) is not modelled. Gordon shows it goes with the cube of the pressure drop across the obstruction.
+- The two-strokes get none: their expansion chamber ends without a tailpipe or silencer.
+
+`Engine volume` in the pause menu's Options (-20 to +30 dB, default 0) scales the engine, the throttle clank and the gear clash together, before the limiter. The dash sound meter ignores it.

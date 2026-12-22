@@ -20,7 +20,7 @@ const CANNOT_HOLD := {
 	"traction_control_enabled": "forced off while traction control has no physics behind it (see panel_defaults_test)",
 }
 # fields the panel sets from its own defaults when the preset gives none
-const PANEL_DEFAULTS := ["quickshifter_cut_profile", "sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_rasp", "sound_intake"]
+const PANEL_DEFAULTS := ["quickshifter_cut_profile", "sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_intake"]
 
 var _fails := 0
 var _skipped := {}

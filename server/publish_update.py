@@ -138,6 +138,8 @@ GATE_TESTS.extend(["unit/engine/cbr1000rrr_test", "integration/dyno/online_dyno_
 GATE_TESTS.append("unit/drivetrain/vehicle_dimensions_test")
 GATE_TESTS.append("unit/fuel/authored_tank_test")
 GATE_TESTS.append("integration/updates/patch_delta_test")
+GATE_TESTS.extend(["unit/audio/live_tail_test", "unit/audio/structure_layer_test",
+                   "integration/game/zx25r_se_response_test"])
 
 
 def run_tests() -> bool:
@@ -162,6 +164,17 @@ def run_tests() -> bool:
             for line in lines:
                 print("  " + line)
             return False
+    # The player's phone recordings stay local. Check them on machines
+    # that have both takes. No recording is ever copied into the export.
+    refs = os.path.join(ROOT, "tools", "diagnostics", "out", "audio", "zx25r_se_physics")
+    if all(os.path.isfile(os.path.join(refs, name)) for name in ("stockA.wav", "stockB.wav")):
+        print("test gate: ZX-25R SE stock audio ...", flush=True)
+        check = os.path.join(ROOT, "tools", "diagnostics", "audio_lab", "check_stock_sound.py")
+        if subprocess.run([sys.executable, check, "--refs", refs], cwd=ROOT, env=dict(env, GODOT=GODOT)).returncode:
+            print("TEST GATE FAILED: ZX-25R SE stock audio")
+            return False
+    else:
+        print("test gate: skipping stock audio comparison (local recordings unavailable)")
     print("test gate: server tests ...", flush=True)
     run = subprocess.run([sys.executable, "-m", "unittest", "test_patch_server"], cwd=HERE, capture_output=True, text=True,
                          timeout=600)

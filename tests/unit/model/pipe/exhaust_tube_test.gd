@@ -70,7 +70,7 @@ func _init() -> void:
 		if bore_mesh_node != null:
 			sources.append(bore_mesh_node.mesh)
 		var s := _section(sources, here, tangent)
-		var want: float = pipe.radii[i]
+		var want: float = pipe.outer_radii()[i]
 		check(absf(s["outer"] - want) < 0.01, "%s: outer %.3f, the layout says %.3f" % [pipe.name, s["outer"], want])
 		var thickness: float = s["outer"] - s["inner"]
 		check(thickness > WALL * 0.35,

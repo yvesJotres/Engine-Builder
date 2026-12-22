@@ -19,7 +19,7 @@ func check(ok: bool, msg: String) -> void:
 func ctx(rpm: float, load: float, blower: bool, running: bool) -> SoundContext:
 	var c := SoundContext.new()
 	c.rpm = rpm
-	c.load = load
+	c.engine_load = load
 	c.blower = blower
 	c.running = running
 	return c
@@ -31,7 +31,6 @@ func supercharger_spec(type: String = "roots") -> EngineSpec:
 	s.supercharger_drive_ratio = 2.0
 	s.supercharger_lobes = 3
 	s.supercharger_blades = 9
-	s.supercharger_shift_rpm = 0.0
 	return s
 
 
@@ -90,6 +89,24 @@ func _init() -> void:
 	var cat := goertzel(ctail, 2700.0)
 	var coff := goertzel(ctail, 1800.0)
 	check(cat >= 5.0 * coff, "2700 Hz power %s should dominate 1800 Hz power %s" % [str(cat), str(coff)])
+	# centrifugal 9.2 x 12 blades: 14,000 rpm is a 25,760 Hz fundamental, above the sample rate limit, so it is silent
+	var fold_spec := supercharger_spec("centrifugal")
+	fold_spec.supercharger_drive_ratio = 9.2
+	fold_spec.supercharger_blades = 12
+	var fold: SoundLayer = LAYER.new()
+	fold.configure(fold_spec)
+	var fold_tail := render(fold, 1.0, ctx(14000.0, 1.0, true, true)).slice(22050)
+	check(rms(fold_tail) < 1e-6, "no tone above the sample rate limit, got rms %s" % str(rms(fold_tail)))
+	# same drive at 9,000 rpm: 16,560 Hz fundamental is audible, its second harmonic (33,120 Hz) must not alias to 10,980 Hz
+	var near_spec := supercharger_spec("centrifugal")
+	near_spec.supercharger_drive_ratio = 9.2
+	near_spec.supercharger_blades = 12
+	var near: SoundLayer = LAYER.new()
+	near.configure(near_spec)
+	var near_tail := render(near, 1.0, ctx(9000.0, 1.0, true, true)).slice(22050)
+	var fund := goertzel(near_tail, 16560.0)
+	var alias := goertzel(near_tail, 10980.0)
+	check(fund > 100.0 * alias, "16560 Hz power %s should be 100x the aliased 10980 Hz power %s" % [str(fund), str(alias)])
 
 	# 3. louder under load, and finite
 	var light: SoundLayer = LAYER.new()

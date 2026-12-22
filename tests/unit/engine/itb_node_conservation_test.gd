@@ -62,8 +62,9 @@ func _init() -> void:
 		for ci in n: dr += float(sim.intake.node_drawn(ci))
 		drawn_kg += dr * DT
 		inflow_kg += (sim.intake.plate_inflow + sim.intake.bypass_inflow) * DT
-		for c in sim.cylinders:
-			node_hi = maxf(node_hi, c.node_p)
+		if i > 0: # the first step still holds the open throttle's pressure pulse, not a shut one's
+			for c in sim.cylinders:
+				node_hi = maxf(node_hi, c.node_p)
 	var mean_tq := tq_sum / float(maxi(samples, 1))
 	check(mean_tq < 0.0, "closed-throttle above-idle motoring torque (mean %.2f N*m)" % mean_tq)
 

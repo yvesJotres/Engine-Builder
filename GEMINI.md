@@ -60,6 +60,7 @@
 
 ### Audio Rendering & Comparisons
 - Whenever rendering engine sounds (via Audio Lab or diagnostics), **always** provide both the **WAV audio file** and the **spectrogram PNG**. Do not send only one.
+- Derive engine timbre and dynamics from physical sources and propagation. Label estimated dimensions and material properties. Use a fixed pressure-to-output gain and verify that the final digital guard stays inactive in normal playback. Keep listening-only level matching separate from the game mix.
 
 ### Knowledge Graph (`graphify`)
 - Use the existing graph in `graphify-out/graph.json` to query architecture, relationships, and code locations:

@@ -36,6 +36,11 @@ static func mean_gauge_pa(layout: ExhaustLayout, mean_mdot_kg_s: float, gas_temp
 	var branches := maxi(1, _cylinders_fed(layout))
 	var total := 0.0
 	var previous_area := 0.0
+	var outlets := 0
+	for pipe in layout.pipes:
+		if pipe.kind == "tail":
+			outlets += 1
+	outlets = maxi(1, outlets) # parallel systems each carry their share and drop it side by side, not one after another
 	for pipe in layout.pipes:
 		var radius_scene := _mean_radius(pipe)
 		if radius_scene <= 0.0:
@@ -43,24 +48,25 @@ static func mean_gauge_pa(layout: ExhaustLayout, mean_mdot_kg_s: float, gas_temp
 		var radius_m := radius_scene * SCENE_TO_M
 		var area := maxf(PI * radius_m * radius_m, MIN_AREA_M2)
 		# the primaries each carry one cylinder's share of the flow; everything downstream carries all of it
-		var share := 1.0 / float(branches) if pipe.kind == "primary" else 1.0
+		var share := 1.0 / float(branches) if pipe.kind == "primary" else 1.0 / float(outlets)
+		var weight := 1.0 if pipe.kind == "primary" else 1.0 / float(outlets)
 		var mdot := mean_mdot_kg_s * share
 		var velocity := mdot / (rho * area)
 		var dynamic := 0.5 * rho * velocity * velocity
 		# friction along this pipe's own length
 		var friction_k := FRICTION_F * pipe.length_m() / maxf(2.0 * radius_m, 1.0e-4)
-		total += friction_k * dynamic
+		total += weight * friction_k * dynamic
 		# the area change where this pipe meets the previous one
 		if previous_area > MIN_AREA_M2:
 			if area > previous_area:
 				var ratio := previous_area / area
-				total += (1.0 - ratio) * (1.0 - ratio) * dynamic
+				total += weight * (1.0 - ratio) * (1.0 - ratio) * dynamic
 			else:
-				total += 0.5 * (1.0 - area / previous_area) * dynamic
+				total += weight * 0.5 * (1.0 - area / previous_area) * dynamic
 		previous_area = area
 	# the tailpipe empties into still air
 	if previous_area > MIN_AREA_M2:
-		var tail_mdot := mean_mdot_kg_s
+		var tail_mdot := mean_mdot_kg_s / float(outlets)
 		var tail_velocity := tail_mdot / (rho * previous_area)
 		total += EXIT_K * 0.5 * rho * tail_velocity * tail_velocity
 	return maxf(total, 0.0)

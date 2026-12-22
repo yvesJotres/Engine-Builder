@@ -48,7 +48,7 @@ Constants that are literature-typical and **not calibrated to any carburettor**:
 - **Evidence, same probe before and after** (`tools/diagnostics/boost_probe.gd`, full throttle at a held rpm): the Bugatti, AMG M276, W17 and V3R give identical numbers; the H2R holds 2.40 (1.79 at 0.25 s, 2.14 at 0.5 s, 2.35 at 1 s) and its torque at 3,000 rpm goes from 89 to 229 N·m. H2R dyno wheel peak 99.8 hp at 10,812 rpm before, 269.9 hp at 11,900 rpm after (graph `reports/sim_dyno/kawasaki_h2r_blower_fix.png`). Nothing was tuned: the preset's own max boost 2.4 and spool time 0.3 s are all that changed what the engine sees.
 - **Dead engine-speed ramp removed.** The same model computed a ramp from 1,500 to 5,000 rpm that the battery line overwrote for every engine; its two speeds were unsourced, so it was deleted, not revived. Behaviour is unchanged for every engine except the H2R.
 - **Still unverified: there is no turbo spool model.** A map-less turbo is at its configured boost as soon as the engine runs and follows the throttle with `boost_spool_time` (0.6 s default). It does not depend on engine speed or exhaust flow: the W16 shows 1.51 bar after a quarter second and 2.50 after four at 1,500 rpm and at 6,000 rpm alike. The shaft model (`Turbo.update_map`, exhaust pressure and compressor inertia) exists but runs only when a preset names a compressor map, and none does: the five turbo presets that named `garrett_gtx3076r` on 2026-11-09 (commit f9c1ae8) had it blanked in fcf9d0b with no recorded reason, and that is an aftermarket map for a much smaller turbo. The turbine fields in the presets (`turbine_a_r`, `turbine_efficiency`, `wastegate_pressure_ratio`, `compressor_inertia_kgm2`) are read by nothing on the map-less path.
-- **Data needed for a physical spool model, per preset.** A compressor map (corrected flow, speed lines, efficiency) and a turbine flow capacity for each turbo; for staged or sequential turbos (the Centodieci's four, the AMG's twin-scroll pair) also the staging rule. None of the five is available in the repo: Bugatti Centodieci, AMG M276 V6, M276 DE30LA, AMG W17 (and the H2R's blower would need a blower map and drive ratio).
+- **Data needed for a physical spool model, per preset.** A compressor map (corrected flow, speed lines, efficiency) and a turbine flow capacity for each turbo; for staged or sequential turbos (the Centodieci's four, the AMG's twin-scroll pair) also the staging rule. None of the five is available in the repo: Bugatti Centodieci, AMG M276 V6, M276 DE30LA, AMG W17 (the H2R's blower now has its drive ratio, see `15_turbo_compressor_research.md` section 15, but still no map).
 - **Lead on the power shortfall, unverified.** `EngineSpec` defaults the valve heads to 20 mm (intake) and 17 mm (exhaust), "the small-single estimate", so a preset that gives no valve sizes inherits them: Bugatti (86 mm bore), Panigale V4, Sportster, V3R and TRX520 (96 mm bore). Two 20 mm intake valves are about a tenth of the piston area on an 86 mm bore, where road engines sit near a third. These presets all peak at 3,000 to 5,000 rpm on the dyno. Not changed: it needs the real valve sizes.
 - **Build note.** The native debug library was rebuilt on 2026-11-16; the Android library was not and still runs the old battery logic. The release DLL (`template_release`) was not rebuilt either, so a release build still runs the old battery logic until it is.
 
@@ -233,3 +233,24 @@ What was added (all boosted presets, native and script in step; `charge_cooler_t
 Still missing: the turbine's flow capacity (so no lag, and the pressure ratio does not rise with flow), a turbine in the 1D exhaust solver (the sound is unchanged), the
 compressor map / geometry path's own turbine estimate still runs only when a preset uses it, wastegate bypass, per-car cooler data, the cooler's thermal mass, and the
 unboosted case of knock from hotter charge (not checked).
+
+## 2026-12-22 idle misfires
+
+Two causes, both fixed for every four-stroke. The intake port weighed the exhaust pushed into it during valve overlap as if it were cold, so it stored about 40 percent too much and handed it back
+(`cylinder.gd` and `cylinder_kernel.cpp`: port pressure now follows the sum of m R T). And the engine had no pumps or alternator to turn, see 09 section 9.0. The idle air valve's default gain was halved
+(1.2 to 0.6 per second) because the CBR150R stalled after its start flare with the heavier drag. The CBR150R's idle target was also wrong: 1,200 rpm, now 1,600 (Honda owner's manual 32K45B000, page 111: 1,600 +/- 100). Test: `idle_misfire_test`.
+
+Still open: electrical loads are estimates, the friction model is outside its data above about 6,000 rpm, the M276 DE30LA still stalls at hot idle (it holds 700 rpm when given the
+M276 V6 preset's 8.5 kg, 115 mm flywheel instead of its own 4 kg, 90 mm; neither figure is sourced), and the ZX-25R SE needs the starter held for about a second.
+
+## 2026-12-22 ZX-25R stalls after a blip
+
+The idle-misfire work gave the engines their real drag. Both ZX-25R presets still carried `idle_air_scale` 0.7, a correction from the
+low-drag days, so they idled on too little air; it is gone. The SE's crank (1.0 kg, 53.2 mm) also falls about 12,000 rpm a second off a
+blip, and the ECU gave the fuel back at a fixed 1,875 rpm, too late for a charge to burn. The fuel now returns two engine cycles before the
+speed would reach that point (`RESUME_LEAD_CYCLES`), and the idle loops hold what they learned until the fall is caught. Raising the
+resume speed with the rate of fall is an established method (US patents 4,357,924 and 4,644,922 are examples found by search; read as search
+extracts, not in full). Two cycles is an ESTIMATE: one to draw the charge in, one to burn it.
+
+Open: the M276 DE30LA stalls sooner than before. It holds with 8.5 kg at 115 mm, but neither that nor its present flywheel has a source.
+The Harley's idle spread is 51 rpm, just over the test's 50. A starter tap of half a second or less no longer starts the SE.

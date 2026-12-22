@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Compare the game's valve-flow source with its offline pipe solver at a fixed operating point.
+# Compare raw valve flow with one-way and coupled tail flow at a fixed operating point.
 # Run headless; the output is synthesized directly and does not measure the operating-system audio device.
 const RATE := 44100
 const BLOCK := 735
@@ -58,11 +58,10 @@ func _capture(id: String, mode: String, dir: String) -> bool:
 		sim.omega = 6000.0 * TAU / 60.0
 		sim.running = true
 		sim.step(1.0 / FPS, spec, 0.5, true, false, true, false, 1.0)
-		var flow: PackedFloat32Array = sim.exhaust.take_flow() if mode == "pipe" else sim.take_blowdown()
+		var flow: PackedFloat32Array = sim.take_blowdown()
 		sound.push_flow(flow)
 		sound.push_intake_flow(sim.take_intake_flow())
-		sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
-		var available := sound._flow.size() - sound._read
+		var available := sound.exh.pending()
 		var frames := sound.render(BLOCK)
 		var ms := (Time.get_ticks_usec() - start) / 1000.0
 		if frame >= WARMUP:

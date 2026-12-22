@@ -30,16 +30,16 @@ func _init() -> void:
 	var bottom := cockpit.get_node_or_null("BottomYoke") as MeshInstance3D
 	check(top != null and bottom != null, "both yokes are there, not just the top one")
 	if top != null and bottom != null:
-		var top_size := (top.mesh as BoxMesh).size
-		var bottom_size := (bottom.mesh as BoxMesh).size
-		var leg_x: float = bike._front_half + Drivetrain.FORK_LEG_OFFSET
+		var top_size := top.mesh.get_aabb().size
+		var bottom_size := bottom.mesh.get_aabb().size
+		var leg_x: float = bike._front_half + bike._running_gear.fork_leg_offset()
 		check(top_size.x >= leg_x * 2.0, "the top yoke reaches across both fork tubes (%.2f wide, tubes at ±%.2f)" % [top_size.x, leg_x])
 		check(top_size.y < top_size.x and top_size.y < top_size.z, "the yoke is a flat plate, not a cube")
 		check(bottom.global_position.y < top.global_position.y, "the bottom yoke sits below the top one")
 		check(bottom_size.x <= top_size.x, "the bottom yoke is no wider than the top")
 		# both yokes are centred on the steering head, on the same axis
-		check(Vector2(top.global_position.x, top.global_position.z).distance_to(Vector2(bottom.global_position.x, bottom.global_position.z)) < 0.10,
-			"the yokes share the steering axis")
+		check((top.global_position - bottom.global_position).normalized().dot(top.global_basis.y) > 0.9999
+			and top.global_basis.is_equal_approx(bottom.global_basis), "the yokes share the raked steering axis")
 		print("yokes: top %.2f x %.2f x %.2f at y %.2f, bottom at y %.2f" % [
 			top_size.x, top_size.y, top_size.z, top.global_position.y, bottom.global_position.y])
 	check(cockpit.has_node("SteeringStemNut"), "the steering stem nut sits in the top yoke")

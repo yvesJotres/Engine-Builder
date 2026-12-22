@@ -1,6 +1,7 @@
 {
   "display_name": "Honda V3R 900 E-Compressor (2025)",
   "geometry": {
+    "fork_model": "inverted_fork",
     "cylinders": 3,
     "displacement_cc": 899.9,
     "bore_mm": 75.0,
@@ -28,8 +29,12 @@
     "exhaust_lift_mm": 5.0
   },
   "drivetrain": {
+    "frame_style": "trellis",
+    "frame_color": "#a6a9ad",
+    "electrical_load_w": 220.0,
     "redline_rpm": 12000.0,
     "primary_ratio": 2.0,
+    "gearbox_setback_mm": 20.0,
     "final_drive": 2.8,
     "gear_ratios": [2.692, 2.063, 1.667, 1.4, 1.227, 1.1],
     "header": "stock",

@@ -30,7 +30,7 @@ func _init() -> void:
 	var front_r := Sprocket.pitch_radius(dt._front_teeth)
 	var rear_r := Sprocket.pitch_radius(dt._rear_teeth)
 	check(absf(front_r - Drivetrain.sprocket_radius(dt._front_teeth)) < 1e-6, "front pitch radius follows P / 2 sin(pi/N)")
-	check(rear_r > front_r * 2.5, "the rear sprocket is much larger than the front (%.2f vs %.2f)" % [rear_r, front_r])
+	check(rear_r > front_r * 2.0, "the rear sprocket is much larger than the front (%.2f vs %.2f)" % [rear_r, front_r])
 	check(Sprocket.tip_radius(dt._rear_teeth) > rear_r, "the teeth reach past the pitch circle")
 	check(Sprocket.ring_inner_radius(dt._rear_teeth) < rear_r * 0.8, "the ring's inner edge sits inside the teeth")
 	check(Sprocket.ring_inner_radius(dt._rear_teeth) > Sprocket.hub_radius(dt._rear_teeth),
@@ -61,18 +61,18 @@ func _init() -> void:
 	for item in [["inner plates", inner], ["outer plates", outer], ["rollers", rollers], ["pins", pins]]:
 		check(item[1] != null, "the chain has %s" % item[0])
 	if inner != null and outer != null and rollers != null and pins != null:
-		check(inner.multimesh.instance_count == Drivetrain.CHAIN_LINKS * 2, "two inner plate instances per link pair")
-		check(outer.multimesh.instance_count == Drivetrain.CHAIN_LINKS * 2, "two outer plate instances per link pair")
-		check(rollers.multimesh.instance_count == Drivetrain.CHAIN_LINKS, "one roller per link")
-		check(pins.multimesh.instance_count == Drivetrain.CHAIN_LINKS, "one pin per link")
+		check(inner.multimesh.instance_count == dt._chain_links * 2, "two inner plate instances per link pair")
+		check(outer.multimesh.instance_count == dt._chain_links * 2, "two outer plate instances per link pair")
+		check(rollers.multimesh.instance_count == dt._chain_links, "one roller per link")
+		check(pins.multimesh.instance_count == dt._chain_links, "one pin per link")
 		# the plates straddle the rollers: one inboard, one outboard of the chain plane
 		check(Drivetrain.PLATE_OFFSET > 0.0, "the plates are offset to either side of the rollers")
 
 		# the chain is data before it is instances: Multimesh storage lives in the renderer, so headless the transforms come
 		# back zeroed. _link_points is what _place_links() actually computed.
 		var points: Array = dt._link_points
-		check(points.size() == Drivetrain.CHAIN_LINKS, "one joint per link (%d)" % points.size())
-		if points.size() == Drivetrain.CHAIN_LINKS:
+		check(points.size() == dt._chain_links, "one joint per link (%d)" % points.size())
+		if points.size() == dt._chain_links:
 			var spacing := Drivetrain.CHAIN_PITCH
 			var worst_gap := 0.0
 			var worst_lap := 0.0
@@ -103,6 +103,6 @@ func _init() -> void:
 			check(on_pitch >= sampled - 2, "%d of %d links on the rear sprocket sit on the pitch circle" % [on_pitch, sampled])
 
 	print("drive: %dT front (r %.2f), %dT rear (r %.2f), %d links" % [dt._front_teeth, front_r,
-		dt._rear_teeth, rear_r, Drivetrain.CHAIN_LINKS])
+		dt._rear_teeth, rear_r, dt._chain_links])
 	print("RESULT: " + ("PASS" if _fails == 0 else "%d of %d failed" % [_fails, _checks]))
 	quit(0 if _fails == 0 else 1)

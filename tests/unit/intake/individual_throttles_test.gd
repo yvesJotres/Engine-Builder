@@ -143,6 +143,7 @@ func _plenum_limit() -> void:
 
 func _through_the_sim() -> void:
 	var spec := _spec("kawasaki_zx25r")
+	spec.throttle_count = spec.cylinders
 	var sim := EngineSim.new()
 	sim._sync_wheels(spec)
 	var differ := 0.0
@@ -157,6 +158,10 @@ func _through_the_sim() -> void:
 				hi = maxf(hi, p)
 			differ = maxf(differ, hi - lo)
 	check(sim.rpm > 300.0, "the engine on throttle bodies runs: %.0f rpm" % sim.rpm)
+	if sim.intake.has_method("supply_update") and Cylinder._native_state_size >= 150:
+		var plate := PI * pow(spec.throttle_bore_mm * 0.0005, 2) * spec.intake_area_scale * (1.0 - cos(0.25 * PI / 2.0))
+		for c in sim.cylinders:
+			check(absf(c.node_plate_area - plate) < 1.0e-10, "one butterfly per coupled intake node")
 	check(differ > 50.0, "each body sees its own pulse (spread %.0f Pa)" % differ)
 	var mean := 0.0
 	for c in spec.cylinders:

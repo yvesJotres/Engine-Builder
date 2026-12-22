@@ -20,13 +20,21 @@ const TAIL_R := 0.28
 const TAIL_LEN := 0.45 # how far it stands proud of the can
 const TAIL_RECESS := 0.25 # how far the outlet pipe reaches back inside the canister, so the mouth has depth
 const MUFFLER_OUTLET := 0.42 # the end plate's opening, 84 mm, around the 56 mm outlet
+# Silencer types: [length, shell radius] in scene units. ESTIMATES of common aftermarket shapes, not measured parts.
+const CANS := {"stock": [3.8, 0.55], "sport": [3.0, 0.46], "short": [1.9, 0.42], "chambered": [3.2, 0.6],
+		"straight": [3.2, 0.45], "megaphone": [3.0, 0.45], "none": [3.0, PRIMARY_R]}
+const CANLESS := ["megaphone", "none"] # no packed can: nothing to strap, hang or baffle
 const MUFFLER_RISE := 0.14 # canister climbs toward the back, per unit of length
 const TYRE_HALF_WIDTH := 0.65 # fallback when the spec has no rear tyre width
 const HUB_PROUD := 0.26 # axle nut, washer and adjuster block, outboard of the sidewall
+const FIT_GAP := 0.04 # 4 mm assembly allowance in the drawn routing
 # amplitude lost per metre travelled: friction and heat for bare pipe, much more through the catalyst and the packed muffler
 const BARE_LOSS := 0.25
 const CAT_LOSS := 4.0
 const MUFFLER_LOSS := 1.5
+# ESTIMATE: 400 cells per square inch, the most common gasoline substrate (dieselnet.com/tech/cat_substrate.php): 1.27 mm pitch less the foil.
+# No maker publishes the figure for these bikes.
+const CAT_CHANNEL_M := 0.0012
 # Anchor routing checks (t_05f22338). Minimum centreline bend radius as a factor of the local tube DIAMETER.
 # ESTIMATE 1.5: mandrel-bent thin-wall exhaust tube is routinely bent at 1D CLR (burnsstainless.com bend guidance);
 # 1.5D keeps the outer-wall thinning and the risk of a kink on the tight side of a hand-routed spline conservative.
@@ -50,9 +58,18 @@ class Pipe:
 	var kind := "" # primary | secondary | collector | catalyst | mid | muffler | tail
 	var pts := PackedVector3Array()
 	var radii := PackedFloat32Array() # scene units, one per point
+	var oval := 1.0 # middle rings widen by this factor and flatten by its reciprocal
+	var socket_radius := 0.0 # nonzero for a welded twin-inlet collector
 	var cyl := -1 # primary only: the cylinder feeding it
 	var feeders: Array[int] = [] # pipes that join at this pipe's upstream end
-	var loss := BARE_LOSS # 1/m, amplitude loss along the pipe
+	var loss := BARE_LOSS # 1/m, amplitude loss along the pipe; the older response models use it, the gas solver has wall friction instead
+	var channel_m := 0.0 # hydraulic diameter of a catalyst's channels, 0 for an open tube
+	var pack_m := 0.0 # radius of the case, m, round a perforated core packed with glass fibre; 0 for a plain tube
+	var shell_radii := PackedFloat32Array() # what is drawn, where it differs from the gas path (radii): a can's case round its core
+	var style := "" # muffler only: a CANS key
+
+	func outer_radii() -> PackedFloat32Array:
+		return radii if shell_radii.is_empty() else shell_radii
 
 	func length_m() -> float:
 		var total := 0.0
@@ -61,25 +78,46 @@ class Pipe:
 		return total / M
 
 	# Mean cross-section, weighted by length (a cone averages r1² + r1·r2 + r2²).
-	func area_m2() -> float:
+	func area_m2(of := radii) -> float:
 		var sum := 0.0
 		var len_sum := 0.0
 		for i in pts.size() - 1:
 			var seg := pts[i].distance_to(pts[i + 1])
-			var r1 := radii[i] / M
-			var r2 := radii[i + 1] / M
+			var r1 := of[i] / M
+			var r2 := of[i + 1] / M
 			sum += seg * (r1 * r1 + r1 * r2 + r2 * r2) / 3.0
 			len_sum += seg
 		return PI * sum / maxf(len_sum, 1e-9)
 
 
 var pipes: Array[Pipe] = []
+var balance_pipe := PackedVector3Array()
+var insert_area_m2 := 0.0
+var insert_length_m := 0.0
+var sleeve_m := 0.0
 # Placement-anchor verdict (t_05f22338). {} when no anchors were given (the automatic layout is not judged here).
 # With anchors: {"ok": bool, "errors": [String], "legs": {pipe_name: {"bend": {...}, "ground": {...}, "rear_tyre": {...}}}}.
 # A failed leg is reported with its numbers; the geometry is never silently rerouted or the parts teleported.
 # Full-bike clearance (frame capsules, engine castings, tank, front tyre) is ExhaustClearance.check's job — it needs the
 # scene nodes; this report covers what the pure geometry knows: bend radius, ground, rear tyre envelope.
 var anchor_report := {}
+
+
+# A side each for an inline bike: the front half of the cylinders into one silencer, the other half into a second.
+# A six does this from the factory (Honda CBX: 6 into 2), so "by_count" means two for a six and one otherwise.
+static func twin_outlets(spec: EngineSpec) -> bool:
+	return spec.vehicle_type != "car" and spec.stroke_type != "two_stroke" and spec.layout == "inline" and spec.cylinders >= 2 \
+			and (spec.exhaust_outlets == "twin" or (spec.exhaust_outlets == "by_count" and spec.cylinders == 6))
+
+
+# A V twin with its own pipe and silencer for each cylinder, both down the right side (Sportster 883).
+static func stacked_outlets(spec: EngineSpec) -> bool:
+	return spec.vehicle_type != "car" and spec.layout == "V" and spec.cylinders == 2 and spec.exhaust_outlets == "twin"
+
+
+# Where a V's rear header lands after its slope down and back from over the swingarm's front cross tube.
+static func v_foot_z(crank: Vector3, radius: float, run_y: float, drop_z: float) -> float:
+	return drop_z - 0.5 * (crank.y + 0.55 + radius + FIT_GAP - run_y)
 
 
 # "stock" resolves per cylinder count, it is not a flat 4-1 for every engine (t_6a7eb181).
@@ -106,8 +144,13 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	if axle == Vector3.ZERO:
 		axle = Vector3(0.0, ground_y + tyre_r, -5.95)
 	var n := spec.cylinders
-	if ports.is_empty():
-		var pitch := spec.bore_mm * Units.MM_TO_SCENE * EngineModel.PITCH_FACTOR
+	var generated_ports := ports.is_empty()
+	var mounted := not generated_ports and spec.vehicle_type != "car"
+	if mounted and rear_axle_span > 0.0:
+		tyre_r = axle.y - ground_y
+	if generated_ports:
+		ports = []
+		var pitch := spec.bore_mm * Units.MM_TO_SCENE * spec.cylinder_pitch_factor
 		for i in n:
 			ports.append(Vector3(-(n - 1) * pitch * 0.5 + i * pitch, crank.y + 1.5, 0.55))
 	# a car runs its own route under the floor (the bike's ends at a muffler beside the rear tyre)
@@ -118,7 +161,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		var chambers := ExhaustLayout.new()
 		var chamber_m := spec.expansion_chamber_length_m if spec.expansion_chamber else 0.6 # without a chamber, a plain tube
 		for i in ports.size():
-			ExpansionChamber.add_to(chambers, ports[i], i, chamber_m)
+			var direction := port_directions[i] if i < port_directions.size() else Vector3.ZERO
+			ExpansionChamber.add_to(chambers, ports[i], i, chamber_m, direction)
 		return chambers
 	var layout := ExhaustLayout.new()
 	# Placement anchors (t_05f22338): optional, per part. Absent/{} keeps every line below on today's automatic path.
@@ -145,27 +189,29 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var can_pos: Variant = _anchor_position(can_anchor, anchor_errors, "muffler") if not can_anchor.is_empty() else null
 	var anchored_col := col_pos != null
 	var anchored_can := can_pos != null
-	# Aftermarket canister proportions are illustrative, not OEM measurements.
-	var muffler_len := MUFFLER_LEN
-	var muffler_radius := MUFFLER_R
+	# The dyno's synthetic ports have no chassis. Keep its standard test
+	# routing independent of the mounted bike's available packaging space.
+	var underbody := mounted and spec.exhaust_route == "underbody" and not anchored_col
 	# The anchor's part identity picks the can geometry; without an anchor it is the spec's muffler_style.
 	var can_style := spec.muffler_style
 	if anchored_can and can_anchor.has("part"):
 		can_style = str(can_anchor["part"])
-		if can_style != "stock" and can_style != "sport" and can_style != "short":
+		if not CANS.has(can_style):
 			anchor_errors.append("muffler part '%s' unknown — stock dimensions used" % can_style)
-	if can_style == "sport":
-		muffler_len = 3.0
-		muffler_radius = 0.46
-	elif can_style == "short":
-		muffler_len = 1.9
-		muffler_radius = 0.42
+	if not CANS.has(can_style):
+		can_style = "stock"
+	# only the three cans that exist as a low chamber can take that route
+	underbody = underbody and can_style in ["stock", "sport", "short"]
+	var muffler_len: float = CANS[can_style][0]
+	var muffler_radius: float = CANS[can_style][1]
 	# Per-bike can overrides (ESTIMATE axes, t_09aa4923): 0 keeps the style default above, so other bikes are untouched.
 	if spec.muffler_length_mm > 0.0:
 		muffler_len = spec.muffler_length_mm * Units.MM_TO_SCENE
 	if spec.muffler_diameter_mm > 0.0:
 		muffler_radius = spec.muffler_diameter_mm * 0.5 * Units.MM_TO_SCENE
 	var low_y := ground_y + GROUND_CLEARANCE + CAT_R # the pipes run under the engine, their lowest point at the ground clearance
+	if mounted: # only a built bike has the clutch cover that hangs where this run would be
+		low_y -= spec.exhaust_drop_mm * Units.MM_TO_SCENE
 	var centre_x := 0.0
 	for p in ports:
 		centre_x += p.x / n
@@ -174,11 +220,32 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var long_primaries := hdr != "stock"
 	# the collector point: close under the engine for the stock manifold, further back for a long-primary header
 	var collector := Vector3(centre_x - 0.35, low_y, crank.z + (-1.1 if sec_pairs else (-0.9 if long_primaries else 0.1)))
+	if underbody:
+		# Keep the hot catalyst beside the centreline, then run straight aft.
+		collector.x = -0.72
 	if anchored_col:
 		# the user placed it: engine-local metres -> scene, origin at the crank centre. No heuristic may move it afterwards.
 		collector = crank + (col_pos as Vector3) * M
 		if col_anchor.has("part") and str(col_anchor["part"]) != "stock":
 			anchor_errors.append("collector part '%s' unknown — stock collector geometry used" % str(col_anchor["part"]))
+	# A V's collector is downstream of every port: behind the rear bank's drop, so all pipes reach it heading rearward.
+	var v_bike := mounted and spec.layout == "V"
+	var back_corner := GearboxModel.lower_rear_corner(crank, spec) if mounted else Vector2.ZERO
+	var bore_r := spec.header_primary_mm * 0.005 if spec.header_primary_mm > 0.0 else PRIMARY_R
+	var v_bend := maxf(bore_r * 2.5, 0.45)
+	var v_drop_z := 0.0
+	if v_bike:
+		v_drop_z = back_corner.y - bore_r - FIT_GAP
+		for port in ports:
+			if port.z < crank.z - 0.4:
+				v_drop_z = minf(v_drop_z, port.z - 0.45)
+		# behind the swingarm's front cross tube (radius 0.2), not through it
+		if not is_nan(Drivetrain.swingarm_pivot_z):
+			v_drop_z = minf(v_drop_z, Drivetrain.swingarm_pivot_z - 0.2 - bore_r - FIT_GAP)
+		if not anchored_col:
+			collector.z = v_foot_z(crank, bore_r, low_y, v_drop_z) - v_bend
+	if not anchored_col:
+		collector.z -= spec.collector_back_mm * Units.MM_TO_SCENE # longer headers: the merge moves rearward
 	# the pipe must be out beside the tyre before it reaches the tyre's front edge, so with little room (a long header
 	# puts the collector far back) the whole run moves out to the side early
 	# the canister has to clear the hub, not just the tyre: the axle nut and washer stand ~23 mm proud of the sidewall
@@ -187,14 +254,51 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	if spec.rear_tire_width_mm > 0.0:
 		rear_half = spec.rear_tire_width_mm * 0.005 # mm width -> scene half width: w/2, and 1 mm = 0.01 units
 	var hub_out := maxf(rear_half + HUB_PROUD, rear_axle_span + 0.1)
+	# A V's rear drop pushes everything back to the tyre. Where that leaves no room for a low chamber ahead of it, the can goes
+	# beside the wheel, and so do the header lanes, collector and catalyst.
+	if v_bike and underbody and collector.z - 0.8 - (axle.z + tyre_r + 0.52) < 0.75:
+		underbody = false
+	if v_bike and not underbody and not anchored_col:
+		collector.x = minf(collector.x, -(rear_half + FIT_GAP + maxf(CAT_R, bore_r + (0.0 if sec_pairs else (n - 1) * (bore_r + FIT_GAP * 0.5)))))
 	var muffler_x := -(hub_out + muffler_radius + 0.12)
 	var tyre_front_z := axle.z + sqrt(maxf(tyre_r * tyre_r - (low_y - axle.y) * (low_y - axle.y), 0.0))
+	if rear_axle_span > 0.0:
+		# Account for the spindle end, the nut and the strap around the muffler.
+		muffler_x = minf(muffler_x, -(hub_out + muffler_radius * 1.04 + 0.14 + FIT_GAP))
 	# catalyst axial length: generic 155 mm, or the per-bike ESTIMATE override (SC82 = 155 + 10 mm documented delta)
 	var cat_len := 1.55
 	if spec.catalyst_length_mm > 0.0:
 		cat_len = spec.catalyst_length_mm * Units.MM_TO_SCENE
-	var run_back := (0.7 if n > 1 else 0.0) + cat_len
-	if not anchored_col and collector.z - run_back - (tyre_front_z + 0.3) < 1.2:
+	# A low chamber needs room between the gearbox and the leading edge of
+	# the tyre. Keep the inlet close to the centreline and use a short neck.
+	var welded := underbody and sec_pairs and spec.layout == "inline" and n == 4 and spec.catalytic_converter
+	var neck := 0.58 if welded else (0.38 if underbody else 0.7)
+	if welded:
+		collector.z += 0.20 # keep the converter station fixed
+	if underbody and spec.catalyst_length_mm <= 0.0:
+		cat_len = 0.60 if v_bike else 0.80
+	if underbody and v_bike:
+		neck = 0.2
+	var run_back := (neck if n > 1 else 0.0) + cat_len
+	var integrated := underbody and not anchored_can and spec.catalytic_converter and (v_bike or spec.underbody_joint == "integrated")
+	if integrated and not v_bike:
+		# Keep the wide chamber behind the crankcase. Take up the distance
+		# in the narrow upstream runners before the converter.
+		var extra := maxf(0.0, collector.z - run_back - (crank.z - 2.35))
+		if n > 1 and not welded:
+			neck += extra
+			run_back += extra
+		else:
+			collector.z -= extra
+	if underbody and not v_bike:
+		var inlet_z := collector.z - run_back
+		if not integrated:
+			inlet_z = minf(inlet_z - 0.28, crank.z - 2.35)
+		# Where a short swingarm leaves little room for the outlet elbow,
+		# put the outlet outside the sidewall before turning rearward.
+		if inlet_z - (axle.z + tyre_r) < 1.40:
+			collector.x = minf(collector.x, -rear_half - tail_radius(spec) - 2.0 * FIT_GAP)
+	if not underbody and not anchored_col and not v_bike and collector.z - run_back - (tyre_front_z + 0.3) < 1.2:
 		collector.x = muffler_x * 0.8
 
 	var groups: Array = [range(n)]
@@ -204,9 +308,12 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	# (1, 3) are the rear bank, even (2, 4) the front (engine_model.gd cylinder layout,
 	# firing_orders.gd V4 table). Adjacent pairing would merge each crankpin pair — one
 	# cylinder per bank — so the two primaries of a secondary cross the valley. The stock
-	# V4 pairs WITHIN each bank: [1, 3] and [2, 4], two secondaries, one collector.
-	if spec.layout == "V" and n == 4 and hdr == "4-2-1":
-		groups = [[0, 2], [1, 3]]
+	# V4 pairs WITHIN each bank, two secondaries, one collector. Front bank first.
+	if spec.layout == "V" and sec_pairs:
+		if mounted:
+			groups = [range(n).filter(func(i): return ports[i].z >= crank.z), range(n).filter(func(i): return ports[i].z < crank.z)]
+		elif n == 4:
+			groups = [[0, 2], [1, 3]]
 
 	# The primary is the spec's own figure - every preset in assets/engines has one, and tests/unit/exhaust/
 	# header_size_test.gd keeps them plausible for their bore. The 32 mm tube is only the fallback for a spec with no
@@ -219,13 +326,60 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	# everything downstream scales off the primary, or a small bike ends up with a litre bike's collector
 	var secondary_r := clampf(radius * (SECONDARY_R / PRIMARY_R), 0.09, 0.30)
 	var collector_r := clampf(radius * (COLLECTOR_R / PRIMARY_R), 0.10, 0.32)
+	if spec.collector_mm > 0.0:
+		collector_r = spec.collector_mm * 0.005
+	var primary_y := low_y
+	var bypass_pan := false
+	var keep_clear := CAT_R if spec.catalytic_converter else collector_r
+	if mounted:
+		var bore := spec.bore_mm * Units.MM_TO_SCENE
+		var shaft := (spec.crank_pin_count() - 1) * bore * spec.cylinder_pitch_factor + EngineSpec.SHAFT_LENGTH * M
+		var pan := _sump_bounds(spec, crank, shaft)
+		# A wide low sump can leave room for the primaries but not the catalyst.
+		# Move the automatic collector outboard before the under-engine run.
+		var first_shell_z := collector.z - (neck if n > 1 else 0.0)
+		var below_pan := low_y + collector_r + FIT_GAP > pan.position.y and collector.z + collector_r >= pan.position.z
+		var below_cat := low_y + keep_clear + FIT_GAP > pan.position.y and first_shell_z + keep_clear >= pan.position.z
+		if not anchored_col and (below_pan or below_cat):
+			var side := pan.position.x
+			var case_bottom := crank.y - EngineModel.crankcase_reach(spec)
+			if low_y + keep_clear + FIT_GAP > case_bottom:
+				side = -shaft * 0.5 - bore * 0.25
+			collector.x = minf(collector.x, side - keep_clear - FIT_GAP)
+			bypass_pan = true
+		var underside := pan.position.y
+		if spec.balancer_kg > 0.0:
+			var shaft_offset := EngineModel.balance_offset(spec).rotated(Vector3.RIGHT, deg_to_rad(spec.slant_deg))
+			var sweep := EngineSpec.BALANCER_RADIUS * M + EngineModel.BALANCER_WEIGHT_RADIUS
+			underside = minf(underside, crank.y + shaft_offset.y - sweep)
+		if not anchored_col and not sec_pairs and n > 2 and underside < ground_y + GROUND_CLEARANCE + 2.0 * radius:
+			# A broad 4-1 bundle cannot stack between the rotating weight
+			# and the road. Move its merge beyond the edge of the sump.
+			collector.x = minf(collector.x, pan.position.x - keep_clear - FIT_GAP)
+		primary_y = clampf(underside - radius - FIT_GAP, ground_y + GROUND_CLEARANCE + radius, low_y)
+	if mounted and twin_outlets(spec) and not anchored_col and not anchored_can:
+		_twin(layout, spec, ports, port_directions, crank, primary_y, axle, hub_out, can_style, muffler_len, muffler_radius, radius, collector_r)
+		return layout
+	if mounted and stacked_outlets(spec) and not anchored_col and not anchored_can:
+		_stacked(layout, spec, ports, port_directions, crank, minf(primary_y, back_corner.x - radius - FIT_GAP), v_drop_z, axle, rear_half,
+				muffler_x, can_style, muffler_len, muffler_radius, radius)
+		return layout
+	if v_bike:
+		_v_headers(layout, ports, port_directions, groups, collector, radius, secondary_r, crank,
+			minf(primary_y, back_corner.x - radius - FIT_GAP), v_drop_z, v_bend)
+		groups = [] if sec_pairs else [range(n)]
 	var group_ends: Array[Vector3] = []
-	for g in groups:
+	for g in (groups if not v_bike else []):
 		var gx := 0.0
 		for idx in g:
 			gx += ports[idx].x / g.size()
 		# a group merges just ahead of the collector point when it is a pair, or at the collector point itself
 		var merge := collector if groups.size() == 1 else Vector3(lerpf(gx, collector.x, 0.5), low_y + 0.1, crank.z - 0.5)
+		if mounted and spec.layout == "inline" and groups.size() > 1 and not anchored_col:
+			# Share the lateral offset between the runners and secondaries.
+			# Keep each Y low and allow a long, rearward secondary approach.
+			merge.z = crank.z - 0.22
+			merge.y = maxf(primary_y, ground_y + GROUND_CLEARANCE + secondary_r)
 		if groups.size() > 1 and anchored_col:
 			# anchored collector: the merge keeps the template's offset RELATIVE to the placed collector (0.1 above, 0.6 ahead)
 			merge = Vector3(lerpf(gx, collector.x, 0.5), collector.y + 0.1, collector.z + 0.6)
@@ -241,8 +395,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			# converging on the centreline the moment it leaves the port
 			var out_x := 0.0
 			var banked := absf(p.z - crank.z) >= 0.4
-			var lane_x := INF # set for a rear-bank pipe, see below
-			if banked:
+			if banked and (not mounted or spec.layout == "V"):
 				out_x = signf(p.x) * 0.18
 			var ctrl := [
 				p,
@@ -251,21 +404,26 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			]
 			if idx < port_directions.size() and port_directions[idx].length_squared() > 0.5:
 				ctrl[1] = p + port_directions[idx].normalized() * 0.30
-			if banked and face_z < 0.0:
-				# one lane per rear pipe of the group, side by side, so they do not pass through each other
-				lane_x = merge.x + (1.0 if p.x >= merge.x else -1.0) * (CAT_R + radius + 0.1 + 2.2 * radius * g.find(idx))
-				# a rear bank has to thread between the swingarm pivot tube, which runs right across the frame just
-				# behind the engine, and the rear tyre: out behind the head, down past the pivot, then forward under
-				# the engine to the collector
-				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.1) + out_x, p.y - 0.55, p.z - 0.95))
-				ctrl.append(Vector3(lane_x, 0.55, p.z - 1.0))
-				# the rear pipe has to come forward to a collector that is ahead of its port, so it runs in a lane beside
-				# the collector and catalyst, not through them, and cuts in only once it is ahead of the collector's start
-				ctrl.append(Vector3(lane_x, low_y, p.z + 0.6)) # at the pipe's own low height: higher, the run clips the gearbox case
-			else:
-				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.1) + out_x, p.y - 0.85, p.z + face_z * 0.85))
-				ctrl.append(Vector3(lerpf(p.x, merge.x, 0.35) + out_x * 0.6, low_y + 0.15, p.z + 0.6))
-			ctrl.append(Vector3(lerpf(p.x, merge.x, 0.8) if lane_x == INF else lane_x, low_y, merge.z + 0.5))
+			# Carry the port spacing down the front of an inline block.
+			# Draw the pipes together at the lower bend, then into each Y.
+			var straight_drop := mounted and spec.layout == "inline"
+			var drop_x := p.x if straight_drop else lerpf(p.x, merge.x, 0.1) + out_x
+			var elbow_x := lerpf(p.x, merge.x, 0.32) if straight_drop else lerpf(p.x, merge.x, 0.35) + out_x * 0.6
+			var reach := 0.80 if mounted and spec.layout == "V" else 0.85
+			ctrl.append(Vector3(drop_x, p.y - 0.85, p.z + face_z * reach))
+			var rise := 0.0 if mounted and banked and sec_pairs else 0.15
+			ctrl.append(Vector3(elbow_x, primary_y + rise, p.z + 0.6))
+			if straight_drop and spec.header_balance_pipe and sec_pairs:
+				layout.balance_pipe.append(ctrl[2])
+			var approach_x := lerpf(p.x, merge.x, 0.8)
+			if mounted and g.size() > 1:
+				var rank := float(g.find(idx)) - float(g.size() - 1) * 0.5
+				approach_x = merge.x + rank * (2.0 * radius + FIT_GAP)
+				if straight_drop and sec_pairs and not anchored_col:
+					approach_x += (gx - merge.x) * 0.35
+			elif bypass_pan:
+				approach_x = merge.x
+			ctrl.append(Vector3(approach_x, primary_y, merge.z + 0.5))
 			ctrl.append(merge)
 			var points := _spline(ctrl)
 			if idx < port_directions.size() and port_directions[idx].length_squared() > 0.5:
@@ -276,13 +434,24 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 
 	var feed: Array[int] = []
 	for i in layout.pipes.size():
-		feed.append(i)
+		# (a V's secondaries are already built: only unfed ends go on to the collector)
+		if not layout.pipes.any(func(p): return i in p.feeders):
+			feed.append(i)
 	if groups.size() > 1:
 		var secondaries: Array[int] = []
 		for gi in groups.size():
 			var a: Vector3 = group_ends[gi]
 			var secondary_mid := a.lerp(collector, 0.5) + Vector3(0.0, -0.03, 0.0)
+			if mounted and spec.layout == "inline" and not anchored_col:
+				secondary_mid = a.lerp(collector, 0.5)
 			var pipe := _pipe("secondary %d" % (gi + 1), "secondary", _spline([a, secondary_mid, collector]), secondary_r)
+			if welded:
+				# Preserve two separate bores up to the face of the stamping.
+				var socket := collector + Vector3.RIGHT * (2 * gi - 1) * secondary_r
+				var lead := Vector3.FORWARD * (a.z - socket.z) * 0.34
+				for j in pipe.pts.size():
+					pipe.pts[j] = a.bezier_interpolate(a.lerp(socket, 0.38), socket - lead, socket, float(j) / (pipe.pts.size() - 1))
+				pipe.pts[-2] = socket - lead * 0.18
 			for i in layout.pipes.size():
 				if layout.pipes[i].kind == "primary" and layout.pipes[i].pts[-1].is_equal_approx(a):
 					pipe.feeders.append(i)
@@ -296,11 +465,15 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		back = _anchor_axis(col_anchor, "outlet_axis", back, anchor_errors, "collector")
 	var start := collector
 	if n > 1:
-		var pipe := _pipe("collector", "collector", PackedVector3Array([start, start + back * 0.7]), collector_r)
+		var pipe := _pipe("collector", "collector", PackedVector3Array([start, start + back * neck]), collector_r)
+		if welded:
+			pipe.socket_radius = secondary_r
+			pipe.radii[0] = sqrt(2.0) * secondary_r
+			pipe.radii[1] = CAT_R
 		pipe.feeders = feed
 		layout.pipes.append(pipe)
 		feed = [layout.pipes.size() - 1]
-		start += back * 0.7
+		start += back * neck
 
 	# catalytic converter: a short fat canister in the line. An aftermarket full system leaves it out (catalytic_converter = false):
 	# the mid pipe then runs straight on from the collector over the same distance, with no canister and none of its loss.
@@ -313,6 +486,9 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		var cat := _axial("catalyst", "catalyst", start, back, [0.0, 0.25 * cs, 0.3 * cs, 1.25 * cs, 1.3 * cs, cat_len],
 				[collector_r, CAT_R, CAT_R, CAT_R, CAT_R, collector_r])
 		cat.loss = CAT_LOSS
+		cat.channel_m = CAT_CHANNEL_M
+		if welded:
+			cat.radii[0] = CAT_R
 		cat.feeders = feed
 		layout.pipes.append(cat)
 		mid_feeders = [layout.pipes.size() - 1]
@@ -320,9 +496,30 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		mid_start.push_front(start)
 		mid_feeders.assign(feed)
 
+	if underbody and not anchored_can:
+		var inlet_z := cat_end.z if integrated else minf(cat_end.z - 0.28, crank.z - 2.35)
+		var clearance := 0.15 if absf(cat_end.x) > rear_half + tail_radius(spec) + FIT_GAP else 0.52
+		var drop := low_y + 0.4 - axle.y
+		var reach := sqrt(maxf(0.0, tyre_r * tyre_r - drop * drop)) if v_bike else tyre_r
+		var available := inlet_z - (axle.z + reach + clearance)
+		if available >= 0.75:
+			var length := minf(available, 2.25 * muffler_len / MUFFLER_LEN)
+			var volume := spec.underbody_volume_l if can_style == "stock" else 0.0
+			var inlet := Vector3(cat_end.x, low_y + (0.08 if volume > 0.0 else -0.02), inlet_z)
+			if integrated:
+				# The shell opens straight into the chamber without a reducer.
+				layout.pipes[-1].radii[-1] = CAT_R
+				inlet = cat_end
+			_add_underbody(layout, mid_feeders, cat_end if spec.catalytic_converter else start,
+				inlet, CAT_R if integrated else collector_r, length, muffler_radius, volume, rear_half, tail_radius(spec))
+			return layout
+
 	# the muffler sits beside the rear tyre, rising a little toward the back — unless the user placed it
 	var dir := Vector3(0.0, MUFFLER_RISE, -1.0).normalized()
-	var m0 := Vector3(muffler_x, low_y + 0.3, minf(axle.z + tyre_r + 0.1, cat_end.z - 1.2))
+	var m0 := Vector3(muffler_x, low_y + 0.3, minf(axle.z + tyre_r + 0.1, cat_end.z - (0.9 if v_bike else 1.2)))
+	if mounted and not anchored_can:
+		# Aim the can at the rear hub height, with the hanger above the inlet.
+		dir = Vector3(0.0, clampf((axle.y - m0.y) / muffler_len + 0.12, 0.25, 0.48), -1.0).normalized()
 	if anchored_can:
 		m0 = crank + (can_pos as Vector3) * M
 		dir = _anchor_axis(can_anchor, "axis", dir, anchor_errors, "muffler")
@@ -332,45 +529,301 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		m0 - dir * 0.5,
 		m0,
 	])
-	var mid := _pipe("mid pipe", "mid", _spline(mid_pts), collector_r)
+	var mid_curve: PackedVector3Array
+	if mounted and not anchored_col and not anchored_can:
+		# Short links can put the two middle spline controls almost abreast,
+		# folding the tube back on itself. A single curve leaves and arrives
+		# tangent to the fittings, with handles proportional to the available run.
+		var handle := (cat_end.z - m0.z) * 0.4
+		if not spec.catalytic_converter:
+			mid_curve.append(start)
+		for i in 25:
+			mid_curve.append(cat_end.bezier_interpolate(cat_end + back * handle, m0 - dir * handle, m0, i / 24.0))
+	else:
+		mid_curve = _spline(mid_pts)
+	var mid := _pipe("mid pipe", "mid", mid_curve, collector_r)
 	mid.feeders = mid_feeders
 	layout.pipes.append(mid)
 
-	var muffler := _axial("muffler", "muffler", m0, dir, [0.0, 0.4, 0.42, muffler_len - 0.42, muffler_len - 0.4, muffler_len],
-			# the end plate opens wider than the outlet pipe, so there is a real gap to see into rather than a plug:
-			# 84 mm opening around a 56 mm tailpipe
-			[collector_r, muffler_radius, muffler_radius, muffler_radius, muffler_radius, MUFFLER_OUTLET])
-	muffler.loss = MUFFLER_LOSS
-	muffler.feeders = [layout.pipes.size() - 1]
-	layout.pipes.append(muffler)
-
-	# the outlet pipe starts inside the canister, not at its end plate: it has to be a through-hole with visible depth,
-	# or the can reads as a solid drum with a disc stuck on the back of it
-	var tail := _axial("tailpipe", "tail", m0 + dir * (muffler_len - TAIL_RECESS), dir,
-		[0.0, TAIL_RECESS + TAIL_LEN], [TAIL_R, TAIL_R])
-	tail.feeders = [layout.pipes.size() - 1]
-	layout.pipes.append(tail)
+	for piece in _can_and_tail(can_style, m0, dir, collector_r, muffler_radius, muffler_len, tail_radius(spec)):
+		piece.feeders = [layout.pipes.size() - 1]
+		layout.pipes.append(piece)
+	var muffler := layout.pipes[-2]
+	# The insert sits inside the visible tail. Keep the stock header,
+	# catalyst and exterior dimensions when fitting a replacement core.
+	if can_style == "stock" and spec.slip_on_outlet_mm > 0.0 and spec.slip_on_sleeve_mm > 0.0:
+		var bore_m := minf(spec.slip_on_outlet_mm * 0.001, 2.0 * TAIL_R / M)
+		layout.insert_area_m2 = PI * bore_m * bore_m * 0.25
+		layout.insert_length_m = spec.slip_on_insert_length_mm * 0.001 if spec.slip_on_insert_length_mm > 0.0 else TAIL_LEN / M
+		layout.sleeve_m = minf(spec.slip_on_sleeve_mm * 0.001, muffler.length_m())
 	if not col_anchor.is_empty() or not can_anchor.is_empty():
 		# report whenever an anchor was SUPPLIED — a malformed one keeps automatic geometry but still owes its errors.
 		# The bend gate is relative to the automatic design, so build the anchor-free reference once (its own anchor
 		# dicts are empty, so this recurses exactly one level). duplicate() is shallow but the build only reads.
 		var auto_spec := spec.duplicate()
 		auto_spec.exhaust_anchors = {}
-		var auto_layout := build(auto_spec, ports, crank, ground_y, axle, port_directions, rear_axle_span, car)
+		var auto_ports: Array[Vector3] = []
+		if not generated_ports:
+			auto_ports = ports
+		var auto_layout := build(auto_spec, auto_ports, crank, ground_y, axle, port_directions, rear_axle_span, car)
 		layout.anchor_report = _check_anchors(layout, auto_layout, ground_y, axle, tyre_r, rear_half, anchor_errors)
 	return layout
+
+
+# The silencer and its outlet, in gas-flow order. radii is what the gas sees, so each type sounds and flows by its own shape:
+# chambered has two boxes and a neck, a megaphone is an open cone, and the others keep the pipe's bore as a perforated core with glass
+# fibre between it and the case. ESTIMATE: no maker publishes the inside of a stock can, and many have baffles as well.
+static func _can_and_tail(style: String, start: Vector3, dir: Vector3, inlet_r: float, radius: float, length: float, outlet_r := TAIL_R) -> Array[Pipe]:
+	var at: Array = [0.0, 0.4, 0.42, length - 0.42, length - 0.4, length]
+	var radii: Array = [inlet_r, radius, radius, radius, radius, MUFFLER_OUTLET]
+	var shell: Array = []
+	var tail_r := minf(outlet_r, radius * 0.9)
+	radii[-1] = clampf(tail_r * 1.3, MUFFLER_OUTLET, maxf(MUFFLER_OUTLET, radius)) # the end plate opens round the outlet
+	var tail_at := length - TAIL_RECESS
+	var tail_len := TAIL_RECESS + TAIL_LEN
+	var packed := style not in CANLESS and style != "chambered"
+	if packed:
+		shell = radii
+		radii = [inlet_r, inlet_r, inlet_r, inlet_r, inlet_r, tail_r]
+	match style:
+		"chambered":
+			at = [0.0, 0.4, 0.42, length * 0.45, length * 0.45 + 0.02, length * 0.55, length * 0.55 + 0.02, length - 0.42, length - 0.4, length]
+			radii = [inlet_r, radius, radius, radius, inlet_r, inlet_r, radius, radius, radius, radii[-1]]
+			shell = [inlet_r, radius, radius, radius, radius, radius, radius, radius, radius, radii[-1]]
+		"megaphone", "none":
+			# the open mouth is the outlet: the "tail" is only its lip
+			var mouth := radius if style == "megaphone" else inlet_r
+			at = [0.0, length * 0.5, length]
+			radii = [inlet_r, (inlet_r + mouth) * 0.5, mouth]
+			tail_r = mouth
+			tail_at = length - 0.02
+			tail_len = 0.1
+	var can := _axial("muffler", "muffler", start, dir, at, radii)
+	can.shell_radii = PackedFloat32Array(shell)
+	can.style = style
+	can.loss = BARE_LOSS if style in CANLESS else MUFFLER_LOSS
+	if packed:
+		can.pack_m = radius / M
+	var tail := _axial("tailpipe", "tail", start + dir * tail_at, dir, [0.0, tail_len], [tail_r, tail_r])
+	return [can, tail]
+
+
+static func tail_radius(spec: EngineSpec) -> float:
+	return spec.exhaust_tail_mm * 0.005 if spec.exhaust_tail_mm > 0.0 else TAIL_R
+
+
+# Two mirrored systems, after the CBX's 6-into-2 (docs/exhaust_references.md): the headers on a side drop down their own
+# side of the engine front, run back under it side by side and merge into one collector, catalyst and silencer.
+static func _twin(layout: ExhaustLayout, spec: EngineSpec, ports: Array[Vector3], directions: Array[Vector3], crank: Vector3,
+		run_y: float, axle: Vector3, hub_out: float, style: String, can_len: float, can_r: float, radius: float, collector_r: float) -> void:
+	var centre := 0.0
+	for p in ports:
+		centre += p.x / ports.size()
+	var order: Array = range(ports.size())
+	order.sort_custom(func(a, b): return ports[a].x < ports[b].x)
+	var half := ceili(ports.size() / 2.0)
+	var pitch := 2.0 * radius + FIT_GAP
+	var back := Vector3(0.0, 0.0, -1.0)
+	for side in [-1.0, 1.0]:
+		var group: Array = order.slice(0, half) if side < 0.0 else order.slice(half)
+		if side < 0.0:
+			group.reverse() # both sides run from the innermost cylinder outward, so no header crosses another
+		var spread := (group.size() - 1) * 0.5
+		var cx: float = centre + side * (spread * pitch + 0.7)
+		var meet := Vector3(cx, run_y, crank.z - 1.2 - spec.collector_back_mm * Units.MM_TO_SCENE)
+		var z0 := meet.z + 0.3 + 2.8 * spread * pitch
+		var feeders: Array[int] = []
+		for j in group.size():
+			var i: int = group[j]
+			var p := ports[i]
+			var out := directions[i].normalized() if i < directions.size() and directions[i].length_squared() > 0.5 else Vector3(0.0, -0.4, 1.0).normalized()
+			var lip := p + out * 0.45
+			var lane: float = cx + side * (j - spread) * pitch
+			var pipe := _pipe("primary %d" % (i + 1), "primary",
+					_route([p, lip, Vector3(lane, run_y, lip.z + 0.2), Vector3(lane, run_y, z0), meet], maxf(radius * 2.5, 0.45)), radius)
+			pipe.cyl = i
+			feeders.append(layout.pipes.size())
+			layout.pipes.append(pipe)
+		var start := meet + back * 0.7
+		var collector := _pipe("collector", "collector", PackedVector3Array([meet, start]), collector_r)
+		collector.feeders = feeders
+		layout.pipes.append(collector)
+		var mid_way: Array = [start]
+		if spec.catalytic_converter:
+			var length := spec.catalyst_length_mm * Units.MM_TO_SCENE if spec.catalyst_length_mm > 0.0 else 1.55
+			var cs := length / 1.55
+			var cat := _axial("catalyst", "catalyst", start, back, [0.0, 0.25 * cs, 0.3 * cs, 1.25 * cs, 1.3 * cs, length],
+					[collector_r, CAT_R, CAT_R, CAT_R, CAT_R, collector_r])
+			cat.loss = CAT_LOSS
+			cat.channel_m = CAT_CHANNEL_M
+			cat.feeders = [layout.pipes.size() - 1]
+			layout.pipes.append(cat)
+			mid_way = [start + back * length]
+		var from: Vector3 = mid_way[0]
+		var can_x: float = side * (hub_out + can_r * 1.04 + 0.14 + FIT_GAP)
+		var m0 := Vector3(can_x, run_y + 0.3, minf(axle.z + Drivetrain.tire_outer_radius() + 0.1, from.z - 0.5))
+		var dir := Vector3(0.0, clampf((axle.y - m0.y) / can_len + 0.12, 0.25, 0.48), -1.0).normalized()
+		var run := minf(1.5, (from.z - m0.z) * 0.4)
+		var mid := _pipe("mid pipe", "mid", _route([from, from + back * run, m0 - dir * run, m0], 2.0), collector_r)
+		mid.feeders = [layout.pipes.size() - 1]
+		layout.pipes.append(mid)
+		for piece in _can_and_tail(style, m0, dir, collector_r, can_r, can_len, tail_radius(spec)):
+			piece.feeders = [layout.pipes.size() - 1]
+			layout.pipes.append(piece)
+
+
+# Two separate systems down the right side, after the stock Sportster 883 (docs/exhaust_references.md): the front pipe
+# drops ahead of the engine into the low silencer, the rear one arches over the gearbox case and slopes back into the high one.
+static func _stacked(layout: ExhaustLayout, spec: EngineSpec, ports: Array[Vector3], directions: Array[Vector3], crank: Vector3,
+		run_y: float, drop_z: float, axle: Vector3, rear_half: float, can_x: float, style: String, can_len: float, can_r: float,
+		radius: float) -> void:
+	var x := -(rear_half + can_r + FIT_GAP + 0.14)
+	var high_y := run_y + 2.0 * can_r * 1.04 + 2.0 * FIT_GAP
+	var over_y := crank.y + 0.55 + radius + FIT_GAP
+	var back := Vector3(0.0, 0.0, -1.0)
+	for i in ports.size():
+		var p := ports[i]
+		var front := p.z >= crank.z
+		var out := directions[i].normalized() if i < directions.size() and directions[i].length_squared() > 0.5 else Vector3(0.0, -0.4, 1.0 if front else -1.0).normalized()
+		var lip := p + out * (0.45 if front else 0.5)
+		var meet: Vector3
+		var way: Array
+		if front:
+			meet = Vector3(x, run_y - 0.08, crank.z + 1.2 - spec.collector_back_mm * Units.MM_TO_SCENE)
+			way = [p, lip, Vector3(x, meet.y, lip.z + 0.2), meet]
+		else:
+			var foot_z := drop_z - 0.9 * (over_y - high_y)
+			meet = Vector3(x, high_y, foot_z - 0.9 - spec.collector_back_mm * Units.MM_TO_SCENE)
+			way = [p, lip, Vector3(x, maxf(lip.y + 0.15, over_y + 0.4), lerpf(lip.z, drop_z, 0.5)),
+					Vector3(x, over_y + 0.2, drop_z), Vector3(x, high_y, foot_z), meet]
+		var pipe := _pipe("primary %d" % (i + 1), "primary", _route(way, maxf(radius * 2.5, 0.6)), radius)
+		pipe.cyl = i
+		pipe.feeders = []
+		layout.pipes.append(pipe)
+		var start := meet + back * 0.6
+		var collector := _pipe("collector", "collector", PackedVector3Array([meet, start]), radius)
+		collector.feeders = [layout.pipes.size() - 1]
+		layout.pipes.append(collector)
+		var from := start
+		if spec.catalytic_converter:
+			var length := spec.catalyst_length_mm * Units.MM_TO_SCENE if spec.catalyst_length_mm > 0.0 else 1.0
+			var cs := length / 1.55
+			var cat := _axial("catalyst", "catalyst", start, back, [0.0, 0.25 * cs, 0.3 * cs, 1.25 * cs, 1.3 * cs, length],
+					[radius, CAT_R, CAT_R, CAT_R, CAT_R, radius])
+			cat.loss = CAT_LOSS
+			cat.channel_m = CAT_CHANNEL_M
+			cat.feeders = [layout.pipes.size() - 1]
+			layout.pipes.append(cat)
+			from = start + back * length
+		# the low can starts under the engine; the high one ends by the rear axle, as both do on the real bike
+		var m0 := Vector3(can_x, from.y, from.z - 1.2)
+		if not front:
+			m0.z = minf(m0.z, axle.z + can_len * 0.8)
+		var mid := _pipe("mid pipe", "mid", _route([from, from + back * 0.3, m0 - back * 0.3, m0], 2.0), radius)
+		mid.feeders = [layout.pipes.size() - 1]
+		layout.pipes.append(mid)
+		for piece in _can_and_tail(style, m0, back, radius, can_r, can_len, tail_radius(spec)):
+			piece.feeders = [layout.pipes.size() - 1]
+			layout.pipes.append(piece)
+
+
+# A V's headers, from photos of real systems (docs/exhaust_references.md): each primary drops and turns rearward into a
+# lane of its own (front bank outboard), and every merge is entered heading rearward, so nothing doubles back.
+static func _v_headers(layout: ExhaustLayout, ports: Array[Vector3], directions: Array[Vector3], groups: Array,
+		collector: Vector3, radius: float, secondary_r: float, crank: Vector3, run_y: float, drop_z: float, bend: float) -> void:
+	var over_y := crank.y + 0.15 + 0.2 + radius + FIT_GAP # above the swingarm's cross tube
+	var foot_z := v_foot_z(crank, radius, run_y, drop_z)
+	var order: Array = []
+	var by_bank := func(a, b): return ports[a].x < ports[b].x if (ports[a].z >= crank.z) == (ports[b].z >= crank.z) else ports[a].z >= crank.z
+	for g in groups:
+		order.append_array(g)
+	order.sort_custom(by_bank)
+	var pitch := 2.0 * radius + FIT_GAP
+	var lane := {}
+	for k in order.size():
+		lane[order[k]] = collector.x + (k - (order.size() - 1) * 0.5) * pitch
+	for g in groups:
+		var end := collector
+		var rear: bool = ports[g[0]].z < crank.z
+		if groups.size() > 1:
+			var x := 0.0
+			for idx in g:
+				x += lane[idx] / g.size()
+			end = Vector3(x, lerpf(over_y + 0.2, run_y, 0.75), lerpf(drop_z, foot_z, 0.75)) if rear else Vector3(x, run_y, collector.z + 1.8)
+		var feeders: Array[int] = []
+		for idx in g:
+			var p: Vector3 = ports[idx]
+			var front := p.z >= crank.z
+			var out := directions[idx].normalized() if idx < directions.size() and directions[idx].length_squared() > 0.5 else Vector3(0.0, -0.4, 1.0 if front else -1.0).normalized()
+			var lip := p + out * (0.45 if front else 0.5) # a rear header turns later, clear of its flange
+			var way: Array = [p, p + out * 0.12, lip] # the stub keeps the tube square to its flange
+			# of a bank's pair, the one crossing from the far side passes outside its neighbour, not through it
+			var wide := 2.0 * radius + FIT_GAP if groups.size() > 1 and p.x > 0.0 else 0.0
+			if front:
+				way.append(Vector3(lane[idx], run_y, lip.z + 0.2 - wide))
+				# unpaired: front and rear turn in to the collector at the same station, so neither cuts across the other
+				way.append(Vector3(lane[idx], run_y, end.z + 1.4 if groups.size() > 1 else foot_z))
+			else:
+				# like a real rear header: up a little out of the head, over the clutch side, then down and back on a slope
+				way.append(Vector3(lane[idx], maxf(lip.y + 0.15, over_y + 0.4) + 2.5 * wide, lerpf(lip.z, drop_z, 0.5)))
+				way.append(Vector3(lane[idx], over_y + 0.2, drop_z))
+				if groups.size() == 1:
+					way.append(Vector3(lane[idx], run_y, foot_z))
+			way.append(end)
+			var pipe := _pipe("primary %d" % (idx + 1), "primary", _route(way, bend), radius)
+			pipe.cyl = idx
+			feeders.append(layout.pipes.size())
+			layout.pipes.append(pipe)
+		if groups.size() > 1:
+			var way: Array = [end, Vector3(collector.x if rear else end.x, run_y, foot_z if rear else collector.z + 0.9), collector] # out beside the tyre early
+			var secondary := _pipe("secondary %d" % (1 if not rear else 2), "secondary", _route(way, bend), secondary_r)
+			secondary.feeders = feeders
+			layout.pipes.append(secondary)
+
+
+# Straight tube joined by constant-radius bends, as mandrel-bent pipe is made. It cannot loop or overshoot: the gas only
+# ever turns as much as the waypoints do. A corner gets the largest radius up to bend_r that its two legs have room for.
+static func _route(way: Array, bend_r: float) -> PackedVector3Array:
+	var pts: Array[Vector3] = [way[0]]
+	for w in way:
+		if not pts[-1].is_equal_approx(w):
+			pts.append(w)
+	var out := PackedVector3Array([pts[0]])
+	for i in range(1, pts.size() - 1):
+		var c := pts[i]
+		var u := (c - pts[i - 1]).normalized()
+		var v := (pts[i + 1] - c).normalized()
+		var turn := u.angle_to(v)
+		if turn < 0.02 or turn > PI - 0.05:
+			out.append(c)
+			continue
+		var half := tan(turn * 0.5)
+		var t := minf(bend_r * half, minf(pts[i - 1].distance_to(c) * (1.0 if i == 1 else 0.5),
+				pts[i + 1].distance_to(c) * (1.0 if i == pts.size() - 2 else 0.5)))
+		var start := c - u * t
+		var axis := u.cross(v).normalized()
+		var centre := start + axis.cross(u) * (t / half)
+		var steps := ceili(turn / deg_to_rad(9.0))
+		for k in steps + 1:
+			var q := centre + Quaternion(axis, turn * k / steps) * (start - centre)
+			if not out[-1].is_equal_approx(q):
+				out.append(q)
+	if not out[-1].is_equal_approx(pts[-1]):
+		out.append(pts[-1])
+	return out
 
 
 # Sum of all pipe lengths, metres. A change in it tells the caller the sound must be rebuilt.
 # The layout as the native solver takes it (ExhaustNative.build). The native solver stores positions and radii as doubles.
 func to_native_dict() -> Dictionary:
 	var out_pipes := []
+	var packs := ClassDB.class_has_method("ExhaustNative", "has_packing") # an older library knows a packed can only as an empty box
 	for p in pipes:
 		var radii := PackedFloat64Array()
-		for r in p.radii:
+		for r in (p.radii if packs or p.pack_m <= 0.0 or p.style == "straight" else p.shell_radii):
 			radii.append(r)
-		out_pipes.append({"pts": p.pts, "radii": radii, "cyl": p.cyl, "feeders": PackedInt32Array(p.feeders), "loss": p.loss})
-	return {"scene_per_m": M, "pipes": out_pipes}
+		out_pipes.append({"pts": p.pts, "radii": radii, "cyl": p.cyl, "feeders": PackedInt32Array(p.feeders), "loss": p.loss, "channel_m": p.channel_m, "pack_m": p.pack_m})
+	return {"scene_per_m": M, "preserve_pipe_lengths": true, "pipes": out_pipes}
 
 
 func total_length_m() -> float:
@@ -378,6 +831,58 @@ func total_length_m() -> float:
 	for p in pipes:
 		total += p.length_m()
 	return total
+
+
+# The short outlet turns away from the wheel before the tyre reaches the
+# housing. Equivalent radii preserve the section area of each oval ring.
+static func _add_underbody(layout: ExhaustLayout, feeders: Array[int], start: Vector3, inlet: Vector3,
+		bore: float, length: float, can_radius: float, litres: float, rear_half: float, outlet_r: float) -> void:
+	var tail_r := minf(outlet_r, can_radius * 0.9)
+	if not start.is_equal_approx(inlet):
+		var link := PackedVector3Array()
+		var handle := Vector3.FORWARD * (start.z - inlet.z) * 0.4
+		for i in 13:
+			link.append(start.bezier_interpolate(start + handle, inlet - handle, inlet, i / 12.0))
+		var mid := _pipe("mid pipe", "mid", link, bore)
+		mid.feeders.assign(feeders)
+		layout.pipes.append(mid)
+	var body := _axial("muffler", "muffler", inlet, Vector3.FORWARD,
+		[0.0, length * 0.12, length * 0.22, length * 0.78, length * 0.88, length],
+		[bore, can_radius, can_radius, can_radius, can_radius, tail_r])
+	body.oval = 1.55
+	# In scene units 1 cubic unit is one litre. Integrate both tapered ends
+	# as frusta when solving for the equivalent radius of a specified volume.
+	var r := can_radius * 1.08
+	if litres > 0.0:
+		var b := 0.04 * (bore + tail_r)
+		var c := 0.04 * (bore * bore + tail_r * tail_r) - litres / (PI * length)
+		r = (-b + sqrt(maxf(0.0, b * b - 4.0 * 0.84 * c))) / (2.0 * 0.84)
+	for i in range(1, 5):
+		body.radii[i] = r
+	body.shell_radii = body.radii.duplicate()
+	body.radii.fill(bore)
+	body.radii[-1] = tail_r
+	body.pack_m = r / M
+	body.loss = MUFFLER_LOSS
+	body.feeders = [layout.pipes.size() - 1]
+	layout.pipes.append(body)
+	var mouth := body.pts[-1]
+	var exit := Vector3(minf(mouth.x - 0.85, -rear_half - tail_r - 0.35), mouth.y + 0.32, mouth.z - 0.82)
+	var tip := PackedVector3Array()
+	for i in 17:
+		tip.append(mouth.bezier_interpolate(mouth + Vector3.FORWARD * 0.32,
+			exit + Vector3(0.32, -0.15, 0.35), exit, i / 16.0))
+	var tail := _pipe("tailpipe", "tail", tip, tail_r)
+	tail.feeders = [layout.pipes.size() - 1]
+	layout.pipes.append(tail)
+
+
+static func _sump_bounds(spec: EngineSpec, crank: Vector3, shaft: float) -> AABB:
+	var bore := spec.bore_mm * Units.MM_TO_SCENE
+	var radius := EngineModel.crankcase_radius(spec)
+	var size := EngineModel.oil_pan_size(bore, radius, shaft)
+	var lean := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(spec.slant_deg)), crank)
+	return lean * AABB(Vector3(-size.x * 0.5, -radius - size.y, -size.z * 0.5), size)
 
 
 static func _pipe(pipe_name: String, kind: String, pts: PackedVector3Array, radius: float) -> Pipe:
@@ -527,7 +1032,7 @@ static func _bend_check(pipe: Pipe) -> Dictionary:
 		var r_m := ab.length() * bc.length() * (pts[i - 1] - pts[i + 1]).length() / (2.0 * area2) / M
 		if r_m > STRAIGHT_RADIUS_M:
 			continue # effectively straight: float32 noise on a nominally straight leg
-		var need_m := MIN_BEND_CLR_FACTOR * 2.0 * pipe.radii[i] / M
+		var need_m := MIN_BEND_CLR_FACTOR * 2.0 * pipe.outer_radii()[i] / M
 		if r_m < need_m:
 			violated = true
 		if min_r_m < 0.0 or r_m < min_r_m:
@@ -542,10 +1047,10 @@ static func _ground_check(pipe: Pipe, ground_y: float) -> Dictionary:
 	var pts := pipe.pts
 	var min_skin := INF
 	for i in pts.size():
-		min_skin = minf(min_skin, pts[i].y - pipe.radii[i])
+		min_skin = minf(min_skin, pts[i].y - pipe.outer_radii()[i])
 		if i < pts.size() - 1:
 			var mid := pts[i].lerp(pts[i + 1], 0.5)
-			var mid_r := lerpf(pipe.radii[i], pipe.radii[i + 1], 0.5)
+			var mid_r := lerpf(pipe.outer_radii()[i], pipe.outer_radii()[i + 1], 0.5)
 			min_skin = minf(min_skin, mid.y - mid_r)
 	var clear_m := (min_skin - ground_y) / M
 	return {"ok": clear_m >= 0.0, "clearance_m": clear_m}
@@ -561,5 +1066,5 @@ static func _rear_tyre_check(pipe: Pipe, axle: Vector3, tyre_r: float, rear_half
 		var radial := Vector2(p.y - axle.y, p.z - axle.z).length()
 		var out := maxf(0.0, radial - tyre_r)
 		var side := maxf(0.0, absf(p.x - axle.x) - rear_half)
-		worst = maxf(worst, pipe.radii[i] - Vector2(out, side).length())
+		worst = maxf(worst, pipe.outer_radii()[i] - Vector2(out, side).length())
 	return {"ok": worst <= 0.02, "penetration_m": worst / M}

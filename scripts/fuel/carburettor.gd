@@ -45,13 +45,13 @@ var to_cylinder_kg_s := 0.0 # what reached the charge, after the film
 var lambda_now := 1.0
 
 
-func configure(area_m2: float, afr_stoich: float, rho_fuel: float, float_level: float, pump_volume_m3: float, needle_lambda: PackedFloat64Array) -> void:
+func configure(area_m2: float, afr_stoich: float, rho_fuel: float, float_level: float, pump_volume_m3: float, needle_curve: PackedFloat64Array) -> void:
 	venturi_area_m2 = area_m2
 	afr = afr_stoich
 	fuel_density = rho_fuel
 	float_level_m = float_level
 	pump_m3 = pump_volume_m3
-	needle = needle_lambda
+	needle = needle_curve
 
 
 func reset() -> void:

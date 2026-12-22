@@ -1,8 +1,8 @@
 class_name AudioRenderer
 extends Node
 
-# Renders the engine exhaust sound to a WAV file offline, at the highest simulation
-# refresh (physics_dt = 1/28800). Runs the sim and the sound engine in a tight loop,
+# Renders the engine exhaust sound to a WAV file offline, at a fixed simulation
+# refresh (physics_dt = 1/3600). Runs the sim and the sound engine in a tight loop,
 # yielding each chunk so the UI stays responsive.
 #
 # Usage:
@@ -15,6 +15,8 @@ signal render_completed(path: String)
 signal render_failed(message: String)
 signal render_progress(progress: float) # 0.0 to 1.0
 
+var volume_db := 0.0 # the player's engine volume, so a render is as loud as the game
+
 const DEFAULT_DURATION := 10.0 # seconds
 const DEFAULT_SAMPLE_RATE := 44100 # Hz
 const DEFAULT_BIT_DEPTH := 16 # bits per sample
@@ -23,7 +25,7 @@ const WAV_WRITER_SCRIPT := preload("res://scripts/audio/wav_writer.gd")
 const PROGRESS_INTERVAL_MS := 50 # how often the render reports progress and yields to the frame
 
 # Renders `duration` seconds of exhaust audio to a WAV file.
-# Runs at physics_dt = 1/28800 (highest accuracy), ignoring MAX_FRAME_TIME caps.
+# Runs at physics_dt = 1/3600, ignoring MAX_FRAME_TIME caps.
 func render(spec: EngineSpec, layout: ExhaustLayout = null,
 			duration: float = DEFAULT_DURATION,
 			sample_rate: int = DEFAULT_SAMPLE_RATE,
@@ -44,22 +46,23 @@ func render(spec: EngineSpec, layout: ExhaustLayout = null,
 	# An explicit file path (from the Save As dialog) wins. Otherwise the file goes in the user data folder with a timestamp.
 	var path := output_path
 	if path == "":
-		var dir := ProjectSettings.globalize_path("user://renders") if output_directory == "" else output_directory
+		var render_dir := ProjectSettings.globalize_path("user://renders") if output_directory == "" else output_directory
 		var timestamp := Time.get_datetime_string_from_system()
 		timestamp = timestamp.replace(" ", "_").replace(":", "-")
-		path = dir.path_join("engine_render_%s.wav" % [timestamp])
+		path = render_dir.path_join("engine_render_%s.wav" % [timestamp])
 	var dir := path.get_base_dir()
 	if not DirAccess.dir_exists_absolute(dir):
 		DirAccess.make_dir_recursive_absolute(dir)
 
 	var sim := EngineSim.new()
-	sim.exhaust_solver = true # the pipe solver is for this offline render, not the live frame
-	sim.physics_dt = 1.0 / 3600.0 # highest refresh: one step per 1/3600 s
+	sim.set_audio_layout(layout, spec.cylinders)
+	sim.physics_dt = 1.0 / 3600.0
 	sim.fuel.set_kind(spec.fuel)
 
 	# Sound engine mirrors the live one's configuration
 	var sound := EngineSound.new()
 	sound.setup(spec, layout)
+	sound.master_gain = db_to_linear(volume_db)
 	sound.rpm = spec.idle_target_rpm if spec.idle_target_rpm > 0 else 900.0
 
 	var writer := WAV_WRITER_SCRIPT.new()
@@ -86,14 +89,12 @@ func render(spec: EngineSpec, layout: ExhaustLayout = null,
 	# Let the engine settle at idle before recording
 	for i in int(1.0 / sim.physics_dt):
 		sim.step(sim.physics_dt, spec, 0.0, true, false, false, false, 1.0)
-	if sim.exhaust != null:
-		sim.exhaust.take_flow()
+	sim.take_blowdown()
 	sim.take_intake_flow()
 
 	var render_start := Time.get_ticks_msec()
 	var last_progress_ms := render_start
 	render_progress.emit(0.0)
-	var backfires_heard := sim.backfire_count
 
 	while samples_written < total_samples:
 		# Step the physics forward by one physics_dt
@@ -102,13 +103,9 @@ func render(spec: EngineSpec, layout: ExhaustLayout = null,
 		# Drive the sound from the sim's current state
 		sound.rpm = sim.rpm
 		sound.drive.update_from(sim, spec, throttle)
-		sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
-		if sim.exhaust != null:
-			sound.push_flow(sim.exhaust.take_flow())
+		sound.compressor_load = sim.intake.compressor_load if spec.electric_compressor else 0.0
+		sound.push_flow(sim.take_blowdown())
 		sound.push_intake_flow(sim.take_intake_flow())
-
-		if sim.backfire_count != backfires_heard:
-			backfires_heard = sim.backfire_count
 
 		# Render audio for this physics step. The gas solver already sampled the tail at the output rate.
 		sample_remainder += samples_per_physics_step

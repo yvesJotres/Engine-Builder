@@ -10,17 +10,20 @@ project(engine_sim CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Debug iterators check every std::vector access, which makes the exhaust solver five times slower.
+if(MSVC)
+    add_compile_definitions(_ITERATOR_DEBUG_LEVEL=0)
+endif()
+
 add_subdirectory(godot-cpp)
 
-# The exhaust convolver is a pure DSP inner loop over the whole impulse response (about 9,600 taps for
-# a 219 ms recording), so it is optimised even in the Debug build: at /Od it would be the most expensive
-# thing in the audio thread. MSVC refuses /O2 while /RTC1 is on, and the runtime checks are not worth an
-# audio thread that cannot keep up, so the flag is dropped for this extension's debug builds only.
+# Keep the live exhaust solver and the convolver within the playback deadline
+# in Debug builds. MSVC rejects /O2 with /RTC1, so drop /RTC1 for this extension.
 if(MSVC)
     string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 endif()
 if(MSVC)
-    set_source_files_properties(src/audio_convolver.cpp PROPERTIES COMPILE_OPTIONS "/O2")
+    set_source_files_properties(src/audio_convolver.cpp src/exhaust_gas.cpp PROPERTIES COMPILE_OPTIONS "/O2;/Ob2")
 endif()
 
 add_library(engine_sim SHARED

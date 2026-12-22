@@ -104,7 +104,6 @@ func _spec(spark_cut: bool) -> EngineSpec:
 		if props.has(key):
 			spec.set(key, Presets.PRESETS[PRESET][key])
 	spec.launch_control = false
-	spec.overrun_pop = false # isolate the LIMITER rev-bomb, not decel pops
 	spec.decel_cut = true
 	spec.redline_rpm = 9000.0
 	spec.limiter_spark_cut = spark_cut # false = fuel-cut limiter: no unlit charge
@@ -140,7 +139,6 @@ func _run(native: bool, spark_cut: bool, audio: bool) -> Dictionary:
 			return
 		sound.rpm = sim.rpm
 		sound.drive.update_from(sim, spec, throttle)
-		sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
 		if sim.uses_pipe_sound():
 			sound.push_flow(sim.exhaust.take_flow())
 		else:

@@ -21,6 +21,9 @@ protected:
 	static void _bind_methods();
 
 public:
+	// marker: scripts charge a blower to the crank only with a library that also makes its boost from crank speed
+	bool has_geared_blower() const { return true; }
+
 	// spec_dict: IntakeSpec field names. map_dict: speed_lines, surge_line, choke_line (+ optional ref_temp_k, ref_pressure_pa)
 	// in the JSON layout of assets/compressor_maps/. An empty map_dict means no map.
 	void setup(const Dictionary &spec_dict, const Dictionary &map_dict);

@@ -43,7 +43,7 @@ var node_plate_area := 0.0 # m², plate opening area published by supply_update 
 var node_bypass_each := 0.0 # m², one body's share of the idle bypass, published by supply_update (coupled ITB path)
 var total_drawn_kg_s := 0.0 # kg/s, total runner draw booked in the last individual_update / individual_book
 var _each := PackedFloat64Array() # the air each cylinder drew in the last step, kg/s, set by individual_update for manifold_update to use
-var _flow_avg := 0.0 # the engine's air flow averaged over Turbo.FLOW_AVG_TIME, kg/s
+var compressor_flow_avg := 0.0 # the engine's air flow averaged over Turbo.FLOW_AVG_TIME, kg/s
 
 
 # Spark advance before top dead centre, degrees: the advance that puts the burn centre (50% burnt) at CA50_TARGET degrees
@@ -72,6 +72,21 @@ func setup(spec: EngineSpec) -> void:
 		compressor_eff = 0.7
 		surge_count = 0
 		choke_count = 0
+
+
+# A crank-driven centrifugal blower whose rated impeller speed is published.
+static func geared_blower(spec: EngineSpec) -> bool:
+	return spec.mechanical_blower and not spec.electric_compressor and spec.supercharger_rated_rpm > 0.0
+
+
+# Pressure ratio of a geared centrifugal blower. Euler's work per kg grows with the tip speed squared, so the isentropic enthalpy rise is
+# (speed / rated speed)^2 of the rated one, which is the published max_boost_ratio at supercharger_rated_rpm. Assumed held at that maximum above it.
+# shortcut: constant work coefficient and efficiency (no flow dependence), upgrade when a compressor map or the blade angles are published.
+static func blower_pressure_ratio(spec: EngineSpec, rpm: float) -> float:
+	var k := (GAMMA - 1.0) / GAMMA
+	var top := maxf(spec.max_boost_ratio, 1.0)
+	var speed := maxf(rpm, 0.0) * spec.supercharger_drive_ratio / spec.supercharger_rated_rpm
+	return minf(pow(1.0 + (pow(top, k) - 1.0) * speed * speed, 1.0 / k), top)
 
 
 # The airbox supply head: boost, intercooler, ram air. Shared by the shared-manifold step and the coupled ITB step
@@ -117,7 +132,10 @@ func _supply_head(dt: float, throttle: float, drawn_kg_s: float, spec: EngineSpe
 				var charging := maxf(spec.compressor_charge_w, 0.0) if engine_running else 0.0
 				compressor_charge = clampf(compressor_charge + (charging - draw) * dt / (maxf(spec.compressor_battery_wh, 0.1) * 3600.0), 0.0, 1.0)
 
-		if spec.compressor_map_id == "" and not spec.electric_compressor and not uses_compressor_geometry(spec):
+		if spec.compressor_map_id == "" and geared_blower(spec):
+			# geared to the crank: no spool lag, and the throttle sits after it
+			boost_ratio = blower_pressure_ratio(spec, rpm)
+		elif spec.compressor_map_id == "" and not spec.electric_compressor and not uses_compressor_geometry(spec):
 			# A turbo or blower without a compressor map has no spool model: it is at its configured boost whenever the engine runs
 			# and the throttle is open, and follows the throttle with the configured time constant. (There was an engine-speed ramp
 			# here, from 1,500 to 5,000 rpm, but it was overwritten for every engine and its two speeds were not sourced: removed.)

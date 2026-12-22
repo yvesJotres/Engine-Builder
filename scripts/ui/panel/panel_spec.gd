@@ -14,12 +14,9 @@ const SPECIAL_SPIN := {
 	"qs_cut_base": "/1000", # milliseconds to seconds
 	"qs_blip_time": "/1000",# milliseconds to seconds
 }
-const IrLibrary := preload("res://scripts/audio/ir_library.gd")
 const SPECIAL_OPTION := {
-	"exhaust_ir_path": "ir_path",
 	"twin": "custom",       # custom_pin if "Custom", else the item text as float
 	"intake_display": "conditional", # velocity_stack only if injection + four_stroke
-	"live_exhaust_physics": "selected_eq_1",
 	"fuel": "fuel_kind",
 }
 const SPECIAL_TOGGLE := {
@@ -58,7 +55,7 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 	# ---- 1. Settings pass: vehicle and drivetrain settings from preset/settings ----
 	# The panel's own settings exist once a preset or a saved build is chosen. A preset that says nothing about a
 	# vehicle setting must not inherit the previous engine's: a bike would come back as the last car.
-	for key in ["vehicle_type", "transmission_type", "wheelbase_mm", "wheel_radius_m", "vehicle_length_mm", "vehicle_width_mm", "vehicle_height_mm", "front_track_mm", "rear_track_mm", "front_wheel_radius_m", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in", "fuel_capacity_l", "drag_area_m2", "electric_compressor", "intake_area_scale", "manifold_volume_scale", "clutch_capacity_nm", "ecu_binary", "has_quickshifter", "has_launch_control", "has_abs", "has_traction_control"]:
+	for key in ["vehicle_type", "transmission_type", "wheelbase_mm", "wheel_radius_m", "vehicle_length_mm", "vehicle_width_mm", "vehicle_height_mm", "front_track_mm", "rear_track_mm", "front_wheel_radius_m", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in", "fuel_capacity_l", "drag_area_m2", "electric_compressor", "intake_area_scale", "manifold_volume_scale", "clutch_capacity_nm", "ecu_binary", "has_quickshifter", "quickshifter_min_rpm", "quickshifter_down", "has_launch_control", "has_abs", "has_traction_control"]:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
 	for key in ["throttle_bore_mm", "throttle_count", "individual_throttles", "throttle_body_length_mm", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider", "wall_heat_capacity_j_k", "coolant_heat_capacity_j_k", "wall_coolant_conductance_w_k", "radiator_conductance_w_k", "oil_heat_capacity_j_k", "oil_cooler_conductance_w_k", "flywheel_draw_diameter_mm"]:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
@@ -104,8 +101,7 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 					value = "velocity_stack" if option.selected == 1 and induction == "injection" and stroke_type == "four_stroke" else "stock"
 				elif mode == "selected_eq_1":
 					value = option.selected == 1
-				elif mode == "ir_path":
-					value = IrLibrary.path_of(option.get_item_text(option.selected))
+
 				elif mode == "fuel_kind":
 					var idx: int = option.selected
 					value = FuelTank.KINDS[idx] if idx >= 0 and idx < FuelTank.KINDS.size() else "ron95"
@@ -181,7 +177,7 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 		spec.exhaust_lift_curve = panel._vehicle_settings.get("exhaust_lift_curve", [])
 
 	# ---- Sound levels (global, not per-build) ----
-	for key in ["sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_rasp", "sound_intake", "sound_mic_exhaust_m", "sound_mic_engine_m", "sound_ir_amount", "sound_tone_low_db", "sound_tone_high_db"]:
+	for key in ["sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline", "sound_turbo", "sound_knock", "sound_intake", "sound_mic_exhaust_m", "sound_mic_engine_m"]:
 		spec.set(key, panel._controls[key].value)
 
 	# ---- Quickshifter cut profile (complex logic, not schema-driven) ----

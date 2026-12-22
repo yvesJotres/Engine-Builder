@@ -8,7 +8,7 @@ func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var spec := DynoRunner.spec_for(args[0])
 	var layout := ExhaustLayout.build(spec)
-	var ir := EngineSound._load_ir(spec, layout)
+	var ir := preload("res://tools/diagnostics/audio_lab/legacy_ir.gd")._load_ir(spec, layout)
 	var file := FileAccess.open(args[1], FileAccess.WRITE)
 	file.store_buffer(ir.to_byte_array())
 	file.close()

@@ -10,7 +10,10 @@ func _init() -> void:
 	assert(is_equal_approx(bounds.size.x, 1.24))
 	assert(is_equal_approx(bounds.end.y, axle.y + 3.12))
 	assert(bounds.position.y > axle.y)
-	assert(fender.mesh.surface_get_array_len(0) == 96)
+	assert(fender.mesh.surface_get_array_len(0) == 288) # the arch and its two sides
+	# wound so its outer face points away from the tyre
+	var normals: PackedVector3Array = fender.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+	assert(normals[48].y > 0.9)
 	host.free()
 	print("front fender: PASS")
 	quit()

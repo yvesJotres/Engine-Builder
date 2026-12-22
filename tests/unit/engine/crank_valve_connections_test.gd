@@ -74,10 +74,13 @@ func _init() -> void:
 		for i in engine._pistons.size():
 			var piston: Node3D = engine._pistons[i]
 			var rod: Node3D = engine._rods[i]
-			assert(piston.has_node("PistonBody") and piston.has_node("WristPinBossL") and piston.has_node("WristPinBossR"))
-			assert(rod.has_node("RodWeb/BeamFlangeL") and rod.has_node("RodWeb/BeamFlangeR"))
+			assert(piston.has_node("PistonBody") and piston.has_node("WristPinBoss"))
+			assert(piston.has_node("CompressionRing") and piston.has_node("OilRingRail"))
+			assert(rod.get_node("RodWeb").mesh is ArrayMesh)
+			assert(rod.has_node("BigEnd/RodCap") and rod.has_node("BigEnd/BearingShell"))
 			assert(engine._rod_smalls[i].global_position.distance_to(piston.get_node("WristPin").global_position) < 0.0001)
 			assert(engine._rod_bigs[i].global_position.distance_to(crank.crank_pins[i].global_position) < 0.0001)
+			assert(absf(engine._rod_bigs[i].global_basis.y.dot(crank.crank_pins[i].global_basis.y)) > 0.9999)
 			assert(engine._rod_bigs[i].mesh is ArrayMesh)
 		for v in engine._valves:
 			var spring: MeshInstance3D = v.spring

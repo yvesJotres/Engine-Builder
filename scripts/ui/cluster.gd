@@ -78,7 +78,7 @@ func _init() -> void:
 
 
 func set_style(new_style: int) -> void:
-	style = new_style
+	style = new_style as Style
 	custom_minimum_size = VIEW[style]
 	queue_redraw()
 

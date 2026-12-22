@@ -10,6 +10,35 @@ extends Node3D
 const MM := Units.MM_TO_SCENE
 const PITCH_FACTOR := EngineSpec.CYLINDER_PITCH_FACTOR # cylinder centre spacing, in bores
 const ENGINE_LOW := 0.75 # scene units, how far the lowest engine part hangs below the crank (the balancer weight)
+
+const BALANCER_WEIGHT_RADIUS := 0.12
+const BALANCE_TEETH := 24
+const IDLER_TEETH := 12
+const TIMING_LANE := 0.16 # room for both link plates, studs and running clearance
+
+
+# The photographed four-cylinder case has no separate forward shaft
+# housing. Keep the simulator's inertia estimate out of that visual profile.
+static func has_visible_balancer(spec: EngineSpec) -> bool:
+	return spec.balancer_kg > 0.0 and spec.casting_profile != "ribbed_primary"
+
+
+func _enclosed_timing() -> bool:
+	return _spec.casting_profile == "ribbed_primary" and _spec.layout == "inline" and _spec.cam_drive_style == "chain" and not _sohc() and not _ohv()
+
+
+static func balance_offset(spec: EngineSpec) -> Vector3:
+	var sweep := EngineSpec.BALANCER_RADIUS * Units.M_TO_SCENE + BALANCER_WEIGHT_RADIUS
+	var distance := crankcase_radius(spec) + sweep + 0.025
+	var y := -minf(0.24, maxf(0.08, 0.60 - distance * 0.54))
+	var tilt := asin(-y / distance) - deg_to_rad(spec.slant_deg)
+	if spec.layout == "V":
+		var bank_clear := spec.bore_mm * MM * 0.59 + sweep + 0.025
+		tilt = maxf(tilt, deg_to_rad(spec.bank_angle * 0.5) - acos(clampf(bank_clear / distance, 0.0, 1.0)))
+	return Vector3(0, -sin(tilt), cos(tilt)) * distance
+const ReciprocatingParts := preload("res://scripts/model/engine/reciprocating_parts.gd")
+const Revolved := preload("res://scripts/model/parts/revolved_mesh.gd")
+
 const PISTON_CROWN := 0.30 # crown height above the piston pin, in bores, estimate
 const PISTON_SKIRT := 0.32 # skirt depth below the pin, in bores, estimate
 const HEAD_HEIGHT := 0.45 # in bores, estimate
@@ -29,14 +58,31 @@ const CamProfile = preload("res://scripts/model/engine/cam_profile.gd")
 const SideCover = preload("res://scripts/model/engine/side_cover.gd")
 const BoostAttach = preload("res://scripts/model/engine/boost_attach.gd")
 const CombustionVisuals = preload("res://scripts/model/engine/combustion_visuals.gd")
+const ValvetrainParts = preload("res://scripts/model/engine/valvetrain_parts.gd")
+const IgnitionHardware = preload("res://scripts/model/engine/ignition_hardware.gd")
+const AirboxZx25r = preload("res://scripts/model/engine/airbox_zx25r.gd")
+var _airbox_top := -INF # lid of a drawn air cleaner, engine space
+var _airbox_bounds := AABB() # air cleaner and ECU, engine space: what the tank arches over
+var _rail_feed := Vector3.INF # where the hose plugs into the fuel rail, engine space
 var _cam_profiles: Dictionary = {}
 const DRY_SUMP_PRESETS := ["bugatti_centodieci"] # no pan under the case: the oil is in a separate tank
 const CBR250RR_PRESETS := ["honda_cbr250rr", "honda_cbr250rr_2020", "honda_cbr250rr_sp_qs"]
+# Valve gear proportions, scaled off the cutaways in docs/valvetrain_references.md. ESTIMATE: no drawing gives the sizes.
+const BUCKET_CROWN := 0.03
+const BUCKET_SKIRT := 0.13
+const STEM_PROUD := 0.025 # the tip above the retainer where a lever presses it
+const RETAINER_BOSS := 0.03
+const SPRING_SEAT := 0.58 # height above the valve face, in head heights
+const FINGER_WIDTH := 0.07
+const ROCKER_DROP := 0.05 # the rocker's ends below its shaft
+const OHV_CAM_RISE := 0.47 # cam row above the crank centre
+const OHV_CAM_SPACING := 0.26
+const OHV_SHAFT_R := 0.04
+const OHV_GEAR_TEETH := 24
 
 
 var _pistons: Array[Node3D] = []
 var _rods: Array[Node3D] = [] # rod groups, one per cylinder
-var _rod_shafts: Array[MeshInstance3D] = []
 var _rod_smalls: Array[MeshInstance3D] = []
 var _rod_bigs: Array[MeshInstance3D] = []
 var _pin_x: Array[float] = [] # cylinder position along the crank, scene units
@@ -53,21 +99,23 @@ var _timing_last_angle := 0.0
 var _timing_crank_travel := 0.0
 var _spec: EngineSpec # the spec the drawing was built from: its cam timing and lift drive the valves
 var _valves: Array[Dictionary] = [] # each: node, seat height, intake flag, cylinder index; intake first within a cylinder
-var _valve_spring_mesh: ArrayMesh
+var _valve_spring_meshes := {} # by coil size: valves of one port share a mesh
 var _banks: Array[Node3D] = [] # one per cylinder: the bank's own turned frame, so a test can ask which way it faces
 var _throttle_bodies: Array[Node3D] = [] # one per cylinder: the drawn throttle body, carrying its length and bore
 var _high_points: Array[Vector3] = [] # highest parts (plugs, throttle bodies), model space, so the tank can sit above them
 var _injector_local := Vector3.ZERO # nozzle on the first throttle body, model space
 var _throttle_local := Vector3.ZERO # centre of the first throttle body, model space
+var _throttle_cable_local := Vector3.INF
 var _intake_mouths: Array[Vector3] = [] # where each cylinder breathes in, model space: a velocity stack or a carburettor mouth
 var _airbox_gap := 0.0 # scene units between the mouths and the airbox front wall: the rubber boot on a carburettor
-var _airbox_dir := Vector3(0.0, 0.0, -1.0) # the way the airbox lies from its mouths, model space
+var airbox_direction := Vector3(0.0, 0.0, -1.0) # the way the airbox lies from its mouths, model space
 var _injector_points: Array[Vector3] = [] # every nozzle, model space: one per cylinder with an injector or a carburettor jet
 var _carb_feed_points: Array[Vector3] = [] # external fuel inlets on carburettor float bowls
 var _stroke := 0.0
 var _rod_len := 0.0
 var _crank_node: Node3D
 var _crank_y := 0.0 # crank centre height, set so the piston pin bottoms out at y = 0
+var _balance_idlers: Array[Node3D] = []
 var _balancer: Node3D # counter-balancer shaft, turns opposite the crank
 var _oil_pump_rotor: Node3D
 var _flywheel: Node3D
@@ -85,7 +133,7 @@ var _spark_left: Array[float] = [] # s the spark still shows for
 var _burn_seen: Array[float] = [] # burn fraction last frame, so this frame's ignition can be found
 var _flame_level: Array[float] = [] # 0..1 brightness, held for FLAME_FADE after the burn ends
 var _flame_front: Array[float] = [] # 0..1 of the way from the plug to the wall: the flame front's radius
-var _boost: Node3D # drawn turbo or blower, null when the engine has neither
+var boost_model: Node3D # drawn turbo or blower, null when the engine has neither
 
 
 # Height of the crank above the ground: the exhaust runs under the engine at the ground clearance, so the engine sits on it.
@@ -101,12 +149,14 @@ var build_yield := false
 func build(spec: EngineSpec, preset_id := "") -> void:
 	_spec = spec
 	_preset_id = preset_id
-	_rotation_direction = 1.0 if preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se"] and spec.layout == "inline" else -1.0
+	_rotation_direction = 1.0 if preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se", "kawasaki_h2r"] and spec.layout == "inline" else -1.0
 	if build_yield: # an `await` that does not need to wait still costs a frame, so the plain path never executes one
 		await _build_engine(spec)
 	else:
 		_build_engine(spec)
 	_bake_valvetrain_ride() # measure the drawn lobes and store the follower ride before the first pose
+	if _side_pushrods() and not _cams.is_empty():
+		_build_ohv_gears(_mat(Color(0.62, 0.63, 0.65), 0.35))
 	_attach_boost_hardware(spec)
 	# lean the whole engine about the crankshaft, which sits at its real height above the ground
 	var rot := Basis(Vector3.RIGHT, deg_to_rad(spec.slant_deg))
@@ -163,7 +213,6 @@ func _build_engine(spec: EngineSpec) -> void:
 		c.queue_free()
 	_pistons.clear()
 	_rods.clear()
-	_rod_shafts.clear()
 	_rod_smalls.clear()
 	_rod_bigs.clear()
 	_pin_x.clear()
@@ -172,18 +221,23 @@ func _build_engine(spec: EngineSpec) -> void:
 	_ports.clear()
 	_port_directions.clear()
 	_valves.clear()
-	_valve_spring_mesh = null
+	_valve_spring_meshes.clear()
 	_cams.clear()
 	_cam_profiles.clear()
 	_timing_chains.clear()
+	_balance_idlers.clear()
 	_timing_last_angle = 0.0
 	_timing_crank_travel = 0.0
 	_high_points.clear()
+	_airbox_top = -INF
+	_airbox_bounds = AABB()
+	_rail_feed = Vector3.INF
 	_injector_points.clear()
 	_carb_feed_points.clear()
 	_intake_mouths.clear()
 	_banks.clear()
 	_throttle_bodies.clear()
+	_throttle_cable_local = Vector3.INF
 	_covers.clear()
 	_inspection_shells.clear()
 	_oil_pump_rotor = null
@@ -206,7 +260,7 @@ func _build_engine(spec: EngineSpec) -> void:
 	_stroke = s
 	_rod_len = L
 	_crank_y = r - L
-	var pitch := bore * PITCH_FACTOR
+	var pitch := bore * spec.cylinder_pitch_factor
 	_span = (n - 1) * pitch
 	var fire := FiringOrders.for_spec(spec)
 	# Each cylinder's bank angle and its crank-pin angle. As engine-sim's panigale_v4.mr places them, wires 1 and 3 (cylinders 1 and 3)
@@ -261,8 +315,16 @@ func _build_engine(spec: EngineSpec) -> void:
 	var case_wall := bore * 0.04
 	var case_radius := crankcase_radius(spec)
 	var case := MeshInstance3D.new()
-	case.mesh = _make_case_shell(_shaft_len + bore * 0.5, case_radius, case_wall, EngineSpec.MAIN_JOURNAL_RADIUS * Units.M_TO_SCENE + 0.02, _gearbox_circles(spec, _preset_id))
-	var case_material := (alu if _preset_id in CBR250RR_PRESETS else iron).duplicate() as StandardMaterial3D
+	var case_length := _shaft_len + bore * 0.5
+	var journal_hole := EngineSpec.MAIN_JOURNAL_RADIUS * Units.M_TO_SCENE + 0.02
+	var unit_case := spec.vehicle_type != "car" and not spec.gear_ratios.is_empty() and not GearboxModel.CASE_CONFLICTS.has(_preset_id)
+	if unit_case:
+		var casting := preload("res://scripts/model/engine/transmission_casting.gd").new()
+		case.mesh = casting.build(spec, case_length, case_radius, case_wall, journal_hole, stations, pitch)
+	else:
+		case.mesh = _make_case_shell(case_length, case_radius, case_wall, journal_hole)
+	var light_casting := spec.casting_profile == "ribbed_primary" or _preset_id in CBR250RR_PRESETS
+	var case_material := (alu if light_casting else iron).duplicate() as StandardMaterial3D
 	case_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	case.material_override = case_material
 	case.position = Vector3(0, _crank_y, 0)
@@ -277,13 +339,6 @@ func _build_engine(spec: EngineSpec) -> void:
 				boss.name = "CaseBoss%d_%d" % [int(end), int(side)]
 				boss.rotation.x = PI * 0.5
 				_covers.append(boss)
-	# Casting seam and bolt heads are visual estimates, not measured hardware.
-	var fastener := _mat(Color(0.7, 0.7, 0.72), 0.38)
-	for side in [-1.0, 1.0]:
-		for end in [-1.0, 1.0]:
-			var bolt := _add_cyl(case, bore * 0.035, bore * 0.025, Vector3(end * (_shaft_len * 0.5), side * case_radius * 0.7, case_radius), fastener)
-			bolt.rotation.x = PI / 2.0
-
 	# crank: nose pulley, main journals, counterweights, crank pins and the flywheel flange, built by Crankshaft from
 	# EngineSpec's own sizes, so the drawing and crank_mass_kg()/crank_inertia() describe the same hardware
 	var m := Units.M_TO_SCENE
@@ -292,7 +347,15 @@ func _build_engine(spec: EngineSpec) -> void:
 		var x := -(stations - 1) * pitch * 0.5 + (pin_of[k] if is_w else k) * pitch
 		crank_layout.append({"deg": pins[k], "x": x})
 	var crank := Crankshaft.new()
-	crank.build(spec, crank_layout, pitch, _shaft_len * 0.5 + STUB)
+	# Give each bank its own lane between the case and the alternator.
+	# Extend only the flywheel end so the primary gear stays on the clutch plane.
+	var drive_banks := {}
+	if spec.stroke_type != "two_stroke":
+		for angle in alpha:
+			drive_banks[angle] = true
+	var cover_start := case_length * 0.5 + TIMING_LANE * drive_banks.size()
+	var extension := maxf(0.0, cover_start + 0.16 - (_shaft_len * 0.5 + STUB))
+	crank.build(spec, crank_layout, pitch, _shaft_len * 0.5 + STUB, extension, _shaft_len * 0.5 + 0.01)
 	_crank_node = crank
 	_crank_node.position = Vector3(0, _crank_y, 0)
 	add_child(_crank_node)
@@ -301,10 +364,27 @@ func _build_engine(spec: EngineSpec) -> void:
 	# shortcut: round shell sized to the flywheel with 10 mm margin; replace with the measured stator cover.
 	var fw_t := clampf(spec.flywheel_width_mm, 5.0, 120.0) * Units.MM_TO_SCENE
 	var fw_r := maxf(spec.rotor_radius_m() * Units.M_TO_SCENE, 0.05)
-	var alternator_cover := SideCover.build(Vector2(_crank_y, 0.0), fw_r, Vector2(_crank_y, 0.0), fw_r, _shaft_len * 0.5 + bore * 0.25, _flywheel.position.x + fw_t * 0.5 + 0.06, 0.1, 0.03, case_material)
+	var alternator_cover := SideCover.build(Vector2(_crank_y, 0.0), fw_r, Vector2(_crank_y, 0.0), fw_r, cover_start, _flywheel.position.x + fw_t * 0.5 + 0.06, 0.1, 0.03, case_material)
 	alternator_cover.name = "AlternatorCover"
 	add_child(alternator_cover)
 	_covers.append(alternator_cover)
+	if not drive_banks.is_empty():
+		# The rotor cup sits beyond the timing lanes. Bosses carry the back
+		# plate from the lower crankcase, below both chain runs.
+		var plate := _add_rod_eye(self, fw_r + 0.099, journal_hole, 0.014, alu)
+		plate.name = "AlternatorBackplate"
+		plate.position = Vector3(cover_start + 0.007, _crank_y, 0)
+		plate.rotation.z = PI * 0.5
+		_covers.append(plate)
+		var length := cover_start - case_length * 0.5
+		for i in (0 if _enclosed_timing() else 3):
+			var axis := Vector3.DOWN.rotated(Vector3.RIGHT, (i - 1) * 0.55)
+			var at := Vector3(cover_start - length * 0.5, _crank_y, 0) + axis * 0.30
+			var post := _add_cyl(self, 0.038, length, at, steel)
+			post.name = "AlternatorPost%d" % i
+			post.rotation.z = PI * 0.5
+	if spec.vehicle_type != "car":
+		_build_stator(fw_r, fw_t, steel)
 	# shortcut: generic bearing supports sized to the drawn journals; replace with measured case geometry.
 	for journal in crank.journals:
 		var journal_mesh := journal.mesh as CylinderMesh
@@ -342,19 +422,31 @@ func _build_engine(spec: EngineSpec) -> void:
 
 	# balancer shaft below and ahead of the crank, its weight of balancer_kg at BALANCER_RADIUS, turning opposite the crank
 	_balancer = Node3D.new()
-	_balancer.position = Vector3(0.0, _crank_y - 0.5, 0.35)
+	_balancer.name = "BalanceShaft"
+	_balancer.position = Vector3(0.0, _crank_y, 0.0) + balance_offset(spec)
 	add_child(_balancer)
-	var bal_r := 0.12
+	var bal_r := BALANCER_WEIGHT_RADIUS
 	var bal_len := spec.balancer_kg / STEEL_DENSITY / (PI * pow(bal_r / m, 2.0)) * m
-	var bal_shaft := _add_cyl(_balancer, 0.08, _shaft_len, Vector3.ZERO, steel)
-	bal_shaft.rotation.z = PI / 2.0
-	if bal_len > 0.0:
+	if has_visible_balancer(spec):
+		_build_balance_drive(steel, iron)
 		var bal_weight := _add_cyl(_balancer, bal_r, bal_len, Vector3(0.0, -EngineSpec.BALANCER_RADIUS * m, 0.0), iron)
+		bal_weight.name = "BalancerWeight"
 		bal_weight.rotation.z = PI / 2.0
+		var web_x := minf(bal_len * 0.34, _shaft_len * 0.37)
+		for side in [-1.0, 1.0]:
+			var bridge := _add_box(_balancer, Vector3(minf(bal_len * 0.18, 0.055), 0.105, 0.092),
+				Vector3(side * web_x, -0.10, 0), iron)
+			bridge.name = "EccentricWeb" + ("L" if side < 0 else "R")
 
 	# each cylinder sits in its own bank, turned by its bank angle about the crank centre; inline banks are not turned
 	var centre := Vector3(0.0, _crank_y, 0.0)
 	var timing_banks: Array[float] = []
+	var casting_banks := {}
+	if spec.block_model == "bank_casting" and spec.stroke_type != "two_stroke":
+		for i in n:
+			if not casting_banks.has(alpha[i]):
+				casting_banks[alpha[i]] = []
+			casting_banks[alpha[i]].append(i)
 	for i in n:
 		var rot := Basis(Vector3.RIGHT, deg_to_rad(alpha[i]))
 		var xf := Transform3D(rot, centre - rot * centre)
@@ -366,19 +458,33 @@ func _build_engine(spec: EngineSpec) -> void:
 		# a bank's exhaust leaves on its outside and its intake faces the valley, so the sign of the lean picks the side;
 		# an upright cylinder has no valley, and keeps the exhaust at the front
 		var outboard := -1.0 if alpha[i] < 0.0 else 1.0
-		_build_cylinder(spec, _pin_x[i], bore, s, alu, steel, i, bank, xf, outboard)
+		var shares_casting: bool = casting_banks.has(alpha[i]) and casting_banks[alpha[i]].size() > 1
+		_build_cylinder(spec, _pin_x[i], bore, s, alu, steel, i, bank, xf, outboard, shares_casting)
 		if build_yield:
 			await get_tree().process_frame
 		if spec.stroke_type != "two_stroke" and not timing_banks.has(alpha[i]):
-			_build_timing_drive(bank, _pin_x[i], bore, s, timing_banks.size(), steel)
+			var bank_end := _pin_x[i]
+			for j in alpha.size():
+				if alpha[j] == alpha[i]:
+					bank_end = maxf(bank_end, _pin_x[j])
+			_build_timing_drive(bank, _pin_x[i], bore, bank_end, timing_banks.size(), steel)
 			timing_banks.append(alpha[i])
-	var shared_inline := (_preset_id in ["kawasaki_zx25r", "kawasaki_zx25r_se"] and n == 4) or (_preset_id in CBR250RR_PRESETS and n == 2)
-	if shared_inline and spec.layout == "inline" and spec.stroke_type != "two_stroke":
-		_build_shared_inline_castings(bore, s, steel)
-		if _preset_id in CBR250RR_PRESETS:
+	if not casting_banks.is_empty():
+		for angle in casting_banks:
+			var cylinders: Array = casting_banks[angle]
+			if cylinders.size() > 1:
+				_build_shared_castings(cylinders, -1.0 if angle < 0.0 else 1.0, bore, s, steel)
+		if _preset_id in CBR250RR_PRESETS and spec.layout == "inline" and n == 2:
 			_build_cbr250rr_coolant_paths(bore, s)
+	if _preset_id in AirboxZx25r.PRESETS and spec.induction == "injection":
+		AirboxZx25r.build(self, bore)
+	IgnitionHardware.build(self, bore)
+	if spec.layout == "inline" and spec.stroke_type != "two_stroke":
+		_build_inline_deck(bore, case_radius, case_material)
 	if spec.induction == "injection" and _injector_points.size() > 1:
 		IntakeModel.build_fuel_rail(self, steel)
+		if _preset_id in AirboxZx25r.PRESETS:
+			AirboxZx25r.build_injectors(self)
 	# fuel-injected four-strokes breathe straight from their velocity stacks for now; only carburettors get the airbox
 	if spec.induction == "carburettor" and not _intake_mouths.is_empty():
 		IntakeModel.build_airbox(self, spec, steel)
@@ -387,40 +493,7 @@ func _build_engine(spec: EngineSpec) -> void:
 
 
 # shortcut: rounded lower casting with a flat open cylinder deck; use measured OEM contours when available.
-# Circles (Y, Z, radius) about the crank centre that the unified case has to wrap behind the crank: the mainshaft and countershaft gear stacks and the
-# selector drum below them. Empty when the gearbox is not drawn in a case of its own (cars, and the presets in GearboxModel.CASE_CONFLICTS), so
-# the crankcase keeps its plain outline there. shortcut: wall and gap are the gearbox's own estimates.
-static func _gearbox_circles(spec: EngineSpec, preset_id: String) -> Array:
-	if spec.vehicle_type == "car" or spec.gear_ratios.is_empty() or GearboxModel.CASE_CONFLICTS.has(preset_id):
-		return []
-	var tip := GearboxModel.main_tip_radius(spec) + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL
-	var main_z := -GearboxModel.primary_distance(spec)
-	var counter_z := main_z - GearboxModel.SHAFT_GAP
-	var counter_tip := GearboxModel.counter_tip_radius(spec) + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL
-	return [Vector3(0.0, main_z, tip), Vector3(0.0, counter_z, counter_tip),
-		Vector3(-GearboxModel.DRUM_RISE, (main_z + counter_z) * 0.5, GearboxModel.DRUM_RADIUS + 0.03 + GearboxModel.CASE_GAP * 0.5 + GearboxModel.CASE_WALL)]
-
-
-# Point of the case outline in direction `direction` (Y, Z about the crank centre): the hull of the crankcase's own rounded-box outline and the gearbox
-# circles. Support-function sampling, so a direction picks the extreme point of whichever shape reaches furthest that way. `shrink` moves the outline in.
-static func _hull_profile(direction: Vector2, radius: float, shrink: float, circles: Array) -> Vector2:
-	var corner := radius * 0.4
-	var shapes: Array = [Vector3(radius, radius, 0.0), Vector3(radius, -radius, 0.0),
-		Vector3(-radius + corner, radius - corner, corner), Vector3(-radius + corner, -(radius - corner), corner)]
-	shapes.append_array(circles)
-	var best := Vector2.ZERO
-	var best_value := -INF
-	for item in shapes:
-		var shape: Vector3 = item
-		var shape_radius := maxf(shape.z - (shrink if shape.z > 0.0 else 0.0), 0.0)
-		var value := direction.x * shape.x + direction.y * shape.y + shape_radius
-		if value > best_value:
-			best_value = value
-			best = Vector2(shape.x, shape.y) + direction * shape_radius
-	return best
-
-
-static func _make_case_shell(length: float, radius: float, wall: float, shaft_hole: float, circles: Array = []) -> ArrayMesh:
+static func _make_case_shell(length: float, radius: float, wall: float, shaft_hole: float) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 64
@@ -428,10 +501,10 @@ static func _make_case_shell(length: float, radius: float, wall: float, shaft_ho
 	for i in count:
 		var a := Vector2.from_angle(TAU * float(i) / count)
 		var b := Vector2.from_angle(TAU * float(i + 1) / count)
-		var oa := _case_profile(a, radius) if circles.is_empty() else _hull_profile(a, radius, 0.0, circles)
-		var ob := _case_profile(b, radius) if circles.is_empty() else _hull_profile(b, radius, 0.0, circles)
-		var ca := _case_profile(a, radius - wall) if circles.is_empty() else _hull_profile(a, radius, wall, circles)
-		var cb := _case_profile(b, radius - wall) if circles.is_empty() else _hull_profile(b, radius, wall, circles)
+		var oa := _case_profile(a, radius)
+		var ob := _case_profile(b, radius)
+		var ca := _case_profile(a, radius - wall)
+		var cb := _case_profile(b, radius - wall)
 		var left := -length * 0.5
 		var right := length * 0.5
 		# Leave the upper deck open for the cylinders; connect the inner and outer lips.
@@ -471,12 +544,54 @@ static func _case_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3,
 		surface.add_vertex(vertex)
 
 
+func _build_inline_deck(bore: float, case_radius: float, material: Material) -> void:
+	var base := _crank_y + case_radius - 0.016
+	var top := -(PISTON_SKIRT + 0.03) * bore
+	if top - base <= 0.024:
+		return
+	# The upper case casting rises to the cylinder base. Leave its interior
+	# open and put the bore registers in the thin mounting face.
+	var case_half_width := (_shaft_len + bore * 0.5) * 0.5
+	var deck_half_width := (_span + bore * 1.18) * 0.5
+	var deck_half_depth := bore * 0.59
+	var lower := _deck_corners(case_half_width, case_radius, base)
+	var upper := _deck_corners(deck_half_width, deck_half_depth, top)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 4:
+		var j := (i + 1) % 4
+		var outward := (lower[j] - lower[i]).cross(upper[i] - lower[i]).normalized()
+		_case_quad(surface, lower[i], lower[j], upper[j], upper[i], outward)
+	var skirt := MeshInstance3D.new()
+	skirt.name = "CrankcaseDeckWalls"
+	skirt.mesh = surface.commit()
+	skirt.material_override = material
+	add_child(skirt)
+	_covers.append(skirt)
+	var face := _make_barrel(self, Vector3(deck_half_width * 2.0, 0.037, deck_half_depth * 2.0),
+		Vector3(0.0, top - 0.025, 0.0), bore, _pin_x, material)
+	face.name = "CrankcaseMountingDeck"
+	_covers.append(face)
+
+
+static func _deck_corners(half_width: float, half_depth: float, y: float) -> PackedVector3Array:
+	return PackedVector3Array([
+		Vector3(-half_width, y, half_depth), Vector3(half_width, y, half_depth),
+		Vector3(half_width, y, -half_depth), Vector3(-half_width, y, -half_depth),
+	])
+
+
 # The oil pan every wet-sump four-stroke carries under its crankcase, with cooling ribs. A two-stroke has no sump (its crankcase is the charge pump) and the
 # Bugatti W16 is dry-sump, so neither gets one. shortcut: box pan sized from the bore and case; replace with measured casting dimensions.
+static func oil_pan_size(bore: float, case_radius: float, shaft_length: float) -> Vector3:
+	return Vector3(shaft_length * 0.7, bore * 0.18, case_radius * 1.4)
+
+
 func _build_oil_pan(bore: float, case_radius: float, aluminium: Material) -> void:
-	var pan_height := bore * 0.18
+	var size := oil_pan_size(bore, case_radius, _shaft_len)
+	var pan_height := size.y
 	var pan_top := _crank_y - case_radius
-	var pan := _add_box(self, Vector3(_shaft_len * 0.7, pan_height, case_radius * 1.4), Vector3(0, pan_top - pan_height * 0.5, 0), aluminium)
+	var pan := _add_box(self, size, Vector3(0, pan_top - pan_height * 0.5, 0), aluminium)
 	pan.name = "OilPan"
 	_covers.append(pan)
 	for i in 6:
@@ -555,39 +670,78 @@ func _add_schematic_connection(part_name: String, from: Vector3, to: Vector3, ra
 	_inspection_shells.append(connection)
 
 
-func _build_shared_inline_castings(bore: float, stroke: float, steel: Material) -> void:
-	# The exterior is a continuous casting; its exact dimensions are not yet measured.
-	for i in _banks.size():
+func _build_shared_castings(indices: Array, outboard: float, bore: float, stroke: float, steel: Material) -> void:
+	var centres: Array = []
+	for i in indices:
+		centres.append(_pin_x[i])
+	for i in indices:
 		for prefix in ["CylinderCover", "HeadCover", "HeadGasket", "RockerCover"]:
 			var part := _banks[i].get_node_or_null(prefix + str(i))
 			if part != null:
 				_covers.erase(part)
 				part.free()
-	var bank := _banks[0]
+	var bank: Node3D = _banks[indices[0]]
+	var span: float = centres.max() - centres.min()
+	var centre_x: float = (centres.max() + centres.min()) * 0.5
+	var prefix := "Inline" if _spec.layout == "inline" else "Bank"
 	var deck := stroke + PISTON_CROWN * bore + stroke / (_spec.compression_ratio - 1.0)
 	var bottom := -(PISTON_SKIRT + 0.03) * bore
 	var head_h := _head_height(bore)
 	var exterior := _mat(Color(0.48, 0.5, 0.53), 0.48)
-	var barrel := _make_barrel(bank, Vector3(_span + bore * 1.18, deck - bottom, bore * 1.18), Vector3(0, (deck + bottom) * 0.5, 0), bore, _pin_x, exterior)
-	barrel.name = "InlineCylinderCasting"
+	var barrel := _make_barrel(bank, Vector3(span + bore * 1.18, deck - bottom, bore * 1.18),
+		Vector3(centre_x, (deck + bottom) * 0.5, 0), bore, centres, exterior)
+	barrel.name = prefix + "CylinderCasting"
 	_covers.append(barrel)
 	# The applicable manufacturer catalogues list a separate cylinder and base gasket.
-	var base_gasket := _make_barrel(bank, Vector3(_span + bore * 1.18, bore * 0.018, bore * 1.18), Vector3(0, bottom, 0), bore, _pin_x, iron_material())
-	base_gasket.name = "InlineCylinderBaseGasket"
+	var base_gasket := _make_barrel(bank, Vector3(span + bore * 1.18, bore * 0.018, bore * 1.18),
+		Vector3(centre_x, bottom, 0), bore, centres, iron_material())
+	base_gasket.name = prefix + "CylinderBaseGasket"
 	_covers.append(base_gasket)
-	var head := _make_head(bank, Vector3(_span + bore * 1.24, head_h, bore * 1.24), Vector3(0, deck + head_h * 0.5, 0), bore, _pin_x)
-	head.name = "InlineCylinderHead"
+	var head := _make_head(bank, Vector3(span + bore * 1.24, head_h, bore * 1.24),
+		Vector3(centre_x, deck + head_h * 0.5, 0), bore, centres, outboard)
+	head.name = prefix + "CylinderHead"
 	_covers.append(head)
-	var gasket := _make_barrel(bank, Vector3(_span + bore * 1.25, bore * 0.035, bore * 1.25), Vector3(0, deck, 0), bore, _pin_x, iron_material())
-	gasket.name = "InlineHeadGasket"
+	var gasket := _make_barrel(bank, Vector3(span + bore * 1.25, bore * 0.035, bore * 1.25),
+		Vector3(centre_x, deck, 0), bore, centres, iron_material())
+	gasket.name = prefix + "HeadGasket"
 	_covers.append(gasket)
-	var cover := _make_cam_cover(bank, 0.0, _span + bore * PITCH_FACTOR, bore, deck, head_h, _pin_x)
-	cover.name = "InlineCamCover"
+	var cover := _make_cam_cover(bank, centre_x, span + bore * _spec.cylinder_pitch_factor, bore, deck, head_h, centres)
+	cover.name = prefix + "CamCover"
 	_covers.append(cover)
-	for x in _pin_x:
+	for x in centres:
 		for side in [-1.0, 1.0]:
 			for end in [-1.0, 1.0]:
-				_add_cyl(head, bore * 0.055, bore * 0.04, Vector3(x + end * bore * 0.49, head_h * 0.5, side * bore * 0.49), steel)
+				_add_cyl(head, bore * 0.055, bore * 0.04,
+					Vector3(x - centre_x + end * bore * 0.49, head_h * 0.5, side * bore * 0.49), steel)
+
+
+# Cross section through the two cam crowns and the lower plug gallery.
+# See docs/engine_block_references.md for the end and top views. Keep
+# the original roof over each swept lobe and form the cavity with the
+# same section, inset by the existing roof stock.
+static func _cam_roof(parent: CSGBox3D, size: Vector3, sweep: float, inset: float) -> void:
+	var roof := CSGPolygon3D.new()
+	roof.name = "CamArch"
+	roof.operation = CSGShape3D.OPERATION_INTERSECTION
+	roof.rotation.y = PI * 0.5
+	roof.depth = size.x * 2.0
+	roof.position = Vector3(size.x, -parent.position.y, 0)
+	var half := size.z * 0.5
+	var top := size.y * 0.5
+	var shoulder := half - sweep
+	var section := PackedVector2Array([Vector2(half, -size.y), Vector2(half, top - sweep)])
+	for i in range(1, 9):
+		var angle := PI * 0.5 * i / 8
+		section.append(Vector2(shoulder, top - sweep) + Vector2.from_angle(angle) * (sweep - inset))
+	section.append(Vector2(shoulder - sweep, top - inset))
+	for i in range(1, 9):
+		var angle := PI * 0.5 * i / 8
+		section.append(Vector2(shoulder - sweep, top - sweep) + Vector2(-sin(angle), cos(angle)) * (sweep - inset))
+	var polygon := section.duplicate()
+	for i in range(section.size() - 1, -1, -1):
+		polygon.append(Vector2(-section[i].x, section[i].y))
+	roof.polygon = polygon
+	parent.add_child(roof)
 
 
 func _make_cam_cover(bank: Node3D, x: float, width: float, bore: float, deck: float, head_h: float, centres: Array) -> CSGCombiner3D:
@@ -596,38 +750,57 @@ func _make_cam_cover(bank: Node3D, x: float, width: float, bore: float, deck: fl
 	var lift := maxf(_spec.intake_lift_mm, _spec.exhaust_lift_mm) * MM
 	var top := deck + head_h * 1.1 + 2.0 * _cam_base() + lift + 0.05
 	var size := Vector3(width + 0.08, top - bottom, maxf(bore * 1.24, (0.78 if _inclined_head() else bore * 0.44) + 2.0 * (_cam_base() + lift + _cam_lateral()) + 0.08))
+	if _side_pushrods():
+		var reach := bore * 0.5 + 0.28 - size.x * 0.5 # out over the pushrod ends, on the rider's right
+		size.x += reach
+		x -= reach * 0.5
 	var cover := CSGCombiner3D.new()
+	var meets_tunnel := _enclosed_timing() and centres.size() == _spec.cylinders
+	if meets_tunnel:
+		var extra := _shaft_len * 0.5 + bore * 0.25 - (x + size.x * 0.5)
+		size.x += extra
+		x += extra * 0.5
 	cover.position = Vector3(x, (top + bottom) * 0.5, 0)
 	bank.add_child(cover)
 	var casting := CSGBox3D.new()
 	casting.name = "Casting"
 	casting.size = size
-	casting.material = _mat(Color(0.22, 0.24, 0.26), 0.42)
+	casting.material = _mat(Color(0.56, 0.56, 0.57) if _spec.casting_profile == "ribbed_primary" else Color(0.22, 0.24, 0.26), 0.42)
 	cover.add_child(casting)
 	_bevel_casting(cover, size, 0.018)
+	var twin_crown := _spec.casting_profile == "ribbed_primary"
+	if twin_crown:
+		_cam_roof(casting, size, _cam_base() + lift, 0.0)
 	var cavity := CSGBox3D.new()
 	cavity.name = "CamCavity"
 	cavity.operation = CSGShape3D.OPERATION_SUBTRACTION
 	cavity.size = size - Vector3(0.04, 0.01, 0.04)
 	cavity.position.y = -0.025
+	if meets_tunnel:
+		# The bored inner wall of the tunnel closes this end of the head.
+		cavity.size.x += 0.04
+		cavity.position.x += 0.02
 	cover.add_child(cavity)
+	if twin_crown:
+		_cam_roof(cavity, size, _cam_base() + lift, (size.y - cavity.size.y) * 0.5 - cavity.position.y)
 	for cx in centres:
 		var well := CSGCylinder3D.new()
 		well.name = "PlugWell%d" % cover.get_child_count()
 		well.operation = CSGShape3D.OPERATION_SUBTRACTION
-		well.radius = 0.115
+		well.radius = 0.0 if _preset_id in IgnitionHardware.SIDE_PLUG else IgnitionHardware.well_radius(bore)
 		well.height = size.y + 0.1
 		well.sides = 24
 		well.position.x = float(cx) - x
 		cover.add_child(well)
 		for side in [-1.0, 1.0]:
-			var bolt := _add_cyl(cover, 0.035, 0.025, Vector3(float(cx) - x, size.y * 0.5 + 0.0125, side * size.z * 0.39), _mat(Color(0.62, 0.65, 0.68), 0.25))
+			var seat := size.z * 0.5 - 1.5 * (_cam_base() + lift) if twin_crown else size.z * 0.39
+			var bolt := _add_cyl(cover, 0.035, 0.025, Vector3(float(cx) - x, size.y * 0.5 + 0.0125, side * seat), _mat(Color(0.62, 0.65, 0.68), 0.25))
 			bolt.name = "CoverBolt%d" % cover.get_child_count()
 			(bolt.mesh as CylinderMesh).radial_segments = 6
 	return cover
 
 
-static func _bevel_casting(parent: CSGCombiner3D, size: Vector3, bevel: float) -> void:
+static func _bevel_casting(parent: CSGCombiner3D, size: Vector3, bevel: float, edge_limit := INF) -> void:
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var cut := CSGBox3D.new()
@@ -640,7 +813,7 @@ static func _bevel_casting(parent: CSGCombiner3D, size: Vector3, bevel: float) -
 
 
 	# shortcut: generic edge bevels, replace with measured casting profiles when available.
-	var edge := minf(bevel, size.y * 0.2)
+	var edge := minf(minf(bevel, size.y * 0.2), edge_limit)
 	for side in [-1.0, 1.0]:
 		for top in [-1.0, 1.0]:
 			var cut := CSGBox3D.new()
@@ -720,7 +893,12 @@ func _make_barrel(bank: Node3D, size: Vector3, at: Vector3, bore: float, cylinde
 	casting.material = material
 	barrel.add_child(casting)
 	# shortcut: corner size is estimated from bore; replace with measured casting profiles.
-	_bevel_casting(barrel, size, bore * 0.14)
+	var jacket := size.y > bore * 0.35 and _spec.block_model != "finned_block" and _spec.casting_profile == "ribbed_primary"
+	_bevel_casting(barrel, size, bore * 0.14, bore * 0.032)
+	if jacket:
+		for cx in cylinders:
+			_jacket_relief(barrel, size, bore, float(cx) - at.x, false)
+		_jacket_relief(barrel, size, bore, 0, true)
 	for i in cylinders.size():
 		var hole := CSGCylinder3D.new()
 		hole.name = "CylinderBore%d" % i
@@ -731,6 +909,29 @@ func _make_barrel(bank: Node3D, size: Vector3, at: Vector3, bore: float, cylinde
 		hole.position.x = float(cylinders[i]) - at.x
 		barrel.add_child(hole)
 	return barrel
+
+
+# A drafted recess around each liner leaves full-width deck and foot
+# flanges, with vertical lands between adjacent jackets. Profile in bores.
+static func _jacket_relief(body: CSGCombiner3D, size: Vector3, bore: float, centre: float, ends: bool) -> void:
+	var half := (size.x if ends else size.z) * 0.5
+	var rim := minf(0.085 * bore, size.y * 0.18)
+	for side in [-1.0, 1.0]:
+		var cut := CSGPolygon3D.new()
+		cut.name = "JacketRelief%d" % body.get_child_count()
+		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
+		cut.depth = size.y - 2.0 * rim
+		cut.position = Vector3(centre, -cut.depth * 0.5, 0)
+		cut.rotation.x = PI * 0.5
+		var profile := PackedVector2Array()
+		for p in [Vector2(-0.44, -0.04), Vector2(-0.37, 0.14), Vector2(-0.32, 0.15),
+				Vector2(-0.22, 0.087), Vector2(-0.11, 0.05), Vector2(0, 0.038),
+				Vector2(0.11, 0.05), Vector2(0.22, 0.087), Vector2(0.32, 0.15),
+				Vector2(0.37, 0.14), Vector2(0.44, -0.04)]:
+			var point := Vector2(p.x * bore, side * (half - p.y * bore))
+			profile.append(Vector2(point.y, point.x) if ends else point)
+		cut.polygon = profile
+		body.add_child(cut)
 
 
 func _make_head(bank: Node3D, size: Vector3, at: Vector3, bore: float, cylinders: Array, outboard := 1.0) -> CSGCombiner3D:
@@ -744,15 +945,18 @@ func _make_head(bank: Node3D, size: Vector3, at: Vector3, bore: float, cylinders
 	casting.size = size
 	casting.material = _mat(Color(0.48, 0.5, 0.53), 0.48)
 	head.add_child(casting)
-	_bevel_casting(head, size, bore * 0.14)
+	_bevel_casting(head, size, bore * 0.14, bore * 0.055)
+	if _spec.casting_profile == "ribbed_primary":
+		_jacket_relief(head, size, bore, 0, true)
 	for cylinder in cylinders:
 		var cx: float = float(cylinder) - at.x
-		_cut_head_hole(head, "SparkPlugBore", Vector3(cx, 0, 0), 0.075, size.y * 1.2, false)
-		var n_in := int(ceilf(maxi(2, _spec.valves_per_cylinder) * 0.5))
+		_cut_plug_hole(head, cx, size.y, bore)
+		var vpc := _drawn_valves()
+		var n_in := int(ceilf(vpc * 0.5))
 		for intake in [true, false]:
-			var diameter: float = (_spec.intake_valve_mm if intake else _spec.exhaust_valve_mm) * MM
+			var diameter := _valve_head(intake)
 			var z := (-1.0 if intake else 1.0) * bore * 0.22 * outboard
-			for offs in _valve_offsets(n_in if intake else maxi(2, _spec.valves_per_cylinder) - n_in, minf(diameter, bore * 0.44)):
+			for offs in _valve_offsets(n_in if intake else vpc - n_in, minf(diameter, bore * 0.44)):
 				var angle := _valve_inclination(z, size.y, intake)
 				var seat_raise := minf(diameter, bore * 0.44) * 0.5 * absf(sin(angle))
 				var centre_z := z + (size.y * 0.5 - seat_raise) * tan(angle)
@@ -763,6 +967,21 @@ func _make_head(bank: Node3D, size: Vector3, at: Vector3, bore: float, cylinders
 			var port_centre := head_half_depth(bore) - port_length * 0.5 + bore * 0.02
 			_cut_head_hole(head, "IntakePort" if intake else "ExhaustPort", Vector3(cx, 0, signf(z) * port_centre), port_radius, port_length, true)
 	return head
+
+
+# Thread hole from the chamber roof to the seat, then the well the socket and coil come down.
+func _cut_plug_hole(head: CSGCombiner3D, cx: float, height: float, bore: float) -> void:
+	var plug := IgnitionHardware.plug_size(_spec, _preset_id)
+	var floor_y := -height * 0.5
+	var well := IgnitionHardware.well_radius(bore)
+	if _preset_id in IgnitionHardware.SIDE_PLUG:
+		var axis := Vector3(sin(IgnitionHardware.SIDE_TILT), cos(IgnitionHardware.SIDE_TILT), 0)
+		for part in [[plug.x, 0.0, plug.y], [well, plug.y, 1.2]]:
+			_cut_head_hole(head, "SparkPlugBore", Vector3(cx, floor_y, 0) + axis * (part[1] + part[2]) * 0.5, part[0], part[2] - part[1], false)
+			(head.get_child(head.get_child_count() - 1) as CSGCylinder3D).rotation.z = -IgnitionHardware.SIDE_TILT
+		return
+	_cut_head_hole(head, "SparkPlugBore", Vector3(cx, floor_y + plug.y * 0.5, 0), plug.x, plug.y + 0.04, false)
+	_cut_head_hole(head, "SparkPlugWell", Vector3(cx, (floor_y + plug.y + height * 0.5) * 0.5, 0), well, height * 0.5 - floor_y - plug.y + 0.02, false)
 
 
 static func _cut_head_hole(head: CSGCombiner3D, label: String, pos: Vector3, radius: float, length: float, sideways: bool) -> void:
@@ -779,7 +998,7 @@ static func _cut_head_hole(head: CSGCombiner3D, label: String, pos: Vector3, rad
 
 
 # One cylinder: barrel, head with its plug, piston, rod, exhaust port, and the intake runner to a throttle body with its injector.
-func _build_cylinder(spec: EngineSpec, x: float, bore: float, s: float, alu: Material, steel: Material, index: int, bank: Node3D, xf: Transform3D, outboard := 1.0) -> void:
+func _build_cylinder(spec: EngineSpec, x: float, bore: float, s: float, alu: Material, steel: Material, index: int, bank: Node3D, xf: Transform3D, outboard: float, shares_casting: bool) -> void:
 	if spec.stroke_type == "two_stroke":
 		_build_two_stroke_cylinder(spec, x, bore, s, alu, steel, index, bank, xf)
 		return
@@ -792,9 +1011,17 @@ func _build_cylinder(spec: EngineSpec, x: float, bore: float, s: float, alu: Mat
 	var head_pos := Vector3(x, deck + head_h * 0.5, 0)
 	var exterior := _mat(Color(0.48, 0.5, 0.53), 0.48)
 	# Estimated liquid-cooled castings: the bore stays round inside the rectangular outer jackets.
-	var barrel_cover := _make_barrel(bank, Vector3(bore * 1.18, deck - bottom, bore * 1.18), barrel_pos, bore, [x], exterior)
+	var jacket_width := bore * (1.105 if spec.block_model == "finned_block" else 1.18)
+	var barrel_cover := _make_barrel(bank, Vector3(jacket_width, deck - bottom, jacket_width), barrel_pos, bore, [x], exterior)
 	barrel_cover.name = "CylinderCover%d" % index
 	_covers.append(barrel_cover)
+	if not shares_casting:
+		var base_gasket := _make_barrel(bank, Vector3(bore * 1.18, bore * 0.018, bore * 1.18),
+			Vector3(x, bottom, 0.0), bore, [x], iron_material())
+		base_gasket.name = "CylinderBaseGasket%d" % index
+		_covers.append(base_gasket)
+	if spec.block_model == "finned_block":
+		_build_barrel_fins(bank, x, bore, bottom, deck, exterior)
 	# shortcut: generic bore surface, replace with sourced liner construction when available.
 	var bore_mat := _mat(Color(0.55, 0.58, 0.60), 0.4, 0.16)
 	bore_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -821,29 +1048,19 @@ func _build_cylinder(spec: EngineSpec, x: float, bore: float, s: float, alu: Mat
 			var bolt := _add_cyl(head_cover, bore * 0.055, bore * 0.04, Vector3(sx * bore * 0.49, head_h * 0.5, sz * bore * 0.49), steel)
 			bolt.name = "HeadBolt%d_%d" % [int(sx), int(sz)]
 	# Estimated rocker cover bridges the two camshafts on this cylinder.
-	var rocker := _make_cam_cover(bank, x, bore * PITCH_FACTOR, bore, deck, head_h, [x])
+	var rocker := _make_cam_cover(bank, x, bore * spec.cylinder_pitch_factor, bore, deck, head_h, [x])
 	rocker.name = "RockerCover%d" % index
 	_covers.append(rocker)
-	_build_valves(x, bore, deck, head_h, bore * PITCH_FACTOR, index, steel, bank, outboard)
-	var plug_top := deck + head_h + 0.5
-	var plug := Node3D.new()
-	plug.name = "SparkPlug%d" % index
-	plug.position = Vector3(x, deck, 0)
-	bank.add_child(plug)
-	_add_cyl(plug, 0.055, head_h + 0.12, Vector3(0, (head_h + 0.12) * 0.5, 0), steel).name = "MetalBody"
-	var hex := _add_cyl(plug, 0.105, 0.09, Vector3(0, head_h + 0.035, 0), steel)
-	(hex.mesh as CylinderMesh).radial_segments = 6
-	hex.name = "Hex"
-	_add_cyl(plug, 0.06, 0.31, Vector3(0, head_h + 0.25, 0), _mat(Color(0.9, 0.9, 0.86), 0.35)).name = "CeramicInsulator"
-	_add_cyl(plug, 0.022, 0.08, Vector3(0, -0.04, 0), steel).name = "Electrode"
-	_high_points.append(xf * Vector3(x, plug_top, 0.0))
+	_build_valves(x, bore, deck, head_h, bore * spec.cylinder_pitch_factor, index, steel, bank, outboard)
+	var ignition_top := IgnitionHardware.plug(self, bank, xf, index, x, bore, deck, head_h)
+	_high_points.append(xf * Vector3(x, ignition_top, 0.0))
 	# exhaust port on the outside of the head: the front on an upright cylinder, the outboard face of a V bank
 	_ports.append(xf * Vector3(x, deck + head_h * 0.5, outboard * head_half_depth(bore)))
 	_port_directions.append(xf.basis * Vector3(0, 0, outboard))
 
 	IntakeModel.build_runner(self, bank, x, bore, deck, head_h, index, xf, alu, steel, -outboard)
 
-	_build_piston_rod(bank, bore, steel)
+	_build_piston_rod(bank, bore, steel, index)
 	_add_combustion(bank, x, bore, deck)
 
 
@@ -861,96 +1078,62 @@ func fuel_feed_positions() -> Array[Vector3]:
 		for point in _carb_feed_points:
 			out.append(transform * point)
 		return out
+	if _rail_feed.is_finite():
+		out.append(transform * _rail_feed)
+		return out
 	var rail_offset := Vector3(0, 0.12, 0) if _spec.induction == "injection" and _injector_points.size() > 1 else Vector3.ZERO
 	for point in _injector_points:
 		out.append(transform * (point + rail_offset))
 	return out
 
 
-# Piston and connecting rod, the same on both strokes: the piston follows the crank pin through _update_rod.
-func _build_piston_rod(bank: Node3D, bore: float, steel: Material) -> void:
-	# piston: a cylinder of the bore with its pin across it; the pin sits at the node origin, which the rod drives
-	var piston := Node3D.new()
-	bank.add_child(piston)
-	var piston_radius := bore * 0.5 - 0.01
-	var piston_material := _mat(Color(0.72, 0.74, 0.75), 0.3)
-	var skirt := MeshInstance3D.new()
-	skirt.name = "PistonBody"
-	skirt.mesh = _turned_profile(PackedVector2Array([
-		Vector2(0.0, (PISTON_CROWN - 0.12) * bore), Vector2(piston_radius * 0.82, (PISTON_CROWN - 0.12) * bore),
-		Vector2(piston_radius * 0.82, -PISTON_SKIRT * bore), Vector2(piston_radius * 0.98, -PISTON_SKIRT * bore),
-		Vector2(piston_radius, (PISTON_CROWN - 0.04) * bore), Vector2(piston_radius * 0.98, PISTON_CROWN * bore),
-		Vector2(0.0, PISTON_CROWN * bore)]))
-	skirt.material_override = piston_material
-	piston.add_child(skirt)
-	var ring_material := _mat(Color(0.17, 0.19, 0.2), 0.45)
-	for ring_index in 3:
-		var ring := _add_cyl(piston, piston_radius + 0.002, bore * 0.025, Vector3(0, bore * (0.25 - ring_index * 0.055), 0), ring_material)
-		ring.name = "PistonRing%d" % ring_index
-	var gudgeon := _add_cyl(piston, bore * 0.12, bore * 0.8, Vector3.ZERO, steel)
-	gudgeon.name = "WristPin"
-	gudgeon.rotation.z = PI / 2.0
-	for side in [-1.0, 1.0]:
-		var boss := _add_cyl(piston, bore * 0.17, bore * 0.24, Vector3(side * bore * 0.30, 0, 0), piston_material)
-		boss.name = "WristPinBoss%s" % ("L" if side < 0.0 else "R")
-		boss.rotation.z = PI / 2.0
-	_pistons.append(piston)
-
-	# connecting rod: I-beam shaft (thin across the swing plane, wide along the crank axis), small and big end rings
+# The assemblies are built around their real pin centers and move as rigid bodies.
+func _build_piston_rod(bank: Node3D, bore: float, steel: Material, index: int) -> void:
+	_pistons.append(ReciprocatingParts.piston(bank, _spec, PISTON_CROWN * bore, PISTON_SKIRT * bore, steel))
 	var rod := Node3D.new()
+	rod.name = "ConnectingRod"
 	bank.add_child(rod)
 	_rods.append(rod)
-	var shaft := _add_box(rod, Vector3(bore * 0.07, _rod_len, bore * 0.16), Vector3.ZERO, steel)
-	shaft.name = "RodWeb"
-	_rod_shafts.append(shaft)
-	for side in [-1.0, 1.0]:
-		_add_box(shaft, Vector3(bore * 0.14, _rod_len, bore * 0.035), Vector3(0, 0, side * bore * 0.08), steel).name = "BeamFlange%s" % ("L" if side < 0.0 else "R")
-	var small := _add_rod_eye(rod, bore * 0.16, bore * 0.12, bore * 0.12, steel)
-	small.name = "SmallEnd"
-	small.rotation.z = PI / 2.0
-	_rod_smalls.append(small)
-	var pin_radius := EngineSpec.CRANK_PIN_RADIUS * Units.M_TO_SCENE
-	var big := _add_rod_eye(rod, maxf(bore * 0.22, pin_radius * 1.3), pin_radius, bore * 0.12, steel)
-	big.name = "BigEnd"
-	big.rotation.z = PI / 2.0
-	_rod_bigs.append(big)
-	for side in [-1.0, 1.0]:
-		var bolt := _add_cyl(big, bore * 0.026, bore * 0.14, Vector3(side * maxf(bore * 0.22, pin_radius * 1.3) * 0.78, 0, 0), steel)
-		bolt.name = "CapBolt%s" % ("L" if side < 0.0 else "R")
-
-
-# Revolved section in (radius, height), used for the piston shell and bearing eyes.
-static func _turned_profile(profile: PackedVector2Array, start_angle := 0.0, sweep := TAU) -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in profile.size() - 1:
-		for step in 32:
-			var a := start_angle + sweep * float(step) / 32.0
-			var b := start_angle + sweep * float(step + 1) / 32.0
-			var p := profile[row]
-			var q := profile[row + 1]
-			var v0 := Vector3(p.x * cos(a), p.y, p.x * sin(a))
-			var v1 := Vector3(p.x * cos(b), p.y, p.x * sin(b))
-			var v2 := Vector3(q.x * cos(a), q.y, q.x * sin(a))
-			var v3 := Vector3(q.x * cos(b), q.y, q.x * sin(b))
-			for vertex in [v0, v1, v2, v1, v3, v2]:
-				surface.add_vertex(vertex)
-	surface.generate_normals()
-	return surface.commit()
+	var pin_width := EngineSpec.CRANK_PIN_WIDTH * Units.M_TO_SCENE
+	var big_width := pin_width * 0.87
+	var mate := index ^ 1
+	if _spec.layout == "V" and _spec.shared_v_crankpins and mate < _pin_x.size():
+		var separation := absf(_pin_x[index] - _pin_x[mate])
+		big_width = maxf(pin_width * 0.03, minf(separation, pin_width * 0.93 - separation) - 0.002)
+	var parts := ReciprocatingParts.rod(rod, _spec, _rod_len, big_width, steel)
+	_rod_smalls.append(parts[0])
+	_rod_bigs.append(parts[1])
 
 
 static func _add_rod_eye(parent: Node3D, outer: float, inner: float, width: float, material: Material, start_angle := 0.0, sweep := TAU) -> MeshInstance3D:
 	var eye := MeshInstance3D.new()
-	eye.mesh = _turned_profile(PackedVector2Array([Vector2(inner, -width * 0.5), Vector2(outer, -width * 0.5),
-		Vector2(outer, width * 0.5), Vector2(inner, width * 0.5), Vector2(inner, -width * 0.5)]), start_angle, sweep)
+	eye.mesh = Revolved.ring(outer, inner, width, start_angle, sweep)
 	eye.material_override = material
 	parent.add_child(eye)
 	return eye
 
 
+func _build_barrel_fins(bank: Node3D, x: float, bore: float, bottom: float, deck: float, material: Material) -> void:
+	var tall := deck - bottom
+	var count := clampi(roundi(tall / 0.065), 4, 12)
+	# The bore stays open. Width fits between neighbouring cylinders, while
+	# the fin grows farther fore/aft to expose more surface to airflow.
+	var wide := bore * (0.77 if _spec.cylinders == 1 else _spec.cylinder_pitch_factor * 0.49)
+	var thickness := minf(0.022, tall / count * 0.36)
+	var fin_material := material.duplicate() as StandardMaterial3D
+	fin_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in count:
+		var fraction := float(i + 1) / float(count + 1)
+		var fin := _add_rod_eye(bank, wide, bore * 0.51, thickness, fin_material)
+		fin.name = "CoolingFin%d" % i
+		fin.position = Vector3(x, lerpf(bottom, deck, fraction), 0.0)
+		fin.scale.z = 1.16
+		_covers.append(fin)
+
+
 # Two-stroke cylinder: barrel, head with its plug, transfer windows, exhaust port, reed block, piston and rod. No valves,
 # cams or intake runner. The expansion chamber is drawn with the exhaust pipes (ExpansionChamber), from the same layout the solver uses.
-func _build_two_stroke_cylinder(spec: EngineSpec, x: float, bore: float, s: float, alu: Material, steel: Material, index: int, bank: Node3D, xf: Transform3D) -> void:
+func _build_two_stroke_cylinder(spec: EngineSpec, x: float, bore: float, s: float, _alu: Material, steel: Material, index: int, bank: Node3D, xf: Transform3D) -> void:
 	var barrel_mat := _mat(Color(0.6, 0.6, 0.63), 0.35, 0.35)
 	var black := _mat(Color(0.05, 0.05, 0.05), 0.6)
 	var bottom := -(PISTON_SKIRT + 0.03) * bore
@@ -967,19 +1150,18 @@ func _build_two_stroke_cylinder(spec: EngineSpec, x: float, bore: float, s: floa
 	barrel.name = "TwoStrokeBarrel%d" % index
 	_two_stroke_exterior.append(barrel)
 	_two_stroke_exterior.append(_add_cyl(bank, bore * HEAD_RADIUS, head_h, Vector3(x, deck + head_h * 0.5, 0), barrel_mat))
-	var plug_top := deck + head_h + 0.5
-	_add_cyl(bank, 0.07, 0.5, Vector3(x, deck + head_h + 0.25, 0), black)
-	_high_points.append(xf * Vector3(x, plug_top, 0.0))
+	_high_points.append(xf * Vector3(x, IgnitionHardware.plug(self, bank, xf, index, x, bore, deck, head_h), 0.0))
 	# The expansion chamber starts at the barrel's exhaust window when its dimensions are supplied.
 	var exhaust_y := (exhaust_roof + port_floor) * 0.5 if spec.exhaust_port_area_mm2 > 0.0 and exhaust_roof > port_floor else deck + head_h * 0.5
 	var exhaust := Vector3(x, exhaust_y, bore * 0.5 + BARREL_WALL)
 	_ports.append(xf * exhaust)
 	_port_directions.append(xf.basis * Vector3.FORWARD * -1.0)
 	# reed block on the back of the crankcase, where the intake charge comes in
-	IntakeModel.build_reed_block(self, bank, x, bore, bottom)
+	var inlet := bottom + spec.reed_rise_mm * Units.MM_TO_SCENE
+	IntakeModel.build_reed_block(self, bank, x, bore, inlet)
 	if spec.induction == "carburettor":
-		IntakeModel.build_carburettor(self, bank, x, bore, bottom, xf, index)
-	_build_piston_rod(bank, bore, steel)
+		IntakeModel.build_carburettor(self, bank, x, bore, inlet, xf, index)
+	_build_piston_rod(bank, bore, steel, index)
 
 
 func _make_two_stroke_barrel(bank: Node3D, x: float, bore: float, bottom: float, deck: float, floor_y: float, exhaust_roof: float, transfer_roof: float, spec: EngineSpec, material: Material) -> CSGCombiner3D:
@@ -1012,10 +1194,9 @@ func _make_two_stroke_barrel(bank: Node3D, x: float, bore: float, bottom: float,
 		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
 		var side: int = port[3]
 		cut.size = Vector3(width, height, casting.radius + 0.04) if side == 0 else Vector3(casting.radius + 0.04, height, width)
-		cut.position = Vector3(0 if side == 0 else side * casting.radius * 0.5, (float(port[1]) + floor_y) * 0.5 - barrel.position.y, casting.radius * 0.5 if side == 0 else 0)
+		cut.position = Vector3(0.0 if side == 0 else side * casting.radius * 0.5, (float(port[1]) + floor_y) * 0.5 - barrel.position.y, casting.radius * 0.5 if side == 0 else 0.0)
 		barrel.add_child(cut)
 	return barrel
-	_add_combustion(bank, x, bore, deck)
 
 
 # Valves per cylinder come from EngineSpec.valves_per_cylinder (ceil half intake toward the valley,
@@ -1025,7 +1206,7 @@ func _make_two_stroke_barrel(bank: Node3D, x: float, bore: float, bottom: float,
 # measured contact footprint, and every valve is drawn as a complete seated set: face, seat ring,
 # tulip, stem, guide, collet, retainer, spring, spring seat. Camshafts turn once per two crank turns.
 func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: float, index: int, mat: Material, bank: Node3D, outboard := 1.0) -> void:
-	var vpc := maxi(2, _spec.valves_per_cylinder)
+	var vpc := _drawn_valves()
 	var n_in := int(ceilf(vpc * 0.5))
 	if _sohc():
 		# the cam sits on the bank centreline: the cam-to-pivot length is the valve's own offset plus the pivot-to-valve length
@@ -1034,8 +1215,7 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 	var base := _cam_base()
 	var lobe_w := _lobe_width()
 	for intake in [true, false]:
-		var valve_mm: float = _spec.intake_valve_mm if intake else _spec.exhaust_valve_mm
-		var d := minf(valve_mm * MM, bore * 0.44)
+		var d := minf(_valve_head(intake), bore * 0.44)
 		var z := (-1.0 if intake else 1.0) * bore * 0.22 * outboard # intake inboard, exhaust outboard
 		var inclination := _valve_inclination(z, head_h, intake)
 		var axis := Basis(Vector3.RIGHT, inclination) * Vector3.UP
@@ -1049,7 +1229,12 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			# the sourced two-lever law stands the cam axis (b - a) off the valve axis,
 			# between the valve tip and the rocker shaft: [centreline | valve | cam | pivot]
 			cam.position += Basis(Vector3.RIGHT, inclination) * Vector3(0.0, 0.0, finger_side * _cam_lateral())
-		if _ohv():
+		var cam_dir := _rotation_direction
+		if _side_pushrods():
+			var slot := _ohv_cam_slot(bank, z)
+			cam.position = bank.transform.affine_inverse() * slot.position
+			cam_dir = slot.direction
+		elif _ohv():
 			# the cam is low in the block, beside the barrel on its valve group's side; the valve hardware stays in the head
 			cam.position = Vector3(x, deck * OHV_CAM_DROP, signf(z) * (bore * 0.5 + OHV_CAM_SIDE))
 		if _sohc():
@@ -1060,32 +1245,24 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 		cam.name = "Camshaft%d%s" % [index, "Intake" if intake else "Exhaust"]
 		# SOHC: the intake cam node draws the one shared shaft, bearing and support; the exhaust cam node only carries its lobes
 		if not (_sohc() and not intake):
-			var shaft := _add_cyl(cam, 0.06, pitch, Vector3.ZERO, mat)
+			var shaft := _add_cyl(cam, OHV_SHAFT_R if _side_pushrods() else 0.06, 0.20 if _side_pushrods() else pitch, Vector3.ZERO, mat)
 			shaft.rotation.z = PI / 2.0
 			if _sohc():
 				shaft.name = "SharedCamshaft%d" % index
 			elif _ohv():
 				shaft.name = "BlockCamshaft%d%s" % [index, "Intake" if intake else "Exhaust"]
-			var bearing_x := x + pitch * 0.45
-			var bearing := MeshInstance3D.new()
-			bearing.name = "CamBearing%d%s" % [index, "Intake" if intake else "Exhaust"]
-			var bearing_mesh := TorusMesh.new()
-			bearing_mesh.inner_radius = 0.06
-			bearing_mesh.outer_radius = 0.09
-			bearing.mesh = bearing_mesh
-			bearing.material_override = mat
-			bearing.position = Vector3(bearing_x, cam.position.y, cam.position.z)
-			bearing.rotation.z = PI * 0.5
-			bank.add_child(bearing)
-			if not _ohv(): # a block cam sits in the crankcase, there is no post up to the head
-				BikeChassis.add_member(bank, "CamBearingSupport%d%s" % [index, "Intake" if intake else "Exhaust"], Vector3(bearing_x, deck + head_h * 0.70, cam.position.z), Vector3(bearing_x, cam.position.y - 0.07, cam.position.z), 0.045, mat)
-		_cams.append({"node": cam, "intake": intake, "cyl": index})
+			var journal := "%d%s" % [index, "Intake" if intake else "Exhaust"]
+			if _side_pushrods():
+				_add_cam_journal(bank, journal, cam.position + Vector3.RIGHT * 0.075, OHV_SHAFT_R, INF, mat)
+			else: # a block cam sits in the crankcase, there is no post up to the head
+				_add_cam_journal(bank, journal, Vector3(x + pitch * 0.45, cam.position.y, cam.position.z), 0.06, INF if _ohv() else deck + head_h * 0.70, mat)
+		_cams.append({"node": cam, "intake": intake, "cyl": index, "dir": cam_dir})
 		# The envelope and its ride come first: the follower sizes below follow the measured footprint.
-		var profile_key := Vector2(int(intake), finger_side)
+		var profile_key := Vector2(int(intake), 2.0 * cam_dir if _side_pushrods() else finger_side)
 		if not _cam_profiles.has(profile_key):
 			var profile: Dictionary
 			if _ohv():
-				profile = _ohv_profile(intake, base) # a flat lifter in the block: lift is the valve lift over the rocker ratio
+				profile = _ohv_profile(intake, base, cam_dir) # a flat lifter in the block: lift is the valve lift over the rocker ratio
 			elif finger_side != 0.0 and _lever_finger():
 				# the opt-in sourced two-lever law (cam_profile.gd owns the kinematics)
 				profile = CamProfile.from_spec(_spec, intake, base, _rotation_direction, finger_side, float(hw.pivot_cam), float(hw.pivot_valve))
@@ -1099,20 +1276,28 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			# not a construction failure -- a flat face cannot deliver non-convex lift.
 			var contact_min: float = profile.face_min
 			var contact_max: float = profile.face_max
+			profile["dir"] = cam_dir
 			profile["valid"] = profile.gap <= CamProfile.CONTACT_TOL and profile.pressure_angle_deg <= CamProfile.PA_LIMIT and profile.min_contact >= contact_min and profile.max_contact <= contact_max
 			if not profile.valid:
 				push_warning("%s %s cam remains schematic: envelope gap %.3f mm; contact [%.2f, %.2f] mm, face [%.2f, %.2f] mm" % [_preset_id, "intake" if intake else "exhaust", profile.gap / MM, profile.min_contact / MM, profile.max_contact / MM, contact_min / MM, contact_max / MM])
 			_cam_profiles[profile_key] = profile
 		var cam_profile: Dictionary = _cam_profiles[profile_key]
 		var offsets := _valve_offsets(n_in if intake else vpc - n_in, d)
-		var bucket_height := minf(head_h * 0.25, 0.08)
+		var lift := (_spec.intake_lift_mm if intake else _spec.exhaust_lift_mm) * MM
 		# MC51-family lifter crown: Ø ~20 mm absolute (brief 5), not bore-relative.
 		var nominal_radius := float(hw.bucket_radius) if hw.has("bucket_radius") else d * 0.40
 		var bucket_radius := maxf(nominal_radius, (float(cam_profile.bucket_lat) if cam_profile.has("bucket_lat") else 0.0) + 0.02)
 		var retainer_height := minf(head_h * 0.10, 0.025)
-		var stem_length := head_h * 1.1 - (0.02 if _finger_followers() else 0.0)
-		var retainer_touch := head_h * 1.1 - (bucket_height if not _finger_followers() else CamProfile.PAD_THICKNESS)
+		# The stem's top stands under the bucket's crown, under the finger's pad, or meets the rocker.
+		var contact_y := head_h * 1.1 - (CamProfile.PAD_THICKNESS if _finger_followers() else 0.0)
+		var stem_length := contact_y - (BUCKET_CROWN if not _finger_followers() and not _ohv() else 0.0)
+		# A lever presses the bare tip, so the tip stands proud of the collets. The desmo keeps its cap flush with the tip.
+		var retainer_touch := stem_length - (STEM_PROUD if (_finger_followers() and not _desmodromic()) or _ohv() else 0.0)
 		var retainer_offset := retainer_touch - retainer_height
+		var spring_seat_h := head_h * SPRING_SEAT
+		# The guide runs from the port roof up inside the spring and stops short of the retainer at full lift.
+		var guide_bottom := head_h * 0.30
+		var guide_top := minf(spring_seat_h + 0.09, retainer_offset - RETAINER_BOSS - lift - 0.03)
 		for j in offsets.size():
 			var offs: float = offsets[j]
 			var valve := Node3D.new()
@@ -1120,51 +1305,54 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			valve.position = Vector3(x + offs, seat_y, z)
 			valve.rotation.x = inclination
 			bank.add_child(valve)
-			_add_cyl(valve, d * 0.5, 0.02, Vector3(0.0, 0.01, 0.0), mat) # the face, seated at the deck when closed
-			_add_cyl(valve, stem_r, stem_length, Vector3(0.0, stem_length * 0.5, 0.0), mat) # the stem, up through the head
-			var neck := _add_cyl(valve, stem_r, 0.05, Vector3(0,0.045,0),mat)
-			neck.name = "ValveTulip"
-			(neck.mesh as CylinderMesh).bottom_radius = d * 0.44
+			_add_part(valve, ValvetrainParts.valve(d, stem_r, stem_length), _valve_steel(), "Poppet") # its face is seated at the deck when closed
 			var follower: Dictionary = {}
 			if _finger_followers():
-				follower = _build_follower(bank, valve.position, axis, head_h * 1.1, inclination, signf(z), mat, cam_profile)
+				follower = _build_follower(bank, valve.position, axis, head_h * 1.1, inclination, signf(z), mat, cam_profile, cam.position, d, "%d%s%d" % [index, "Intake" if intake else "Exhaust", j])
 			elif not _ohv(): # an OHV valve stem is pressed by a rocker, not a bucket
-				var bucket := _add_cyl(valve, bucket_radius, bucket_height, Vector3(0.0, head_h * 1.1 - bucket_height * 0.5, 0.0), mat)
+				var bucket := _add_cyl(valve, bucket_radius, BUCKET_CROWN, Vector3(0.0, contact_y - BUCKET_CROWN * 0.5, 0.0), mat)
 				bucket.name = "ValveTappet"
 			var retainer_r := maxf(d * 0.34, guide_r * 1.3)
 			var retainer := _add_cyl(valve, retainer_r, retainer_height, Vector3(0.0, retainer_touch - retainer_height * 0.5, 0.0), mat)
 			retainer.name = "ValveSpringRetainer"
-			var collet := _add_cyl(valve, stem_r * 1.9, 0.006, Vector3(0.0, retainer_offset - 0.003, 0.0), mat)
-			collet.name = "ValveCollet"
-			var guide := _add_cyl(bank, guide_r, head_h * 0.55, Vector3(x + offs, deck + head_h * 0.50, z), mat)
-			guide.position = valve.position + axis * (head_h * 0.50)
+			if _desmodromic():
+				_add_cyl(valve, stem_r * 1.9, 0.006, Vector3(0.0, retainer_offset - 0.003, 0.0), mat).name = "ValveCollet"
+			else:
+				var boss := _add_cyl(valve, d * 0.15, RETAINER_BOSS, Vector3(0.0, retainer_offset - RETAINER_BOSS * 0.5, 0.0), mat)
+				(boss.mesh as CylinderMesh).bottom_radius = stem_r * 1.5
+				boss.name = "RetainerBoss"
+				var proud := maxf(stem_length - retainer_touch, 0.0)
+				_add_cyl(valve, stem_r * 1.5, 0.008, Vector3(0.0, retainer_touch + minf(proud, 0.004) - 0.004, 0.0), _dark_steel()).name = "ValveCollet"
+			var tag := "%d%s%d" % [index, "Intake" if intake else "Exhaust", j]
+			var guide := _add_cyl(bank, guide_r, guide_top - guide_bottom, valve.position + axis * ((guide_top + guide_bottom) * 0.5), _guide_bronze())
 			guide.rotation.x = inclination
-			guide.name = "ValveGuide%d%s%d" % [index, "Intake" if intake else "Exhaust", j]
-			# The seat the face closes onto: a angled band just outside the face rim, cast in the head.
-			var ring := _add_cyl(bank, d * 0.5 + 0.008, 0.014, valve.position + axis * 0.007, mat)
-			(ring.mesh as CylinderMesh).top_radius = d * 0.5 + 0.002
+			guide.name = "ValveGuide" + tag
+			var seal := _add_cyl(bank, guide_r + 0.007, 0.022, valve.position + axis * (guide_top - 0.008), _dark_steel())
+			seal.rotation.x = inclination
+			seal.name = "ValveStemSeal" + tag
+			var ring := _add_part(bank, ValvetrainParts.seat_insert(d), _guide_bronze(), "ValveSeatRing" + tag) # pressed into the head around the port
+			ring.position = valve.position
 			ring.rotation.x = inclination
-			ring.name = "ValveSeatRing%d%s%d" % [index, "Intake" if intake else "Exhaust", j]
 			var spring: MeshInstance3D = null
 			var springs: Array = []
-			var spring_base := seat_y + head_h * 0.20
+			var spring_base := seat_y + spring_seat_h
 			var spring_top := seat_y + retainer_offset
 			if _desmodromic():
 				pass # a desmo valve has no coil closing spring [13][14]; the hairpin assist lives on its closing lever
 			else:
-				var spring_seat := _add_cyl(bank,d * 0.34,0.012,valve.position + axis * (head_h * 0.20 - 0.006),mat)
+				var spring_seat := _add_cyl(bank, d * 0.37, 0.012, valve.position + axis * (spring_seat_h - 0.006), mat)
 				spring_seat.name = "ValveSpringSeat"
 				spring_seat.rotation.x = inclination
-				spring = _add_valve_spring(valve, axis, inclination, seat_y, spring_base, spring_top, d, "ValveSpring%d%s%d" % [index, "Intake" if intake else "Exhaust", j], mat)
+				spring = _add_valve_spring(valve, axis, inclination, seat_y, spring_base, spring_top, Vector2(d * 0.30, d * 0.035), lift, "ValveSpring" + tag)
 				springs.append({"node": spring, "base": spring_base, "top_bias": 0.0})
 				if hw.get("dual_springs", false):
 					# RR-R runs an inner spring beside every outer one (OEM 14752/14762-MKR-D11)
 					var inner_base := spring_base + 0.012
-					var inner := _add_valve_spring(valve, axis, inclination, seat_y, inner_base, spring_top - 0.004, d * 0.6, "ValveSpringInner%d%s%d" % [index, "Intake" if intake else "Exhaust", j], mat)
+					var inner := _add_valve_spring(valve, axis, inclination, seat_y, inner_base, spring_top - 0.004, Vector2(d * 0.205, d * 0.025), lift, "ValveSpringInner" + tag)
 					springs.append({"node": inner, "base": inner_base, "top_bias": -0.004})
-			_valves.append({"node": valve, "seat": seat_y, "intake": intake, "cyl": index, "spring": spring, "springs": springs, "spring_base": spring_base, "retainer_offset": retainer_offset, "retainer_r": retainer_r, "axis": axis, "rest": valve.position, "follower": follower, "closer": {}, "stem_length": stem_length, "profile": profile_key})
+			_valves.append({"node": valve, "seat": seat_y, "intake": intake, "cyl": index, "spring": spring, "springs": springs, "spring_base": spring_base, "retainer_offset": retainer_offset, "retainer_r": retainer_r, "axis": axis, "rest": valve.position, "follower": follower, "closer": {}, "stem_length": contact_y, "profile": profile_key, "pitch": offsets[1] - offsets[0] if offsets.size() > 1 else INF})
 			if _ohv():
-				_build_ohv_hardware(bank, _valves[_valves.size() - 1], cam, base, head_h, mat, "%d%s%d" % [index, "Intake" if intake else "Exhaust", j])
+				_build_ohv_hardware(bank, _valves[_valves.size() - 1], cam, base, head_h, mat, tag, x - bore * 0.5 - 0.2)
 			var lobe := CSGPolygon3D.new()
 			lobe.set_meta("contact_validated", cam_profile.valid)
 			lobe.polygon = cam_profile.polygon # always the true convex envelope; no schematic fallback
@@ -1182,18 +1370,52 @@ func _build_valves(x: float, bore: float, deck: float, head_h: float, pitch: flo
 			cam.add_child(lobe)
 
 
-func _add_valve_spring(valve: Node3D, axis: Vector3, inclination: float, seat_y: float, base: float, top: float, d: float, spring_name: String, mat: Material) -> MeshInstance3D:
-	if _valve_spring_mesh == null:
-		_valve_spring_mesh = _valve_coil_mesh()
-	var spring := MeshInstance3D.new()
-	spring.name = spring_name
-	spring.mesh = _valve_spring_mesh
-	spring.material_override = mat
+# coil: mean radius and wire radius
+func _add_valve_spring(valve: Node3D, axis: Vector3, inclination: float, seat_y: float, base: float, top: float, coil: Vector2, lift: float, spring_name: String) -> MeshInstance3D:
+	var key := Vector4(coil.x, coil.y, top - base, lift)
+	if not _valve_spring_meshes.has(key):
+		# an inner spring is wound the other way, so the two coils cannot lock into each other
+		_valve_spring_meshes[key] = ValvetrainParts.coil(coil.x, coil.y, ValvetrainParts.coil_turns(top - base, lift, coil.y), top - base, -1.0 if spring_name.contains("Inner") else 1.0)
+	var spring := _add_part(valve.get_parent(), _valve_spring_meshes[key], _spring_steel(), spring_name)
 	spring.basis = Basis(Vector3.RIGHT, inclination) * Basis(Vector3.BACK, PI * 0.5)
 	spring.position = valve.position + axis * ((base + top) * 0.5 - seat_y)
-	spring.scale = Vector3((top - base) / 0.1, d * 0.28 / 0.03, d * 0.28 / 0.03)
-	valve.get_parent().add_child(spring)
+	spring.scale = Vector3((top - base) / 0.1, 1.0, 1.0)
 	return spring
+
+
+static func _add_part(parent: Node3D, mesh: Mesh, mat: Material, part_name: String) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.material_override = mat
+	parent.add_child(part)
+	part.name = part_name
+	return part
+
+
+func _valve_steel() -> Material: return _mat(Color(0.66, 0.65, 0.63), 0.28)
+func _spring_steel() -> Material: return _mat(Color(0.36, 0.42, 0.52), 0.32)
+func _dark_steel() -> Material: return _mat(Color(0.17, 0.18, 0.2), 0.35)
+func _guide_bronze() -> Material: return _mat(Color(0.64, 0.47, 0.27), 0.4)
+
+
+# One plain bearing: a ring round the shaft, a cap with two bolts, and a pedestal down to the head (none when foot is INF).
+func _add_cam_journal(bank: Node3D, tag: String, at: Vector3, shaft_r: float, foot: float, mat: Material) -> void:
+	var bearing := _add_part(bank, Revolved.ring(shaft_r + 0.034, shaft_r + 0.001, 0.07), mat, "CamBearing" + tag)
+	bearing.rotation.z = PI * 0.5
+	bearing.position = at
+	if is_inf(foot):
+		return
+	var alloy := _mat(Color(0.5, 0.52, 0.55), 0.45)
+	for side in [-1.0, 1.0]:
+		# the bearing's own axis is local Y, so model up is local X
+		var ear := _add_box(bearing, Vector3(0.06, 0.066, 0.055), Vector3(0.0, 0.0, side * (shaft_r + 0.05)), alloy)
+		ear.name = "JournalEar"
+		var bolt := _add_cyl(bearing, 0.017, 0.022, Vector3(0.041, 0.0, side * (shaft_r + 0.05)), _dark_steel())
+		bolt.name = "JournalBolt"
+		(bolt.mesh as CylinderMesh).radial_segments = 6
+		bolt.rotation.z = PI * 0.5
+	var height := at.y - shaft_r - 0.02 - foot
+	_add_box(bank, Vector3(0.066, height, 0.13), Vector3(at.x, foot + height * 0.5, at.z), alloy).name = "CamBearingSupport" + tag
 
 
 static func _valve_offsets(count: int, d: float) -> Array:
@@ -1246,18 +1468,18 @@ func _bake_valvetrain_ride() -> void:
 		var pad_hi := -INF
 		for i in n:
 			var phi := 720.0 * float(i) / float(n)
-			var cam_rot := deg_to_rad(_rotation_direction * phi * 0.5)
+			var cam_rot := deg_to_rad(float(prof.dir) * phi * 0.5)
 			var w := PackedVector2Array()
 			for p in plane_pts:
 				w.append(p.rotated(cam_rot))
 			var theta := 0.0
 			if side != 0.0:
-				var f := func(t: float) -> float:
-					var m2 := -Vector2(1.0, 0.0).rotated(inc + t)
+				var f := func(follower_angle: float) -> float:
+					var normal := -Vector2(1.0, 0.0).rotated(inc + follower_angle)
 					var reach := -INF
 					for q in w:
-						reach = maxf(reach, m2.dot(q))
-					return reach - m2.dot(p0)
+						reach = maxf(reach, normal.dot(q))
+					return reach - normal.dot(p0)
 				var req: float = Cylinder.valve_lift(_spec, bool(int(k.x)), phi) * Units.M_TO_SCENE
 				var a := CamProfile.finger_turn(req, side) - 0.5
 				var b := CamProfile.finger_turn(req, side) + 0.5
@@ -1311,10 +1533,11 @@ func _bake_valvetrain_ride() -> void:
 		if side == 0.0:
 			prof["bucket_lat"] = bucket_lat
 			# widen every bucket crown so the measured contact stays on the face all cycle
-			var want := bucket_lat + 0.02
 			for vv in _valves:
 				if vv.profile != k or not vv.follower.is_empty():
 					continue
+				# 2 mm of margin past the contact, or as much as the next follower leaves
+				var want := maxf(bucket_lat, minf(bucket_lat + 0.02, float(vv.pitch) * 0.5 - 0.002))
 				if _ohv():
 					# no bucket on an OHV valve: the lifter's foot is what has to cover the measured contact
 					var lifter_mesh := (vv.ohv.lifter as MeshInstance3D).mesh as CylinderMesh
@@ -1327,6 +1550,8 @@ func _bake_valvetrain_ride() -> void:
 				if want > bm.top_radius:
 					bm.top_radius = want
 					bm.bottom_radius = want
+				var skirt := _add_part(bnode, ValvetrainParts.bucket_skirt(bm.top_radius, 0.009, BUCKET_SKIRT), bnode.material_override, "BucketSkirt")
+				skirt.position.y = -(BUCKET_CROWN + BUCKET_SKIRT) * 0.5
 		else:
 			prof["pad_lo"] = pad_lo
 			prof["pad_hi"] = pad_hi
@@ -1339,10 +1564,8 @@ func _bake_valvetrain_ride() -> void:
 				(pad.mesh as BoxMesh).size.z = 2.0 * half
 				pad.position.z = centre
 				var arm = vv.follower.node.find_child("Arm", true, false) as MeshInstance3D
-				var lo = minf(0.0, centre - half)
-				var hi = maxf(0.0, centre + half)
-				(arm.mesh as BoxMesh).size.z = hi - lo
-				arm.position.z = (lo + hi) * 0.5
+				var reach := maxf(-side * (centre - half), -side * (centre + half))
+				arm.mesh = ValvetrainParts.finger(vv.follower.length, side, maxf(reach, vv.follower.length + 0.03), vv.follower.eye_r, vv.retainer_r, CamProfile.PAD_THICKNESS, FINGER_WIDTH, 0.0 if _desmodromic() else 0.018)
 	_build_desmo_closers()
 	# the first pose must come from the baked ride, not the program
 	update_crank(_timing_last_angle)
@@ -1438,6 +1661,11 @@ func _build_desmo_closers() -> void:
 		var arm_end: Vector3 = clip + Vector3(0.0, -arm_drop, 0.0)
 		_add_arm(closer, Vector3.ZERO, arm_end, 0.011, lever_mat).name = "CloserForkArm"
 		_add_box(closer, Vector3(0.075, 0.008, 0.026), clip + Vector3(0.0, -0.016, 0.0), lever_mat).name = "CloserClevis"
+		# the forged body round the rods: a hub on the pin, a web to the pad and a beam to the fork, below the collar's rim
+		_add_part(closer, Revolved.ring(0.034, 0.018, 0.06), lever_mat, "CloserHub").rotation.z = PI * 0.5
+		_add_part(closer, ValvetrainParts.beam(Vector3.ZERO, Vector3(0.0, pad_dy, pad_dz), Vector2(0.05, 0.06), Vector2(0.07, 0.026)), lever_mat, "CloserPadBody")
+		var sink := Vector3(0.0, -0.012, 0.0)
+		_add_part(closer, ValvetrainParts.beam(sink, arm_end + sink, Vector2(0.05, 0.04), Vector2(0.07, 0.018)), lever_mat, "CloserForkBody")
 		for tine_x in [-0.033, 0.033]:
 			_add_arm(closer, Vector3(tine_x, -0.016, 0.0), Vector3(tine_x, -0.006, 0.0), 0.004, lever_mat).name = "CloserTine"
 		var roller := _add_cyl(closer, roller_r, 0.05, clip, _mat(Color(0.72, 0.72, 0.76), 0.3))
@@ -1518,8 +1746,20 @@ func _ohv() -> bool:
 	return ValvetrainHardware.ohv(self)
 
 
-func _ohv_profile(intake: bool, base: float) -> Dictionary:
-	return ValvetrainHardware.ohv_profile(self, intake, base)
+func _side_pushrods() -> bool:
+	return ValvetrainHardware.side_pushrods(self)
+
+
+func _drawn_valves() -> int:
+	return ValvetrainHardware.drawn_valves(self)
+
+
+func _valve_head(intake: bool) -> float:
+	return ValvetrainHardware.valve_head(self, intake)
+
+
+func _ohv_profile(intake: bool, base: float, direction: float) -> Dictionary:
+	return ValvetrainHardware.ohv_profile(self, intake, base, direction)
 
 
 func _hw() -> Dictionary:
@@ -1549,7 +1789,10 @@ func _cam_lateral() -> float:
 # OHV valve gear for one valve: a lifter on the lobe, a pushrod up the side of the barrel, and a rocker pivoting between the
 # pushrod end and the valve tip. The valve arm is OHV_RATIO times the pushrod arm, so the valve moves OHV_RATIO times as far
 # as the lifter. Stored on the valve's record (`ohv`, `ratio`) so update_crank poses it from the same baked lift table.
-func _build_ohv_hardware(bank: Node3D, v: Dictionary, cam: Node3D, base: float, head_h: float, mat: Material, tag: String) -> void:
+func _build_ohv_hardware(bank: Node3D, v: Dictionary, cam: Node3D, base: float, head_h: float, mat: Material, tag: String, pushrod_x: float) -> void:
+	if _side_pushrods():
+		_build_side_rocker(bank, v, cam, base, head_h, mat, tag, pushrod_x)
+		return
 	var tip: Vector3 = v.rest + v.axis * (head_h * 1.1) # the stem top, where the rocker presses
 	var s := signf(cam.position.z - tip.z) # which way the pushrod line lies from the valve
 	var span := absf(cam.position.z - tip.z)
@@ -1577,14 +1820,125 @@ func _build_ohv_hardware(bank: Node3D, v: Dictionary, cam: Node3D, base: float, 
 	v["ratio"] = OHV_RATIO
 
 
-func _build_follower(bank: Node3D, rest: Vector3, axis: Vector3, stem: float, inclination: float, side: float, mat: Material, cam_profile: Dictionary = {}) -> Dictionary:
+# Where one valve group's cam sits in the case, model space, and which way it turns. The cams stand in a row above the crank on
+# the rider's right, in valve order from rear to front. Neighbours mesh, so they turn opposite ways.
+func _ohv_cam_slot(bank: Node3D, z: float) -> Dictionary:
+	var lean := bank.transform.basis.y.z
+	var row := (signf(lean) if absf(lean) > 0.05 else 0.0) * OHV_CAM_SPACING + signf(z) * OHV_CAM_SPACING * 0.5
+	var step := roundi(row / OHV_CAM_SPACING + 0.5) # 0 is the driven cam, just behind the crank
+	return {"position": Vector3(primary_gear_x() + 0.145, _crank_y + OHV_CAM_RISE, row), "direction": -_rotation_direction if step % 2 == 0 else _rotation_direction, "step": step}
+
+
+# Rocker across the head: pushrod at the rider's right, valve in the middle, pivoting on a fore-and-aft shaft square to the stem.
+func _build_side_rocker(bank: Node3D, v: Dictionary, cam: Node3D, base: float, head_h: float, mat: Material, tag: String, pushrod_x: float) -> void:
+	var tip: Vector3 = v.rest + v.axis * (head_h * 1.1)
+	var span := tip.x - pushrod_x
+	var a := span / (1.0 + OHV_RATIO)
+	var b := a * OHV_RATIO
+	var frame := Basis(v.axis.cross(Vector3.LEFT), v.axis, Vector3.LEFT) # local z runs to the pushrod, x along the shaft
+	var pivot := tip + frame * Vector3(0.0, ROCKER_DROP, b)
+	var rocker := Node3D.new()
+	rocker.name = "OhvRocker" + tag
+	rocker.transform = Transform3D(frame, pivot)
+	bank.add_child(rocker)
+	_add_part(rocker, ValvetrainParts.rocker(a, b, ROCKER_DROP, ROCKER_DROP, 0.058, 0.075), mat, "Arm")
+	var shaft := _add_cyl(bank, 0.036, 0.21, pivot, _valve_steel())
+	shaft.name = "OhvPivotPin" + tag
+	shaft.basis = frame * Basis(Vector3.BACK, PI * 0.5)
+	for side in [-1.0, 1.0]:
+		var post := _add_box(rocker.get_parent(), Vector3(0.035, 0.19, 0.09), pivot + frame * Vector3(side * 0.075, -0.055, 0.0), _mat(Color(0.5, 0.52, 0.55), 0.45))
+		post.name = "OhvShaftPost%s%s" % [tag, "A" if side < 0.0 else "B"]
+		post.basis = frame
+	var lifter_h := 0.15
+	var lifter_y := cam.position.y + base + lifter_h * 0.5
+	var lifter := _add_cyl(bank, 0.07, lifter_h, Vector3(cam.position.x, lifter_y, cam.position.z), mat)
+	lifter.name = "OhvLifter" + tag
+	var pushrod := _add_cyl(bank, 0.02, 1.0, Vector3.ZERO, _valve_steel()) # unit length: the pose stretches it between its two ends
+	pushrod.name = "OhvPushrod" + tag
+	var ends := {"foot": Vector3(cam.position.x, lifter_y + lifter_h * 0.5, cam.position.z), "cup": Vector3(0.0, -ROCKER_DROP, a)}
+	var top: Vector3 = rocker.transform * ends.cup
+	var tube := _add_cyl(bank, 0.045, 1.0, Vector3.ZERO, _mat(Color(0.74, 0.76, 0.78), 0.12))
+	tube.name = "PushrodTube" + tag
+	_covers.append(tube)
+	_stretch(tube, ends.foot, ends.foot.lerp(top, 0.975))
+	v["ohv"] = {"rocker": rocker, "lifter": lifter, "pushrod": pushrod, "lifter_y": lifter_y, "a": a, "b": b, "frame": frame, "ends": ends}
+	v["ratio"] = OHV_RATIO
+
+
+static func _stretch(rod: Node3D, from: Vector3, to: Vector3) -> void:
+	rod.transform = Transform3D(Basis(Quaternion(Vector3.UP, (to - from).normalized())) * Basis.from_scale(Vector3(1.0, from.distance_to(to), 1.0)), (from + to) * 0.5)
+
+
+# The crank pinion drives one large gear at half speed; equal gears pass that on along the row of cams.
+func _build_ohv_gears(mat: Material) -> void:
+	var row: Array[Dictionary] = []
+	for c in _cams:
+		var bank: Node3D = c.node.get_parent()
+		var at: Vector3 = bank.transform * c.node.position
+		row.append({"cam": c.node, "at": Vector2(at.y, at.z), "lean": bank.rotation.x + c.node.rotation.x, "step": roundi(at.z / OHV_CAM_SPACING + 0.5)})
+	row.sort_custom(func(p, q): return p.step < q.step)
+	var centre := Vector2(_crank_y, 0.0)
+	var driven: Dictionary = row.filter(func(r): return r.step == 0)[0]
+	var x := primary_gear_x() + 0.145
+	var gear_module := centre.distance_to(driven.at) / (1.5 * OHV_GEAR_TEETH)
+	var pinion := _spur(_crank_node, OHV_GEAR_TEETH, gear_module, Vector3(x - 0.09, 0.0, 0.0), 0.0, mat)
+	pinion.name = "TimingCrankPulley0"
+	var big_turn := _mesh_turn(centre, _crank_node.rotation.x, OHV_GEAR_TEETH, driven.at, OHV_GEAR_TEETH * 2)
+	_spur(driven.cam, OHV_GEAR_TEETH * 2, gear_module, Vector3(-0.09, 0.0, 0.0), big_turn - driven.lean, mat).name = "TimingCamPulley"
+	var nose := _add_cyl(driven.cam, OHV_SHAFT_R, 0.03, Vector3(-0.115, 0.0, 0.0), mat)
+	nose.name = "TimingCamExtension"
+	nose.rotation.z = PI * 0.5
+	driven["turn"] = driven.lean
+	for direction in [-1, 1]:
+		var from := driven
+		for r in row if direction > 0 else row.slice(0).filter(func(q): return q.step < 0):
+			if direction > 0 and r.step <= 0:
+				continue
+			r["turn"] = _mesh_turn(from.at, from.turn, OHV_GEAR_TEETH, r.at, OHV_GEAR_TEETH)
+			from = r
+	for r in row:
+		_spur(r.cam, OHV_GEAR_TEETH, OHV_CAM_SPACING / OHV_GEAR_TEETH, Vector3(-0.055, 0.0, 0.0), r.turn - r.lean, mat).name = "OhvCamGear"
+	# The gearcase that encloses the row, standing on the crankcase between the cam lobes and the primary gear.
+	var outline := PackedVector2Array()
+	for r in row:
+		var radius: float = (gear_module * (OHV_GEAR_TEETH + 1.0) if r.step == 0 else OHV_CAM_SPACING * 0.55) + 0.03
+		for i in 32:
+			outline.append(Vector2(r.at.y, r.at.x) + Vector2.from_angle(TAU * i / 32.0) * radius)
+	var hull := Geometry2D.convex_hull(outline)
+	hull.remove_at(hull.size() - 1) # it repeats the first point
+	var inner := x + 0.06
+	var outer := primary_gear_x() + 0.021 # just proud of the crankcase wall, just inside the primary gear
+	var case_cover := _add_part(self, ValvetrainParts.forging(hull, inner - outer), _mat(Color(0.62, 0.64, 0.67), 0.3), "CamGearcase")
+	case_cover.position.x = (inner + outer) * 0.5
+	_covers.append(case_cover)
+
+
+# Rotation about x that puts gear b's gaps on gear a's teeth. Centres are (y, z); both gears carry a tooth on +y at zero turn.
+static func _mesh_turn(a: Vector2, turn_a: float, teeth_a: int, b: Vector2, teeth_b: int) -> float:
+	var line := (b - a).angle()
+	var fraction := fposmod((line - turn_a) * teeth_a / TAU, 1.0)
+	return line + PI - (0.5 - fraction) * TAU / teeth_b
+
+
+static func _spur(parent: Node3D, teeth: int, gear_module: float, at: Vector3, turn: float, mat: Material) -> Node3D:
+	var gear := CSGPolygon3D.new()
+	gear.polygon = GearboxModel.gear_outline(teeth, gear_module)
+	gear.depth = 0.026
+	gear.material = mat
+	gear.basis = Basis(Vector3.RIGHT, turn) * Basis(Vector3.UP, PI * 0.5)
+	gear.position = at + Vector3.RIGHT * gear.depth * 0.5
+	parent.add_child(gear)
+	return gear
+
+
+func _build_follower(bank: Node3D, rest: Vector3, axis: Vector3, stem: float, inclination: float, side: float, mat: Material, cam_profile: Dictionary, cam_at: Vector3, d: float, tag: String) -> Dictionary:
 	# shaft-pivoted finger follower with a sliding tip pad; lever arms from the sourced
 	# two-lever law when the profile carries them (RR-R, V4 opener), else the illustrative default
 	var length := float(cam_profile.pivot_valve) if float(cam_profile.get("pivot_valve", 0.0)) > 0.0 else CamProfile.FINGER_LENGTH
 	var frame := Basis(Vector3.RIGHT, inclination)
 	var pivot := rest + axis * stem + frame * Vector3(0, 0, side * length)
 	var follower := Node3D.new()
-	follower.name = "FingerFollower"
+	follower.name = "FingerFollower" + tag
 	follower.position = pivot
 	follower.rotation.x = inclination
 	bank.add_child(follower)
@@ -1593,26 +1947,136 @@ func _build_follower(bank: Node3D, rest: Vector3, axis: Vector3, stem: float, in
 	var pad_hi := float(cam_profile.pad_hi) if not cam_profile.is_empty() and cam_profile.has("pad_hi") else -side * length + 0.06
 	var centre := (pad_lo + pad_hi) * 0.5
 	var half := maxf((pad_hi - pad_lo) * 0.5 + 0.02, 0.06)
-	var arm_lo := minf(0.0, centre - half)
-	var arm_hi := maxf(0.0, centre + half)
-	_add_box(follower, Vector3(0.065, 0.02, arm_hi - arm_lo), Vector3(0,-0.01,(arm_lo + arm_hi) * 0.5), mat).name = "Arm"
-	_add_box(follower, Vector3(0.08,0.02,2.0 * half), Vector3(0,-0.01,centre), mat).name = "TipPad"
-	var pin := _add_cyl(bank,0.025,0.10,pivot,mat)
-	pin.name = "RockerPivotPin"
+	# The eye sits beside the turning cam, so the nose sets how large it may be.
+	var nose := 0.0
+	for p: Vector2 in cam_profile.polygon:
+		nose = maxf(nose, p.length())
+	var eye_r := clampf(minf(d * 0.19, Vector2(pivot.y - cam_at.y, pivot.z - cam_at.z).length() - nose - 0.004), 0.024, 0.06)
+	_add_part(follower, null, mat, "Arm") # its mesh is cut once the ride has measured the pad
+	_add_box(follower, Vector3(FINGER_WIDTH + 0.006, 0.008, 2.0 * half), Vector3(0, -0.004, centre), _dark_steel()).name = "TipPad"
+	# Each finger rocks on a pin between two posts of the cam carrier.
+	var reach := FINGER_WIDTH * 0.5 + 0.03
+	var pin := _add_cyl(bank, eye_r * 0.62, 2.0 * reach, pivot, _valve_steel())
+	pin.name = "RockerPivotPin" + tag
 	pin.rotation.z = PI * 0.5
-	var support := _add_box(bank,Vector3(0.12,0.06,0.08),pivot-axis * 0.055,mat)
-	support.name = "RockerPivotSupport"
-	support.rotation.x = inclination
-	return {"node":follower,"length":length,"side":side,"inclination":inclination}
+	for side_x in [-1.0, 1.0]:
+		var post := _add_box(bank, Vector3(0.024, 0.13, 2.0 * eye_r), pivot + Vector3.RIGHT * side_x * (reach - 0.012) - axis * (0.065 - eye_r), _mat(Color(0.5, 0.52, 0.55), 0.45))
+		post.name = "RockerPivotSupport%s%s" % [tag, "A" if side_x < 0.0 else "B"]
+		post.rotation.x = inclination
+	return {"node": follower, "length": length, "side": side, "inclination": inclination, "eye_r": eye_r}
 
 
-static func _valve_coil_mesh() -> ArrayMesh:
-	return ValvetrainHardware.valve_coil_mesh()
+func _build_balance_drive(steel: Material, iron: Material) -> void:
+	# Equal gears implement the model's 1:1 counter-rotation. The tooth count
+	# is illustrative, with the module derived from the shaft centre distance.
+	# Two idlers keep the gears inside the weight envelope while retaining
+	# three meshes and equal, opposite terminal speeds.
+	var half := _shaft_len * 0.5
+	var plane := half + 0.055
+	var shaft := _add_cyl(_balancer, 0.08, _shaft_len + 0.08, Vector3(0.04, 0, 0), steel)
+	shaft.name = "BalancerJournal"
+	shaft.rotation.z = PI * 0.5
+	var offset := balance_offset(_spec)
+	var line := atan2(offset.y, -offset.z)
+	var tooth_module := offset.length() / (BALANCE_TEETH + 2.0 * IDLER_TEETH)
+	var outline := GearboxModel.gear_outline(BALANCE_TEETH, tooth_module)
+	for driven in [false, true]:
+		var gear := CSGPolygon3D.new()
+		gear.name = "BalancerDriven" if driven else "BalancerDrive"
+		gear.polygon = outline
+		gear.depth = 0.04
+		gear.position.x = plane + gear.depth * 0.5
+		var phase := line + (PI / BALANCE_TEETH if driven else 0.0)
+		gear.basis = Basis(Vector3.RIGHT, phase) * Basis(Vector3.UP, PI * 0.5)
+		gear.material = steel
+		var parent: Node3D = _balancer if driven else _crank_node
+		parent.add_child(gear)
+	var face := half + _spec.bore_mm * MM * 0.25
+	for i in 2:
+		var distance := tooth_module * (0.5 * (BALANCE_TEETH + IDLER_TEETH) + i * IDLER_TEETH)
+		var at := Vector3(plane, _crank_y, 0) + offset.normalized() * distance
+		var pin := _add_cyl(self, 0.034, face - plane + 0.024, at + Vector3.RIGHT * ((face - plane - 0.024) * 0.5), steel)
+		pin.name = "IdlerPost%d" % i
+		pin.rotation.z = PI * 0.5
+		var pivot := Node3D.new()
+		pivot.position = at
+		pivot.name = "BalanceIdler%d" % i
+		add_child(pivot)
+		_balance_idlers.append(pivot)
+		var gear := CSGPolygon3D.new()
+		gear.polygon = GearboxModel.gear_outline(IDLER_TEETH, tooth_module)
+		gear.depth = 0.04
+		gear.position.x = gear.depth * 0.5
+		gear.basis = Basis(Vector3.RIGHT, line + (PI / IDLER_TEETH if i == 0 else 0.0)) * Basis(Vector3.UP, PI * 0.5)
+		gear.material = steel
+		pivot.add_child(gear)
+		var hole := CSGCylinder3D.new()
+		hole.operation = CSGShape3D.OPERATION_SUBTRACTION
+		hole.radius = 0.035
+		hole.height = gear.depth + 0.01
+		hole.rotation.x = PI * 0.5
+		hole.position.z = -gear.depth * 0.5
+		gear.add_child(hole)
+	for side in [-1.0, 1.0]:
+		var at: Vector3 = _balancer.position + Vector3.RIGHT * (side * (half - 0.045))
+		var race := _add_rod_eye(self, 0.126, 0.081, 0.074, iron)
+		race.name = "BalancerBearing" + ("L" if side < 0 else "R")
+		race.rotation.z = PI * 0.5
+		race.position = at
+		# Anchor on the rim beyond the rotating pinion, never across its teeth.
+		var radial := offset.normalized()
+		var foot := at + radial * (BALANCER_WEIGHT_RADIUS + EngineSpec.BALANCER_RADIUS * Units.M_TO_SCENE + 0.033)
+		BikeChassis.add_member(self, race.name + "Support", at + radial * 0.105, foot, 0.035, iron, 0.045)
 
 
-func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, _stroke: float, bank_index: int, material: Material) -> void:
+func _build_stator(radius: float, width: float, steel: Material) -> void:
+	# Stationary poles fit inside the rotor cup and mount to the cover end wall.
+	# Illustrative winding count. Use the same rim and hub limits as Crankshaft.
+	var stator := Node3D.new()
+	stator.name = "AlternatorStator"
+	stator.position = Vector3(_flywheel.position.x, _crank_y, 0)
+	add_child(stator)
+	var outside := radius * (0.96 - clampf(_spec.flywheel_rim_percent, 5.0, 20.0) / 100.0)
+	var inside := radius * 0.34
+	var face := width * 0.5 + 0.072
+	var core := _add_rod_eye(stator, inside + radius * 0.10, inside, face + width * 0.12, steel)
+	core.name = "StatorCore"
+	core.rotation.z = PI * 0.5
+	core.position.x = (face - width * 0.12) * 0.5
+	var copper := _mat(Color(0.84, 0.32, 0.095), 0.32)
+	copper.metallic = 0.72
+	var root_r := inside + radius * 0.10
+	var height := outside - root_r
+	var turns := SurfaceTool.new()
+	turns.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var end_turn := BoxMesh.new()
+	end_turn.size = Vector3(width * 0.07, height * 0.13, radius * 0.205)
+	var flank := BoxMesh.new()
+	flank.size = Vector3(width * 0.42, height * 0.13, radius * 0.0375)
+	for i in 12:
+		var frame := Basis(Vector3.RIGHT, i * TAU / 12.0)
+		var at := Vector3(width * 0.2, 0, 0)
+		var pole := _add_box(stator, Vector3(width * 0.42, height, radius * 0.13),
+			at + frame.y * (root_r + height * 0.5), steel)
+		pole.name = "StatorPole%d" % i
+		pole.basis = frame
+		for j in 6:
+			var centre := at + frame.y * (root_r + height * (0.14 + 0.14 * j))
+			for side in [-1.0, 1.0]:
+				turns.append_from(end_turn, 0, Transform3D(frame, centre + frame.x * (side * width * 0.245)))
+				turns.append_from(flank, 0, Transform3D(frame, centre + frame.z * (side * radius * 0.08375)))
+	var coils := MeshInstance3D.new()
+	coils.name = "CopperWindings"
+	coils.mesh = turns.commit()
+	coils.material_override = copper
+	stator.add_child(coils)
+
+
+func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end: float, bank_index: int, material: Material) -> void:
+	if _side_pushrods():
+		return # driven by gears in the case, built once every cam has its pose
 	# Estimated common DOHC drive; dimensions are visual placeholders until a preset supplies measured hardware.
-	var x := _shaft_len * 0.5 + 0.20 + bank_index * 0.20
+	var x := _shaft_len * 0.5 + bore * 0.25 + (bank_index + 0.5) * TIMING_LANE
 	var first_cam: Node3D = _cams[_cams.size() - 2].node
 	var second_cam: Node3D = _cams[_cams.size() - 1].node
 	var cam_y := first_cam.position.y
@@ -1640,7 +2104,7 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, _stroke: 
 		hub.rotation.z = PI * 0.5
 	for i in (1 if _sohc() else 2): # SOHC: the two cam nodes share one shaft, so one pulley
 		var cam: Node3D = _cams[_cams.size() - 2 + i].node
-		var shaft_end := _span * 0.5 + bore * PITCH_FACTOR * 0.5
+		var shaft_end := bank_end + bore * _spec.cylinder_pitch_factor * 0.5
 		if x > shaft_end:
 			var extension := _add_cyl(cam, 0.06, x - shaft_end + 0.10, Vector3((shaft_end + x) * 0.5 - cylinder_x, 0.0, 0.0), material)
 			extension.name = "TimingCamExtension"
@@ -1652,32 +2116,61 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, _stroke: 
 		else:
 			pulley = _timing_sprocket(cam, cam_r, 24, Vector3(x - cylinder_x, 0, 0), material)
 		pulley.name = "TimingCamPulley"
+		var retainer := _add_cyl(cam, minf(0.074, cam_r * 0.58), 0.024, Vector3(x - cylinder_x + 0.052, 0, 0), material)
+		retainer.name = "CamRetainer"
+		retainer.rotation.z = PI * 0.5
 	if _spec.cam_drive_style == "belt":
 		var belt := BeltVisual.build(path, 0.10, Materials.tyre())
 		belt.name = "TimingBelt"
 		belt.position.x = x
 		bank.add_child(belt)
 	else:
-		# shortcut: straight illustrative guides follow the estimated chain path, not measured engine hardware.
+		var length := Drivetrain.path_length(path)
+		var count := maxi(2, roundi(length / (2.0 * crank_r * sin(PI / 12.0))))
+		var pitch := length / count
 		var tensioner_added := false
+		var obstacles := []
+		var enclosed := _enclosed_timing()
 		for i in path.size() - 1:
 			var segment := path[i + 1] - path[i]
 			if absf(segment.x) < (cam_y - _crank_y) * 0.45:
 				continue
 			var mid := (path[i] + path[i + 1]) * 0.5
-			var guide := _add_box(bank, Vector3(0.12, segment.length() * 0.84, 0.045), Vector3(x, mid.x, mid.y - signf(mid.y) * 0.04), _mat(Color(0.48, 0.32, 0.13), 0.65))
+			var normal := segment.normalized().orthogonal()
+			if normal.y * mid.y < 0.0:
+				normal = -normal
+			mid += normal * (pitch * 0.30 + 0.025)
+			var guide := _add_box(bank, Vector3(0.12, segment.length() * 0.84, 0.045), Vector3(x, mid.x, mid.y), _mat(Color(0.48, 0.32, 0.13), 0.65))
 			guide.name = "TimingChainGuide%d" % i
 			guide.rotation.x = atan2(segment.y, segment.x)
+			obstacles.append(guide)
+			var mount_x := bank_end + bore * 0.36
+			var stud_end := x + 0.075
+			if enclosed:
+				mount_x = x - TIMING_LANE * 0.5 + GearboxModel.CASE_WALL
+				stud_end = x + TIMING_LANE * 0.5 - GearboxModel.CASE_WALL
+			# Keep the upper pin below the flange fasteners on either bank.
+			for fraction in [-0.22, 0.22]:
+				var at := mid + segment * float(fraction)
+				var stud := _add_cyl(bank, 0.020, stud_end - mount_x, Vector3((mount_x + stud_end) * 0.5, at.x, at.y), material)
+				stud.name = "GuideStud%d%s" % [i, "A" if fraction < 0 else "B"]
+				stud.rotation.z = PI * 0.5
 			if not tensioner_added:
-				var tensioner := _add_cyl(bank, 0.075, 0.12, Vector3(x, mid.x, mid.y + signf(mid.y) * 0.10), material)
+				var seat := mid + normal * 0.0825
+				var tensioner := _add_cyl(bank, 0.055, 0.12, Vector3(x, seat.x, seat.y), material)
 				tensioner.name = "TimingChainTensioner"
-				tensioner.rotation.x = PI * 0.5
+				tensioner.rotation.x = atan2(normal.y, normal.x)
+				var anchor := mid + normal * 0.12
+				var support := _add_cyl(bank, 0.036, x - mount_x, Vector3((mount_x + x) * 0.5, anchor.x, anchor.y), material)
+				support.name = "TensionerMount"
+				support.rotation.z = PI * 0.5
+				obstacles.append(tensioner)
+				obstacles.append(support)
 				tensioner_added = true
-		var length := Drivetrain.path_length(path)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.instance_count = maxi(2, roundi(length / (2.0 * crank_r * sin(PI / 12.0))))
-		mm.mesh = _timing_chain_link_mesh(length / mm.instance_count)
+		mm.instance_count = count
+		mm.mesh = _timing_chain_link_mesh(pitch)
 		var chain := MultiMeshInstance3D.new()
 		chain.name = "TimingChain"
 		chain.multimesh = mm
@@ -1689,15 +2182,40 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, _stroke: 
 		var drive := {"mesh": mm, "path": path, "cumulative": cumulative, "length": length, "x": x, "radius": crank_r, "last": NAN}
 		_timing_chains.append(drive)
 		_update_timing_chain(drive, 0.0)
+		if enclosed:
+			var shell := MeshInstance3D.new()
+			shell.name = "TimingTunnel"
+			var holes := [Vector3(_crank_y, 0, shaft_radius + 0.02)]
+			for centre: Vector2 in centres.slice(1):
+				holes.append(Vector3(centre.x, centre.y, 0.06 + GearboxModel.CASE_WALL))
+			var casting := preload("res://scripts/model/engine/transmission_casting.gd").new()
+			shell.mesh = casting.timing_shell(path, obstacles, holes, x, TIMING_LANE * 0.5, pitch * 0.30)
+			shell.material_override = _mat(Color(0.48, 0.5, 0.53), 0.48)
+			bank.add_child(shell)
+			_covers.append(shell)
 
 
 static func _timing_sprocket(parent: Node3D, radius: float, teeth: int, at: Vector3, material: Material) -> Node3D:
 	# shortcut: timing tooth counts are illustrative until the preset supplies measured values.
 	var sprocket := Sprocket.build(teeth, 0.08, material, false)
 	# CSG polygon extrusion ends at its origin; centre it on the chain plane.
-	(sprocket.get_node("Teeth") as CSGPolygon3D).position.x = 0.04
-	var scale := radius / Sprocket.pitch_radius(teeth)
-	sprocket.scale = Vector3(1.0, scale, scale)
+	var plate := sprocket.get_node("Teeth") as CSGPolygon3D
+	plate.position.x = 0.04
+	if teeth == 24:
+		# Leave a continuous tooth rim and a web between the shaft boss and each window.
+		for i in 6:
+			var hole := CSGCylinder3D.new()
+			hole.name = "WebWindow%d" % i
+			hole.operation = CSGShape3D.OPERATION_SUBTRACTION
+			hole.radius = Sprocket.pitch_radius(teeth) * 0.15
+			hole.height = plate.depth + 0.02
+			hole.sides = 12
+			hole.rotation.x = PI * 0.5
+			var at2 := Vector2.from_angle(i * TAU / 6.0) * Sprocket.pitch_radius(teeth) * 0.63
+			hole.position = Vector3(at2.x, at2.y, -plate.depth * 0.5)
+			plate.add_child(hole)
+	var radial_scale := radius / Sprocket.pitch_radius(teeth)
+	sprocket.scale = Vector3(1.0, radial_scale, radial_scale)
 	sprocket.position = at
 	parent.add_child(sprocket)
 	return sprocket
@@ -1709,39 +2227,52 @@ static func _timing_chain_link_mesh(pitch: float) -> ArrayMesh:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var plate := ChainLink.plate_mesh(pitch, 0.012, pitch * 0.30)
 	for side in [-1.0, 1.0]:
-		surface.append_from(plate, 0, Transform3D(Basis.IDENTITY, Vector3(side * 0.045, 0, 0)))
+		surface.append_from(plate, 0, Transform3D(Basis.IDENTITY, Vector3(side * 0.048, 0, 0)))
 	var roller := CylinderMesh.new()
 	roller.top_radius = pitch * 0.22
 	roller.bottom_radius = pitch * 0.22
-	roller.height = 0.10
+	roller.height = 0.084
 	roller.radial_segments = 12
+	surface.append_from(roller, 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, 0, -pitch * 0.5)))
+	roller.top_radius = pitch * 0.125
+	roller.bottom_radius = pitch * 0.125
+	roller.height = 0.116
 	surface.append_from(roller, 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, 0, -pitch * 0.5)))
 	return surface.commit()
 
 
-func _update_timing_chain(drive: Dictionary, crank_deg: float) -> void:
-	if is_equal_approx(drive.last, crank_deg):
+func _update_timing_chain(drive: Dictionary, crank_deg: float, capture: Array = []) -> void:
+	if is_equal_approx(drive.last, crank_deg) and capture.is_empty():
 		return
 	drive.last = crank_deg
 	var path: PackedVector2Array = drive.path
 	var cumulative: PackedFloat32Array = drive.cumulative
 	var mm: MultiMesh = drive.mesh
+	var pitch: float = drive.length / mm.instance_count
+	var joints := PackedVector2Array()
+	joints.resize(mm.instance_count)
 	for i in mm.instance_count:
-		var distance: float = fposmod(float(i) * drive.length / mm.instance_count - deg_to_rad(crank_deg) * drive.radius, drive.length)
+		var distance := fposmod((i - crank_deg / 30.0) * pitch, drive.length)
 		var low := 0
 		var high := path.size() - 1
 		while low + 1 < high:
-			var mid := (low + high) / 2
+			var mid := (low + high) >> 1
 			if cumulative[mid] <= distance:
 				low = mid
 			else:
 				high = mid
 		var segment := path[low + 1] - path[low]
 		var length := cumulative[low + 1] - cumulative[low]
-		if length > 0.0:
-			var point := path[low] + segment * ((distance - cumulative[low]) / length)
-			var basis := Basis(Vector3.RIGHT, atan2(-segment.x, segment.y))
-			mm.set_instance_transform(i, Transform3D(basis, Vector3(drive.x, point.x, point.y)))
+		joints[i] = path[low] + segment * ((distance - cumulative[low]) / maxf(length, 0.000001))
+	# Adjacent plates share a pin, including the closing link around the crank.
+	for i in joints.size():
+		var span := joints[(i + 1) % joints.size()] - joints[i]
+		var point := joints[i] + span * 0.5
+		var link_basis := Basis(Vector3.RIGHT, atan2(-span.x, span.y)).scaled_local(Vector3(1, 1, span.length() / pitch))
+		var placement := Transform3D(link_basis, Vector3(drive.x, point.x, point.y))
+		mm.set_instance_transform(i, placement)
+		if not capture.is_empty():
+			capture[i] = placement
 
 
 # Flat translating follower; callers needing finite-face validation use the cached build result.
@@ -1770,6 +2301,10 @@ func throttle_position() -> Vector3:
 	return transform * _throttle_local
 
 
+func throttle_cable_position() -> Vector3:
+	return to_global(_throttle_cable_local) if _throttle_cable_local.is_finite() else Vector3.INF
+
+
 # Height of the highest engine part in world space (a plug or a throttle body), for the tank to sit above.
 func highest_y() -> float:
 	var top := -INF
@@ -1785,6 +2320,21 @@ func highest_y() -> float:
 
 # Bounding box of the engine's fixed exterior in the parent's coordinates. Excludes
 # moving internals and intake/exhaust accessories; valid in either inspection view.
+# The transmission remains level under a leaned cylinder bank. Transforming
+# its local bounding box twice would move the pivot into the rear headers.
+static func casting_bounds(mesh: Mesh, xf: Transform3D) -> AABB:
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var result := AABB(xf * vertices[0], Vector3.ZERO)
+	for vertex in vertices:
+		result = result.expand(xf * vertex)
+	return result
+
+
+# The air cleaner with the ECU on it, in the parent's space; empty when none is drawn.
+func intake_envelope() -> AABB:
+	return transform * _airbox_bounds if _airbox_bounds.size != Vector3.ZERO else AABB()
+
+
 func chassis_envelope() -> AABB:
 	var parts: Array[Node3D] = []
 	parts.append_array(_covers)
@@ -1803,6 +2353,8 @@ func chassis_envelope() -> AABB:
 			xf = node.transform * xf
 			node = node.get_parent() as Node3D
 		var box: AABB = (transform * xf) * local_box
+		if part == _covers[0] and part is MeshInstance3D:
+			box = casting_bounds(part.mesh, transform * xf)
 		bounds = box if first else bounds.merge(box)
 		first = false
 	return bounds
@@ -1838,6 +2390,8 @@ func update_crank(crank_deg: float) -> void:
 		_oil_pump_rotor.rotation.y = deg_to_rad(-_rotation_direction * crank_deg * 21.0 / 43.0)
 	if _balancer != null:
 		_balancer.rotation.x = deg_to_rad(-_rotation_direction * crank_deg)
+		for i in _balance_idlers.size():
+			_balance_idlers[i].rotation.x = _balancer.rotation.x * (float(BALANCE_TEETH) / IDLER_TEETH) * (1.0 if i == 0 else -1.0)
 	for i in _rods.size():
 		_update_rod(i, deg_to_rad(_rotation_direction * (crank_deg + _pin_phase[i])))
 	for v in _valves:
@@ -1851,8 +2405,13 @@ func update_crank(crank_deg: float) -> void:
 		var ohv: Dictionary = v.get("ohv", {})
 		if not ohv.is_empty():
 			ohv.lifter.position.y = float(ohv.lifter_y) + lift_scene
-			ohv.pushrod.position.y = float(ohv.rod_y) + lift_scene
-			ohv.rocker.rotation.x = -float(ohv.side) * asin(clampf(lift_scene / float(ohv.a), 0.0, 1.0))
+			if ohv.has("frame"):
+				# the tip pad is an arc centred level with the shaft, so its lowest point drops by exactly b sin(turn)
+				ohv.rocker.basis = ohv.frame * Basis(Vector3.RIGHT, -asin(clampf(valve_scene / float(ohv.b), 0.0, 1.0)))
+				_stretch(ohv.pushrod, ohv.ends.foot + Vector3.UP * lift_scene, ohv.rocker.transform * ohv.ends.cup)
+			else:
+				ohv.pushrod.position.y = float(ohv.rod_y) + lift_scene
+				ohv.rocker.rotation.x = -float(ohv.side) * asin(clampf(lift_scene / float(ohv.a), 0.0, 1.0))
 		if not v.follower.is_empty():
 			var f: Dictionary = v.follower
 			f.node.rotation.x = f.inclination + _ride_at(prof.ride_turn, phi)
@@ -1868,7 +2427,7 @@ func update_crank(crank_deg: float) -> void:
 			var turn_c := float(f_c.psi) - signf(float(f_c.psi)) * acos(clampf((float(f_c.p_n) - valve_scene) / float(f_c.arm), -1.0, 1.0))
 			f_c.node.rotation.x = turn_c
 	for c in _cams:
-		c.node.rotation.x = deg_to_rad(_rotation_direction * fposmod(crank_deg + _pin_phase[c.cyl], 720.0) * 0.5)
+		c.node.rotation.x = deg_to_rad(float(c.dir) * fposmod(crank_deg + _pin_phase[c.cyl], 720.0) * 0.5)
 	_timing_crank_travel += fposmod(crank_deg - _timing_last_angle + 360.0, 720.0) - 360.0
 	_timing_last_angle = crank_deg
 	for drive in _timing_chains:
@@ -1883,21 +2442,8 @@ func _update_rod(i: int, theta: float) -> void:
 	var wrist := Vector3(x, pin.y + sqrt(_rod_len * _rod_len - pow(r * sin(theta), 2)), 0)
 	_pistons[i].position = wrist
 	var d := pin - wrist
-	var length := d.length()
 	_rods[i].position = (pin + wrist) * 0.5
-	_rods[i].quaternion = Quaternion(Vector3.UP, d.normalized()) # local +Y points from the small end to the big end
-	var box: BoxMesh = _rod_shafts[i].mesh
-	var size := box.size
-	var small_radius := _rod_smalls[i].mesh.get_aabb().size.x * 0.5
-	var big_radius := _rod_bigs[i].mesh.get_aabb().size.x * 0.5
-	size.y = maxf(length - small_radius - big_radius, 0.001)
-	box.size = size
-	_rod_shafts[i].position.y = (small_radius - big_radius) * 0.5
-	for flange in _rod_shafts[i].get_children():
-		var flange_mesh: BoxMesh = flange.mesh
-		flange_mesh.size.y = size.y
-	_rod_smalls[i].position = Vector3(0.0, -length * 0.5, 0.0)
-	_rod_bigs[i].position = Vector3(0.0, length * 0.5, 0.0)
+	_rods[i].basis = Basis(Vector3.RIGHT, atan2(d.z, d.y))
 
 
 func _add_combustion(bank: Node3D, x: float, bore: float, deck: float) -> void: CombustionVisuals._add_combustion(self, bank, x, bore, deck)

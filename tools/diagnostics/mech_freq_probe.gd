@@ -5,7 +5,7 @@ func _init() -> void:
 	var c := SoundContext.new()
 	c.rpm = 10500.0
 	c.running = true
-	c.load = 1.0
+	c.engine_load = 1.0
 	c.fire_time = 10.0
 	c.primary_ratio = 3.26
 	var layer := MechanicalLayer.new()

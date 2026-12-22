@@ -23,6 +23,7 @@ func _init() -> void:
 	var counter_rpm := wheel_rpm * 48.0 / 14.0
 	var input_rpm := counter_rpm * 41.0 / 14.0
 	gearbox.advance_primary(input_rpm * 2.9, 0.01, 2.9, engine._rotation_direction)
+	gearbox.snap_selector(1)
 	gearbox.advance_transmission(wheel_rpm, 0.01, 1, 48.0 / 14.0)
 	var angular_difference := fposmod(gearbox._primary_clutch_angle - gearbox._mainshaft_angle + 180.0, 360.0) - 180.0
 	assert(absf(angular_difference) < 0.001)

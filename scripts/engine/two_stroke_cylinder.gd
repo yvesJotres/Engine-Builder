@@ -76,7 +76,6 @@ var backfire_j := 0.0
 var _residual_kg := 0.0 # kg of gas in the cylinder when the transfer ports OPEN: what the scavenge has to clear
 var _fresh_in_kg := 0.0 # kg of fresh charge the scavenge has delivered during the open window, for the fuel charge
 var _residual_temp := T0 # K, its temperature: it is hot exhaust the scavenge left behind, not fresh charge
-var _overlap_out := 0.0
 var _burnt := 0.0
 var wall_loss_j := 0.0
 var wall_temp_k := WALL_TEMP
@@ -178,20 +177,20 @@ func start_at(phase_deg: float) -> void:
 
 func volume(phi_deg: float) -> float:
 	var angle := deg_to_rad(phi_deg)
-	var crank_radius := stroke * 0.5
-	var rod_length := rod_ratio * crank_radius
-	var crank_offset := crank_radius * sin(angle)
-	var displacement := crank_radius * (1.0 - cos(angle)) + rod_length - sqrt(rod_length * rod_length - crank_offset * crank_offset)
+	var throw_radius := stroke * 0.5
+	var rod_length := rod_ratio * throw_radius
+	var crank_offset := throw_radius * sin(angle)
+	var displacement := throw_radius * (1.0 - cos(angle)) + rod_length - sqrt(rod_length * rod_length - crank_offset * crank_offset)
 	return clearance + piston_area * displacement
 
 
 # Crankcase volume (changes with piston position)
 func crankcase_vol(phi_deg: float) -> float:
 	var angle := deg_to_rad(phi_deg)
-	var crank_radius := stroke * 0.5
-	var rod_length := rod_ratio * crank_radius
-	var crank_offset := crank_radius * sin(angle)
-	var displacement := crank_radius * (1.0 - cos(angle)) + rod_length - sqrt(rod_length * rod_length - crank_offset * crank_offset)
+	var throw_radius := stroke * 0.5
+	var rod_length := rod_ratio * throw_radius
+	var crank_offset := throw_radius * sin(angle)
+	var displacement := throw_radius * (1.0 - cos(angle)) + rod_length - sqrt(rod_length * rod_length - crank_offset * crank_offset)
 	# Crankcase volume is max at TDC, min at BDC (opposite of cylinder)
 	return crankcase_volume - piston_area * displacement
 
@@ -252,7 +251,7 @@ static func _subsonic(area: float, p_up: float, t_up: float, p_down: float) -> f
 
 # Advance by dphi degrees in dt seconds
 # Returns Vector2(cycle_work, fuel_consumed_kg)
-func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_phi: float, running: bool,
+func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_phi: float, _running: bool,
 		fuel_tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool,
 		expansion_chamber_p: float = P0, expansion_chamber_temp: float = T0) -> Vector2:
 
@@ -292,8 +291,6 @@ func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_ph
 		# the starter and then died. The native parity test hid it by wrapping phi on both sides after every step.
 		var transfer_opening := _crossed_deg(p0, p1, transfer_open)
 		var transfer_closing := _crossed_deg(p0, p1, transfer_close)
-		var transfer_open_now := transfer_opening or transfer_closing
-		var exhaust_open_now := _crossed_deg(p0, p1, exhaust_open) or _crossed_deg(p0, p1, exhaust_close)
 
 		# Exhaust port opens: an unlit charge leaves into a port that is still hot from the last firing and catches, on the
 		# same rule as the four-stroke (cylinder.gd:623-632). One unlit charge pops once, and spends the port's heat.
@@ -330,8 +327,6 @@ func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_ph
 
 		# 2. Crankcase compression/expansion (adiabatic)
 		if cc_dv != 0.0:
-			# Work done on crankcase gas
-			var cc_work := crankcase_pressure * cc_dv
 			# Adiabatic compression: P*V^gamma = const, so T2/T1 = (V1/V2)^(gamma-1)
 			var t_ratio := pow(maxf(cc_vol0 / cc_vol1, 1e-6), G - 1.0)
 			crankcase_temp *= t_ratio
@@ -464,7 +459,7 @@ func advance(dphi: float, dt: float, intake_p: float, intake_temp: float, ign_ph
 	return Vector2(work, drawn)
 
 
-func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool, intake_p: float) -> void:
+func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool, _intake_p: float) -> void:
 	var trapped := mass
 	# Fresh air is what the scavenge delivered while the transfer port was open, capped by what is still in the
 	# cylinder. Deriving it as (trapped - residual) gave zero whenever the transfer window netted out.

@@ -2,6 +2,18 @@
 
 [Index](README.md) · Physics reference
 
+## 9.0 What the simulator uses (since 2026-12-22)
+
+`scripts/sim/engine_friction.gd`: the Patton-Nitschke-Heywood model (SAE 890836) as revised by Sandoval and Heywood (SAE 2003-01-0725, MIT thesis 2002), worked out from
+bore, stroke, cylinders, valves, lift, compression ratio and manifold pressure. It replaced Reitz's Chen-Flynn line (0.25 + 0.005 P_max + 0.1 S_p), which gives about 0.5 bar at idle
+and has no oil pump, water pump or alternator in it. With so little to push against, the idle air valve closed until the charge was half burnt gas and stopped lighting.
+
+- **Source quality:** equations and coefficients were read in public code that cites the thesis by equation number ([ESA.NET](https://github.com/pangtuwi/ESA.NET/pull/223)), not in the thesis [S].
+- **Range:** fitted to car engines up to about 6,000 rpm. Small engines at 12,000 to 17,000 rpm are an extrapolation.
+- **Estimates:** journal sizes scale with bore from the model's own crank, cam journals are 24 mm (three service manuals) by 18 mm (estimate), and every engine is taken as direct-acting DOHC or SOHC.
+- **Charging load:** `electrical_load_w` / 0.53 alternator efficiency. 220 W default from typical consumer figures, 125 W for the 250 to 300 cc bikes, 100 W for the 150s and the TRX520: all ESTIMATES.
+- Two-strokes keep their own rule in `engine_sim.gd`.
+
 ## 9.1 Empirical FMEP models
 
 **Chen–Flynn family** [form varies by source; coefficients S, not confirmed]. Sources do not agree on one form:

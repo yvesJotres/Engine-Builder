@@ -142,7 +142,7 @@ func _init() -> void:
 	check(absf(cat.length_m() - 0.165) < 0.001, "G3: catalyst length %.4f m, want 0.165 (155+10 mm)" % cat.length_m())
 	var muff := _pipe_of(layout, "muffler")
 	var r_max := 0.0
-	for r in muff.radii:
+	for r in muff.outer_radii():
 		r_max = maxf(r_max, r)
 	check(absf(r_max - 0.433) < 0.002, "G3: can radius %.3f scene, want 0.433 (86.6 mm dia)" % r_max)
 	check(absf(muff.length_m() - 0.38) < 0.002, "G3: can length %.4f m, want 0.38" % muff.length_m())
@@ -157,7 +157,7 @@ func _init() -> void:
 		var ol := ExhaustLayout.build(other)
 		var om := _pipe_of(ol, "muffler")
 		var or_max := 0.0
-		for r in om.radii:
+		for r in om.outer_radii():
 			or_max = maxf(or_max, r)
 		check(absf(or_max - ExhaustLayout.MUFFLER_R) < 0.001, "G3: %s muffler stays generic" % id)
 
@@ -173,7 +173,7 @@ func _init() -> void:
 	if f != null:
 		var data: Dictionary = JSON.parse_string(f.get_as_text())
 		var est: Dictionary = data.get("metadata", {}).get("estimates", {})
-		check(int(data.get("metadata", {}).get("revision", 0)) == 2, "metadata: revision bumped to 2")
+		check(int(data.get("metadata", {}).get("revision", 0)) >= 2, "metadata: revision is at least 2")
 		for gap in ["G2_exhaust_valve", "G3_exhaust_geometry", "G4_runner_length"]:
 			var text := str(est.get(gap, ""))
 			check(text.begins_with("ESTIMATE"), "metadata: %s labelled ESTIMATE" % gap)

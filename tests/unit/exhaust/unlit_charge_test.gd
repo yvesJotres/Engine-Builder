@@ -19,16 +19,6 @@ func check(ok: bool, msg: String) -> void:
 		print("FAIL " + msg)
 
 
-func _layout_dict(layout: ExhaustLayout) -> Dictionary:
-	var pipes := []
-	for p in layout.pipes:
-		var radii := PackedFloat64Array()
-		for r in p.radii:
-			radii.append(r)
-		pipes.append({"pts": p.pts, "radii": radii, "cyl": p.cyl, "feeders": PackedInt32Array(p.feeders), "loss": p.loss})
-	return {"scene_per_m": ExhaustLayout.M, "pipes": pipes}
-
-
 func _spec(id: String) -> EngineSpec:
 	var spec := EngineSpec.new()
 	var p: Dictionary = Presets.PRESETS[id]
@@ -65,9 +55,12 @@ func _init() -> void:
 	var gd := ExhaustGas.new()
 	gd.build(layout)
 	var nat: Object = ClassDB.instantiate("ExhaustNative")
-	nat.build(_layout_dict(layout))
+	nat.build(layout.to_native_dict())
+	# a header at running temperature: about 700-750 C near the port at sustained load (ESTIMATE), so the walls do not soak up the blowdown heat
+	gd.set_wall_temperature(1000.0)
+	nat.set_wall_temperature(1000.0)
 	_heat(gd, nat, n, 0.3)
-	check(gd.port_temperature(0) > 950.0, "the pipe is hot before the charge arrives (%.0f K)" % gd.port_temperature(0))
+	check(gd.port_temperature(0) > ExhaustGas.IGNITION_K, "the pipe is hot before the charge arrives (%.0f K)" % gd.port_temperature(0))
 	var marked := 0.0
 	for c in n:
 		gd.mark_unlit(c, 5.0e-5, Q_PER_KG) # 8 mg of charge per cylinder, a few cycles' worth of a half-second cut
@@ -94,6 +87,20 @@ func _init() -> void:
 	check(absf(released - expected) <= 0.03 * maxf(expected, 1.0), "heat released equals the heat of combustion of the charge that burnt (marked minus left in the pipe minus vented unburnt): %.2f J against %.2f J" % [released, expected])
 	check(released <= marked * Q_PER_KG * 1.0001, "no more heat than the charge holds")
 
+	# wall: a cold pipe warms under hot flow, both solvers agree, and it cools again once the flow stops
+	var warm := ExhaustGas.new()
+	warm.build(layout)
+	var warm_nat: Object = ClassDB.instantiate("ExhaustNative")
+	warm_nat.build(layout.to_native_dict())
+	_heat(warm, warm_nat, n, 0.5)
+	var hot_wall := warm.max_wall_temperature()
+	check(hot_wall > ExhaustGas.T0 + 1.0, "hot flow warms the wall (%.1f K)" % hot_wall)
+	check(absf(hot_wall - warm_nat.max_wall_temperature()) < 0.05, "native wall agrees: gd %.2f K native %.2f K" % [hot_wall, warm_nat.max_wall_temperature()])
+	var gas_hot := warm.port_temperature(0)
+	for s in 14400:
+		warm.advance(DT)
+	check(warm.port_temperature(0) < gas_hot - 20.0, "the colder wall cools the trapped gas once the firing stops (%.0f K from %.0f K)" % [warm.port_temperature(0), gas_hot])
+
 	# 3: negative controls
 	var cold := ExhaustGas.new()
 	cold.build(layout)
@@ -105,13 +112,13 @@ func _init() -> void:
 	var none := ExhaustGas.new()
 	none.build(layout)
 	var none_nat: Object = ClassDB.instantiate("ExhaustNative")
-	none_nat.build(_layout_dict(layout))
+	none_nat.build(layout.to_native_dict())
 	_heat(none, none_nat, n, 0.4)
 	check(none.burned_j == 0.0 and none_nat.burned_j() == 0.0, "a hot pipe with no charge in it releases nothing")
 	var diluted := ExhaustGas.new()
 	diluted.build(layout)
 	var dil_nat: Object = ClassDB.instantiate("ExhaustNative")
-	dil_nat.build(_layout_dict(layout))
+	dil_nat.build(layout.to_native_dict())
 	_heat(diluted, dil_nat, n, 0.15)
 	for c in n:
 		diluted.mark_unlit(c, 5.0e-7, Q_PER_KG) # a charge far under the flammable share of the port cell's gas
@@ -125,7 +132,9 @@ func _init() -> void:
 	var b := ExhaustGas.new()
 	b.build(layout)
 	var dummy: Object = ClassDB.instantiate("ExhaustNative")
-	dummy.build(_layout_dict(layout))
+	dummy.build(layout.to_native_dict())
+	a.set_wall_temperature(1000.0) # the same running-temperature header as test 1
+	b.set_wall_temperature(1000.0)
 	_heat(a, dummy, n, 0.15)
 	_heat(b, dummy, n, 0.15)
 	for c in n:
@@ -145,7 +154,7 @@ func _init() -> void:
 	var t1 := ExhaustGas.new()
 	t1.build(layout)
 	var t2: Object = ClassDB.instantiate("ExhaustNative")
-	t2.build(_layout_dict(layout))
+	t2.build(layout.to_native_dict())
 	_heat(t1, t2, n, 0.1)
 	t1.mark_unlit(0, 5.0e-5, Q_PER_KG)
 	var before := t1.unlit_kg()

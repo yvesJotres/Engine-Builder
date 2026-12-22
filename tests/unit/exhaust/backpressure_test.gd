@@ -63,7 +63,10 @@ func _init() -> void:
 	var idle_bp := sim.backpressure_pa() - Cylinder.P0
 	for i in 600:
 		sim.step(DT, spec, 1.0, true, false, false, false, 1.0)
-	var wot_bp := sim.backpressure_pa() - Cylinder.P0
+	var wot_bp := 0.0
+	for i in 4800: # averaged over a second: one instant is a wave, not the backpressure
+		sim.step(1.0 / 4800.0, spec, 1.0, true, false, false, false, 1.0)
+		wot_bp += (sim.backpressure_pa() - Cylinder.P0) / 4800.0
 	print("engine, live path: idle %.0f Pa gauge (%.0f rpm), wide open %.0f Pa gauge (%.0f rpm)"
 		% [idle_bp, 1200.0, wot_bp, sim.rpm])
 	check(idle_bp > 0.0, "the engine breathes against a real pressure at idle (%.0f Pa)" % idle_bp)

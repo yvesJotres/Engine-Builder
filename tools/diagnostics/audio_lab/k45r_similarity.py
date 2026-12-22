@@ -2,8 +2,7 @@
   python tools/diagnostics/audio_lab/k45r_similarity.py label=render.wav [label=render.wav ...]
 Real windows: Cbr 16.9-22.2 s, Cbr2 41.8-47.0 s. Sim window 0.5-5.5 s. The ceiling is Cbr against Cbr2 (two real takes of the same bike)."""
 import sys
-src = open("tools/diagnostics/audio_lab/similarity.py").read().split("def main()")[0]
-exec(src)
+from similarity import COLS, compare, load
 REAL = "reference_sounds/my_recordings/"
 CBR = (REAL + "Cbr.m4a_mpeg_mono44100.wav", 16.9, 22.2)
 CBR2 = (REAL + "Cbr2.m4a_mpeg_mono44100.wav", 41.8, 47.0)

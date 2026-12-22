@@ -4,10 +4,14 @@ extends Node3D
 # Visual clutch pack on the end of the gearbox mainshaft, just outboard of the primary driven gear. Its state follows
 # EngineSim.clutch_engage: 1 = springs pressing the plates together, 0 = lever pulled, pressure plate lifted.
 #
-# From the gear outwards: the basket's back web (bolted to the primary driven gear through a boss) and its eight fingers; the
-# pack, friction plates (cork) tabbed into the basket slots alternating with steel plates splined onto the inner hub; the pressure
-# plate with a seat for every spring and the release bearing at its centre; six coil springs, each on a post that stands on the hub
-# and ends in a cap. Pulling the lever pushes the plate outward, against the springs, through the rod in the mainshaft.
+# From the gear outwards: the basket's back web (bolted to the primary driven gear through a boss) and its fingers; the pack,
+# friction plates (cork) tabbed into the basket slots alternating with steel plates splined onto the inner hub, which a washer and
+# a lock nut hold on the mainshaft. Two layouts, both from parts drawings (docs/clutch_references.md):
+#   outer plate  the pressure plate closes the pack from outside, coil springs on posts standing on the hub press it in, and the
+#                release moves it outward (MC51, Ninja 300, H2R, MT-07)
+#   inner plate  the pressure plate lies behind the pack and its posts pass through the hub to a lifter plate; the springs push the
+#                lifter plate out, and the release pushes it inward (cover_push: MC14, K45)
+# What moves the plate, from the bearing at its centre to the cable or hose, is clutch_release.gd.
 # The basket turns with the primary gear and the hub with the mainshaft, so the two spin apart while the clutch slips.
 #
 # Sizes come from the simulator where it has them: the friction faces' mean radius and the number of friction plates are
@@ -26,10 +30,11 @@ extends Node3D
 # is on the +X side of the bike and -1 on the -X side, so the springs always face outboard and the basket back always faces the gear.
 
 const SideCover = preload("res://scripts/model/engine/side_cover.gd")
+const Release = preload("res://scripts/model/bike/clutch_release.gd")
+const Revolved = preload("res://scripts/model/parts/revolved_mesh.gd")
 const BASKET_RADIUS := 0.5 # scene units, outer radius of the basket's back web
 const FRICTION_PLATES := int(EngineSim.CLUTCH_FACES * 0.5) # two friction faces per plate, as the simulator counts them
 const FACE_HALF_WIDTH := 0.08 # radial half width of the friction faces; mean radius is the simulator's
-const SPRING_COUNT := 6
 const LIFT := 0.02 # illustrative axial travel; not a measured factory value
 const FINGERS := 12 # basket wall segments, the slots between them hold the friction plate lugs
 const LUG_WIDTH := 0.07 # tangential width of a friction plate lug
@@ -41,13 +46,18 @@ const BACK_WEB_U := -0.075 # basket back web centre
 const FIRST_PLATE_U := -0.02 # first friction plate centre
 const HUB_RADIUS := 0.25
 const HUB_START_U := -0.04
-const HUB_END_U := 0.155
+const HUB_END_U := 0.14
+const HUB_WALL := 0.04 # the hub is a cup: this wall round a web that stands on the mainshaft
+const HUB_WEB_U := 0.02 # outer face of that web
+const JOURNAL_RADIUS := 0.11 # mainshaft at the clutch: 21.98 mm on the MC14 (service manual, section 10)
+const INNER_PLATE_SHIFT := 0.03 # how far the pack moves out to make room for an inner pressure plate
 const SPLINES := 24
 const PLATE_U := 0.165 # pressure plate centre, engaged: just past the last steel plate
 const PLATE_THICKNESS := 0.04
 const POST_RADIUS := 0.17 # spring circle
 const POST_CAP_U := 0.295 # centre of the cap on each post; the spring's fixed end is the cap's underside
 const POST_CAP_THICKNESS := 0.02
+const COVER_MARGIN := 0.07 # cover wall outside the basket
 const COIL_LENGTH := 0.1 # length of the shared coil mesh along its axis, scale 1
 
 var _basket: Node3D # turns with the primary gear
@@ -55,8 +65,25 @@ var _inner: Node3D # turns with the gearbox input shaft
 var _pressure: Node3D # slides along the shaft
 var _springs: Array[MeshInstance3D] = []
 var _release_rod: Node3D
+var _release: Release
 var _cover: MeshInstance3D
+var _casting: Array[StandardMaterial3D] = [] # cover and release housing, see-through in the inspection view
 var _out := 1.0
+var _plate_dir := 1.0 # which way the pressure plate leaves the pack: +1 outward, -1 toward the gear
+var _spring_fixed := 0.0 # u of the spring end that stays put
+var _spring_seat := 0.0 # u of the end that moves with the plate, engaged
+
+
+# The release this bike is drawn with. A hydraulic link always works through the mainshaft, and so does a clutch mirrored to the +X
+# side, where no clutch cover is drawn to carry a lever shaft.
+static func release_kind(spec: EngineSpec, primary_x: float) -> String:
+	if spec.clutch_release_model == "automatic":
+		return "automatic"
+	if spec.clutch_link_model == "clutch_hydraulic":
+		return "shaft_slave"
+	if primary_x >= 0.0 and spec.clutch_release_model.begins_with("cover"):
+		return "shaft_arm"
+	return spec.clutch_release_model
 
 
 # centre: the crank centre, from EngineModel. The pack sits on the end of the gearbox mainshaft, just outboard of the
@@ -65,11 +92,17 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	for c in get_children():
 		c.queue_free()
 	_springs.clear()
+	_casting.clear()
+	_release = null
 	_out = 1.0 if primary_x >= 0.0 else -1.0
 	var steel := Materials.steel()
 	var dark := Materials.named("dark")
 	var cork := Materials.cork()
 	var alu := Materials.alu()
+	var kind := release_kind(spec, primary_x)
+	var inner_plate := kind == "cover_push"
+	var shift := INNER_PLATE_SHIFT if inner_plate else 0.0
+	_plate_dir = -1.0 if inner_plate else 1.0
 
 	var main := GearboxModel.mainshaft_position(centre, spec)
 	position = Vector3(primary_x + _out * 0.15, main.y, main.z)
@@ -84,7 +117,7 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	_add_disc(_basket, BASKET_RADIUS + 0.01, 0.035, dark, _out * BACK_WEB_U)
 	var gear_x := primary_x - GearboxModel.GEAR_WIDTH * 0.5 - position.x # the gear's centre, in this node's X
 	var back_x: float = _out * BACK_WEB_U
-	var boss := _add_disc(_basket, 0.12, absf(gear_x - back_x) + 0.035, steel, (gear_x + back_x) * 0.5)
+	var boss := _add_disc(_basket, 0.145, absf(gear_x - back_x) + 0.035, steel, (gear_x + back_x) * 0.5)
 	boss.name = "PrimaryDriveBoss"
 	var finger_start := BACK_WEB_U + 0.0175
 	var finger_end := PLATE_U + PLATE_THICKNESS * 0.5 + 0.015 # the fingers reach just past the pressure plate
@@ -99,9 +132,20 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 		finger.rotation.x = angle
 		_basket.add_child(finger)
 
-	# inner hub: the body the steel plates are splined onto, with its splines
-	var hub_length := HUB_END_U - HUB_START_U
-	_add_disc(_inner, HUB_RADIUS, hub_length, steel, _out * (HUB_START_U + HUB_END_U) * 0.5)
+	# inner hub: a cup, with its splines, on the mainshaft's journal, held by a washer and the lock nut
+	var hub_start := 0.004 if inner_plate else HUB_START_U
+	var hub_end := HUB_END_U + shift
+	var web_u := HUB_WEB_U + shift
+	var hub_length := hub_end - hub_start
+	_add_disc(_inner, HUB_RADIUS, web_u - hub_start, steel, _out * (hub_start + web_u) * 0.5).name = "HubWeb"
+	_add_mesh(_inner, _ring_mesh(HUB_RADIUS, HUB_RADIUS - HUB_WALL, hub_length), steel, _out * (hub_start + hub_end) * 0.5, "HubWall")
+	var journal_u := out_u(gear_x) - GearboxModel.GEAR_WIDTH * 0.5 - 0.03
+	_add_disc(_inner, JOURNAL_RADIUS, web_u - journal_u, steel, _out * (journal_u + web_u) * 0.5).name = "MainshaftJournal"
+	_add_disc(_inner, 0.065, 0.095, steel, _out * (web_u + 0.0475)).name = "MainshaftThread"
+	_add_disc(_inner, 0.125, 0.012, steel, _out * (web_u + 0.006)).name = "LockWasher"
+	var nut := _add_disc(_inner, 0.118, 0.055, steel, _out * (web_u + 0.0395))
+	nut.name = "LockNut"
+	(nut.mesh as CylinderMesh).radial_segments = 6
 	for i in SPLINES:
 		var angle := TAU * (i + 0.5) / SPLINES
 		var spline := MeshInstance3D.new()
@@ -109,7 +153,7 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 		spline_shape.size = Vector3(hub_length, 0.012, 0.02)
 		spline.mesh = spline_shape
 		spline.material_override = steel
-		spline.position = Vector3(_out * (HUB_START_U + HUB_END_U) * 0.5, cos(angle) * (HUB_RADIUS + 0.006), sin(angle) * (HUB_RADIUS + 0.006))
+		spline.position = Vector3(_out * (hub_start + hub_end) * 0.5, cos(angle) * (HUB_RADIUS + 0.006), sin(angle) * (HUB_RADIUS + 0.006))
 		spline.rotation.x = angle
 		_inner.add_child(spline)
 
@@ -120,7 +164,7 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	var friction_ring := _ring_mesh(friction_out, friction_in, FRICTION_THICKNESS)
 	var steel_ring := _ring_mesh(friction_out - 0.03, HUB_RADIUS + 0.016, STEEL_THICKNESS)
 	for i in FRICTION_PLATES:
-		var u := FIRST_PLATE_U + i * PACK_PITCH
+		var u := FIRST_PLATE_U + shift + i * PACK_PITCH
 		_add_mesh(_basket, friction_ring, cork, _out * u, "FrictionPlate%d" % (i + 1))
 		for k in FINGERS: # a tab in every slot between two fingers
 			var tab_angle := TAU * (k + 0.5) / FINGERS
@@ -134,45 +178,173 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 			_basket.add_child(tab)
 		_add_mesh(_inner, steel_ring, steel, _out * (u + PACK_PITCH * 0.5), "SteelPlate%d" % (i + 1))
 
-	# pressure plate with a seat under each spring, and the release bearing at its centre
 	_pressure = Node3D.new()
 	_pressure.name = "PressurePlate"
 	_inner.add_child(_pressure)
-	_add_mesh(_pressure, _ring_mesh(friction_out + 0.01, 0.1, PLATE_THICKNESS), alu, _out * PLATE_U, "PlateBody")
-	for k in SPRING_COUNT:
-		var a := TAU * k / SPRING_COUNT
-		_add_disc(_pressure, 0.045, 0.012, steel, _out * (PLATE_U + PLATE_THICKNESS * 0.5 + 0.006), Vector3(0.0, cos(a) * POST_RADIUS, sin(a) * POST_RADIUS))
+	var count := spec.clutch_spring_count
+	var bearing_u: float
+	if inner_plate:
+		bearing_u = _build_inner_plate(count, web_u, friction_out, steel, alu)
+	elif kind == "cover_ramp":
+		bearing_u = _build_diaphragm_plate(web_u, friction_out, steel, alu)
+	else:
+		bearing_u = _build_outer_plate(count, web_u, friction_out, steel, alu)
+	_seat_springs(0.0)
 
-	# Shared helical mesh keeps all six visible coils in one reusable resource. Each spring stands on the plate seat and
-	# ends at its post's cap, which does not move: a lifted plate shortens the spring from the plate end.
+	_build_cover(centre, spec, primary_x)
+	_release_rod = null
+	if kind != "automatic":
+		_build_release(centre, spec, primary_x, kind, bearing_u)
+	set_cover_assembled(true)
+	update(0.0, 1.0)
+
+
+# The usual motorcycle pack: springs on hub posts press the outer plate in. Returns the u of the bearing face the rod works on.
+func _build_outer_plate(count: int, web_u: float, friction_out: float, steel: Material, alu: Material) -> float:
+	_add_mesh(_pressure, _ring_mesh(friction_out + 0.01, 0.1, PLATE_THICKNESS), alu, _out * PLATE_U, "PlateBody")
+	_spring_fixed = POST_CAP_U - POST_CAP_THICKNESS * 0.5
+	_spring_seat = PLATE_U + PLATE_THICKNESS * 0.5 + 0.012
+	for k in count:
+		var at := _post_at(k, count)
+		_add_disc(_pressure, 0.045, 0.012, steel, _out * (_spring_seat - 0.006), at)
+		_add_post(k, web_u, POST_CAP_U + POST_CAP_THICKNESS * 0.5, at, _inner, steel)
+		var cap := _add_disc(_inner, 0.04, POST_CAP_THICKNESS, steel, _out * POST_CAP_U, at)
+		cap.name = "PostCap%d" % (k + 1)
+		(cap.mesh as CylinderMesh).radial_segments = 6
+	_add_springs(count, alu)
+	return _add_bearing(PLATE_U)
+
+
+# Honda MC14 and K45: the plate behind the pack, posts through the hub web, lifter plate and its bearing outside the springs.
+# The hub's own flange closes the pack.
+func _build_inner_plate(count: int, web_u: float, friction_out: float, steel: Material, alu: Material) -> float:
+	const LIFTER_U := 0.265
+	_add_mesh(_pressure, _ring_mesh(friction_out + 0.01, JOURNAL_RADIUS + 0.005, 0.026), alu, _out * -0.012, "PlateBody")
+	_add_mesh(_inner, _ring_mesh(friction_out, HUB_RADIUS - HUB_WALL, 0.02), steel, _out * (HUB_END_U + INNER_PLATE_SHIFT + 0.010), "HubFlange")
+	# a rounded triangle or square with a corner at every post, as drawn in the K45 and MC14 parts pages
+	var corner := func(v: Vector3) -> Vector3:
+		var r := Vector2(v.x, v.z).length()
+		if r < 0.12:
+			return v
+		var a := atan2(v.z, v.x)
+		return Vector3(v.x, 0, v.z) * lerpf(0.76, 1.0, 0.5 + 0.5 * cos(a * count)) + Vector3(0, v.y, 0)
+	var section := PackedVector2Array([Vector2(0.1, -0.01), Vector2(0.225, -0.01), Vector2(0.225, 0.01), Vector2(0.1, 0.01), Vector2(0.1, -0.01)])
+	# the ring's own x axis points along +Y once it is turned onto the shaft, which is where post 0 stands
+	_add_mesh(_pressure, Revolved.build(section, 0.0, TAU, 48, corner), alu, _out * LIFTER_U, "LifterPlate")
+	_spring_fixed = web_u
+	_spring_seat = LIFTER_U - 0.01
+	for k in count:
+		var at := _post_at(k, count)
+		_add_post(k, -0.01, LIFTER_U, at, _pressure, steel)
+		var head := _add_disc(_pressure, 0.04, 0.022, steel, _out * (LIFTER_U + 0.021), at)
+		head.name = "PostCap%d" % (k + 1)
+		(head.mesh as CylinderMesh).radial_segments = 6
+	_add_springs(count, alu)
+	return _add_bearing(LIFTER_U)
+
+
+# Sportster XL: hub pillars pass through the pressure plate and carry a snap ring, and a diaphragm spring between that ring and the
+# plate closes the pack. It flattens as the plate is drawn out.
+func _build_diaphragm_plate(web_u: float, friction_out: float, steel: Material, alu: Material) -> float:
+	const RING_U := 0.24
+	const PILLARS := 6
+	_add_mesh(_pressure, _ring_mesh(friction_out + 0.01, 0.1, PLATE_THICKNESS), alu, _out * PLATE_U, "PlateBody")
+	for k in PILLARS:
+		_add_post(k, web_u, RING_U + 0.012, _post_at(k, PILLARS), _inner, steel)
+		_add_disc(_inner, 0.03, 0.012, steel, _out * (RING_U + 0.006), _post_at(k, PILLARS)).name = "PostCap%d" % (k + 1)
+	_add_mesh(_inner, _ring_mesh(0.195, 0.145, 0.012), steel, _out * (RING_U + 0.006), "SnapRing")
+	_spring_fixed = RING_U
+	_spring_seat = PLATE_U + PLATE_THICKNESS * 0.5
+	# a cone from the plate (outer edge) up to the snap ring (inner edge); its length along the shaft is COIL_LENGTH like the coils',
+	# so _seat_springs scales both the same way. The slots between its fingers are not drawn.
+	var h := COIL_LENGTH * 0.5
+	var cone := PackedVector2Array([Vector2(0.15, h - 0.016), Vector2(0.33, -h), Vector2(0.33, -h + 0.016), Vector2(0.15, h), Vector2(0.15, h - 0.016)])
+	if _out > 0.0:
+		for i in cone.size():
+			cone[i].y = -cone[i].y
+		cone.reverse()
+	var disc := MeshInstance3D.new()
+	disc.name = "DiaphragmSpring"
+	disc.mesh = _turned_onto_x(Revolved.build(cone))
+	disc.material_override = steel
+	_inner.add_child(disc)
+	_springs.append(disc)
+	return _add_bearing(PLATE_U)
+
+
+func _post_at(k: int, count: int) -> Vector3:
+	var a := TAU * k / count
+	return Vector3(0.0, cos(a) * POST_RADIUS, sin(a) * POST_RADIUS)
+
+
+func _add_post(k: int, from_u: float, to_u: float, at: Vector3, parent: Node3D, steel: Material) -> void:
+	_add_disc(parent, 0.02, to_u - from_u, steel, _out * (from_u + to_u) * 0.5, at).name = "Post%d" % (k + 1)
+
+
+# Shared helical mesh keeps all the visible coils in one reusable resource.
+func _add_springs(count: int, mat: Material) -> void:
 	var coil_mesh := _coil_mesh()
-	var seat_u := PLATE_U + PLATE_THICKNESS * 0.5 + 0.012
-	for k in SPRING_COUNT:
-		var a := TAU * k / SPRING_COUNT
+	for k in count:
 		var spring := MeshInstance3D.new()
 		spring.name = "Spring%d" % (k + 1)
 		spring.mesh = coil_mesh
-		spring.material_override = alu
-		spring.position = Vector3(0.0, cos(a) * POST_RADIUS, sin(a) * POST_RADIUS)
+		spring.material_override = mat
+		spring.position = _post_at(k, count)
 		_inner.add_child(spring)
 		_springs.append(spring)
-		# the post the spring rides on, from the hub face to its cap
-		var post_start := HUB_END_U
-		var post_end := POST_CAP_U + POST_CAP_THICKNESS * 0.5
-		_add_disc(_inner, 0.02, post_end - post_start, steel, _out * (post_start + post_end) * 0.5, Vector3(0.0, cos(a) * POST_RADIUS, sin(a) * POST_RADIUS))
-		var cap := _add_disc(_inner, 0.04, POST_CAP_THICKNESS, steel, _out * POST_CAP_U, Vector3(0.0, cos(a) * POST_RADIUS, sin(a) * POST_RADIUS))
-		cap.name = "PostCap%d" % (k + 1)
-	_seat_springs(seat_u, 0.0)
 
-	# The release rod passes through the end of the mainshaft and ends in the bearing that pushes the plate. It moves with the plate.
-	_release_rod = Node3D.new()
-	_release_rod.name = "ReleaseRod"
-	add_child(_release_rod)
-	_add_disc(_release_rod, 0.04, 0.12, steel, _out * 0.14)
-	var bearing := _add_disc(_release_rod, 0.085, 0.03, Materials.named("dark"), _out * (PLATE_U + PLATE_THICKNESS * 0.5 + 0.015))
-	bearing.name = "ReleaseBearing"
-	update(0.0, 1.0)
-	_build_cover(centre, spec, primary_x)
+
+# The ball bearing in the plate's bore, which lets the rod stand still while the plate turns. Returns the u of its face on the
+# side the release pushes or pulls: the inner face, or for an inner plate the outer one.
+func _add_bearing(plate_u: float) -> float:
+	const WIDTH := 0.05
+	var steel := Materials.steel()
+	for race in [["ReleaseBearing", 0.1, 0.083], ["ReleaseBearingInner", 0.056, 0.028]]:
+		_add_mesh(_pressure, _ring_mesh(race[1], race[2], WIDTH, 24), Materials.named("dark"), _out * plate_u, race[0])
+	var ball := SphereMesh.new()
+	ball.radius = 0.0145
+	ball.height = 0.029
+	ball.radial_segments = 10
+	ball.rings = 5
+	for i in 8:
+		var a := TAU * i / 8.0
+		_add_mesh(_pressure, ball, steel, _out * plate_u, "ReleaseBall%d" % i).position += Vector3(0, cos(a), sin(a)) * 0.0695
+	return plate_u - _plate_dir * WIDTH * 0.5
+
+
+func _build_release(centre: Vector3, spec: EngineSpec, primary_x: float, kind: String, bearing_u: float) -> void:
+	var side := -_out
+	var bearings := GearboxModel.bearing_xs(spec)
+	var span := GearboxModel.mainshaft_span(spec, primary_x)
+	var case_x := bearings.y + GearboxModel.BEARING_LENGTH * 0.5 if side > 0.0 else bearings.x - GearboxModel.BEARING_LENGTH * 0.5
+	var far := {
+		"face": case_x - position.x,
+		"shaft_end": (span.y if side > 0.0 else span.x) - position.x,
+		"top": maxf(GearboxModel.main_tip_radius(spec), GearboxModel.counter_tip_radius(spec)) + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL,
+	}
+	var cover := {}
+	if _cover != null:
+		var plate_u := POST_CAP_U + 0.08
+		cover = {"depth": plate_u + float(_cover.get_meta("release_height")), "face": plate_u + SideCover.FACE_STEP,
+			"wall": SideCover.outline(Vector2.ZERO, BASKET_RADIUS + 0.01, Vector2(centre.y - position.y, centre.z - position.z), _crank_gear_radius(spec), COVER_MARGIN)}
+	var casting := Materials.alu().duplicate() as StandardMaterial3D
+	if spec.casting_profile == "ribbed_primary":
+		casting.albedo_color = SideCover.GRAPHITE
+	_casting.append(casting)
+	_release = Release.new()
+	_release.name = "ClutchRelease"
+	add_child(_release)
+	_release.build(kind, _out, bearing_u, LIFT, _plate_dir, cover, far, casting)
+	_release_rod = _release.rod
+
+
+func _crank_gear_radius(spec: EngineSpec) -> float:
+	return (GearboxModel.primary_teeth(spec).x * 0.5 + 1.0) * GearboxModel.primary_module(spec)
+
+
+# u of an x in this node.
+func out_u(x: float) -> float:
+	return _out * x
 
 
 # The clutch cover: one shell over the crank's primary drive gear and the clutch, standing on the crankcase end face. It is only built when
@@ -185,22 +357,42 @@ func _build_cover(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	var bore := spec.bore_mm * Units.MM_TO_SCENE
 	var end_face := primary_x + maxf(0.2, bore * 0.25 + 0.03) - bore * 0.25 # the case end face, which the primary gear stands off from
 	var module := GearboxModel.primary_module(spec)
-	var crank_gear := GearboxModel.primary_teeth(spec).x * module * 0.5 + module
+	var teeth := GearboxModel.primary_teeth(spec)
+	var crank_gear := _crank_gear_radius(spec)
+	var driven_tip := teeth.y * module * 0.5 + module
+	var gear_face := primary_x - position.x + _out * (GearboxModel.GEAR_WIDTH + 0.025)
 	var material := Materials.alu().duplicate() as StandardMaterial3D
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_cover = SideCover.build(Vector2(0.0, 0.0), BASKET_RADIUS + 0.01, Vector2(centre.y - position.y, centre.z - position.z), crank_gear, end_face - position.x, _out * (POST_CAP_U + 0.08), 0.07, 0.03, material)
+	_cover = SideCover.build(Vector2.ZERO, BASKET_RADIUS + 0.01,
+		Vector2(centre.y - position.y, centre.z - position.z), crank_gear,
+		end_face - position.x, _out * (POST_CAP_U + 0.08), COVER_MARGIN, 0.03, material, driven_tip, gear_face, spec.casting_profile == "ribbed_primary")
 	_cover.name = "ClutchCover"
 	add_child(_cover)
-	set_cover_assembled(true)
+	_casting.append(_cover.material_override as StandardMaterial3D)
 
 
 # Assembled: the cover is opaque. Inspection: it turns see-through so the clutch and primary drive show, as the engine's own covers do.
 func set_cover_assembled(assembled: bool) -> void:
-	if _cover == null:
-		return
-	var material := _cover.material_override as StandardMaterial3D
-	material.albedo_color.a = 1.0 if assembled else 0.2
-	material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if assembled else BaseMaterial3D.TRANSPARENCY_ALPHA
+	for material in _casting:
+		material.albedo_color.a = 1.0 if assembled else 0.2
+		material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if assembled else BaseMaterial3D.TRANSPARENCY_ALPHA
+
+
+# Where the cable's sheath or the hose ends at the clutch, and the way it leaves. No line for an automatic clutch.
+func has_control() -> bool:
+	return _release != null
+
+
+func release_model() -> String:
+	return _release.kind if _release != null else "automatic"
+
+
+func control_position() -> Vector3:
+	return _release.to_global(_release.anchor)
+
+
+func control_direction() -> Vector3:
+	return _release.global_basis * _release.anchor_dir
 
 
 # crank_deg: 0..720 crank angle. engage: 0..1 from EngineSim.clutch_engage.
@@ -209,19 +401,19 @@ func update(crank_deg: float, engage: float, input_deg := NAN) -> void:
 		return
 	_basket.rotation.x = deg_to_rad(crank_deg)
 	_inner.rotation.x = deg_to_rad(input_deg if is_finite(input_deg) else crank_deg)
-	var lift := LIFT * (1.0 - clampf(engage, 0.0, 1.0))
-	_pressure.position.x = _out * lift
-	_seat_springs(PLATE_U + PLATE_THICKNESS * 0.5 + 0.012, lift)
-	_release_rod.position.x = _out * lift
+	var pull := 1.0 - clampf(engage, 0.0, 1.0)
+	_pressure.position.x = _out * _plate_dir * LIFT * pull
+	_seat_springs(LIFT * pull)
+	if _release != null:
+		_release.update(pull)
 
 
-# Each spring runs from the plate seat (moved by lift) to the post cap's underside; its length follows.
-func _seat_springs(seat_u: float, lift: float) -> void:
-	var fixed_u := POST_CAP_U - POST_CAP_THICKNESS * 0.5
-	var length := fixed_u - (seat_u + lift)
+# Each spring runs from its fixed end to the seat that moves with the plate; its length follows.
+func _seat_springs(lift: float) -> void:
+	var seat := _spring_seat + _plate_dir * lift
 	for spring in _springs:
-		spring.scale.x = length / COIL_LENGTH
-		spring.position.x = _out * (fixed_u - 0.5 * COIL_LENGTH * spring.scale.x)
+		spring.scale.x = absf(_spring_fixed - seat) / COIL_LENGTH
+		spring.position.x = _out * (_spring_fixed + seat) * 0.5
 
 
 func _add_disc(parent: Node3D, radius: float, width: float, mat: Material, x: float, offset := Vector3.ZERO) -> MeshInstance3D:
@@ -252,25 +444,13 @@ func _add_mesh(parent: Node3D, mesh: Mesh, mat: Material, x: float, label: Strin
 
 # A flat ring with its axis along Y: outer and inner wall and both faces, written with both windings so it shows from any side.
 static func _ring_mesh(r_out: float, r_in: float, width: float, segments := 40) -> ArrayMesh:
+	return Revolved.ring(r_out, r_in, width, 0.0, TAU, segments)
+
+
+# A mesh revolved round Y, laid along X, for a part that is scaled along the shaft.
+static func _turned_onto_x(mesh: ArrayMesh) -> ArrayMesh:
 	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var h := width * 0.5
-	for i in segments:
-		var a0 := TAU * float(i) / segments
-		var a1 := TAU * float(i + 1) / segments
-		var c0 := Vector2(cos(a0), sin(a0))
-		var c1 := Vector2(cos(a1), sin(a1))
-		var quads := [
-			[Vector3(c0.x * r_out, h, c0.y * r_out), Vector3(c1.x * r_out, h, c1.y * r_out), Vector3(c1.x * r_out, -h, c1.y * r_out), Vector3(c0.x * r_out, -h, c0.y * r_out)],
-			[Vector3(c0.x * r_in, h, c0.y * r_in), Vector3(c1.x * r_in, h, c1.y * r_in), Vector3(c1.x * r_in, -h, c1.y * r_in), Vector3(c0.x * r_in, -h, c0.y * r_in)],
-			[Vector3(c0.x * r_out, h, c0.y * r_out), Vector3(c1.x * r_out, h, c1.y * r_out), Vector3(c1.x * r_in, h, c1.y * r_in), Vector3(c0.x * r_in, h, c0.y * r_in)],
-			[Vector3(c0.x * r_out, -h, c0.y * r_out), Vector3(c1.x * r_out, -h, c1.y * r_out), Vector3(c1.x * r_in, -h, c1.y * r_in), Vector3(c0.x * r_in, -h, c0.y * r_in)],
-		]
-		for q in quads:
-			for tri in [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]]:
-				for index in tri:
-					surface.add_vertex(q[index])
-	surface.generate_normals()
+	surface.append_from(mesh, 0, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO))
 	return surface.commit()
 
 

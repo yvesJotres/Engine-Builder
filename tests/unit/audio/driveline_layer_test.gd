@@ -23,7 +23,7 @@ func ctx(rpm: float, gear: int, clutch := 1.0, load := 0.0, speed := 0.0) -> Sou
 	c.rpm = rpm
 	c.gear = gear
 	c.clutch_engage = clutch
-	c.load = load
+	c.engine_load = load
 	c.speed_ms = speed
 	return c
 

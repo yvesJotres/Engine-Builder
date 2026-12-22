@@ -117,6 +117,9 @@ func _merge_extras(extra: Dictionary) -> Dictionary:
 			for field in ["wheelbase_mm", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in"]:
 				if not combined.has(field) and merged[key].has(field):
 					combined[field] = merged[key][field]
+			for field in Presets.VISUAL_FITMENT_FIELDS:
+				if not combined.has(field) and merged[key].has(field):
+					combined[field] = merged[key][field]
 			merged[key] = combined
 			known_names[str(entry.get("display_name", key))] = true
 			continue

@@ -30,6 +30,7 @@ func _init() -> void:
 			if style == "chain":
 				for index in engine._timing_chains.size():
 					var timing: Dictionary = engine._timing_chains[index]
+					_check_pins(engine, timing)
 					var bank: Node3D = engine._banks.filter(func(b): return b.has_node("TimingChain"))[index]
 					var crank_gear: Node3D = engine._crank_node.get_node("TimingCrankPulley%d" % index)
 					_check_sprocket_plane(crank_gear, bank, timing.x)
@@ -57,6 +58,8 @@ func _init() -> void:
 						assert(links.instance_count > 2)
 						var guides := bank.find_children("TimingChainGuide*", "MeshInstance3D", false, false)
 						assert(guides.size() == 2)
+						assert(bank.find_children("GuideStud*", "MeshInstance3D", false, false).size() == 4)
+						assert(bank.has_node("TensionerMount"))
 						assert(bank.get_node("TimingChainTensioner").visible)
 						for guide in guides:
 							assert(guide.visible)
@@ -83,6 +86,10 @@ func _init() -> void:
 	var zx := EngineModel.new()
 	root.add_child(zx)
 	zx.build(zx_spec, "kawasaki_zx25r")
+	var stator := zx.get_node("AlternatorStator") as Node3D
+	var mount := stator.transform
+	zx.update_crank(57.0)
+	assert(stator.transform == mount and stator.has_node("CopperWindings"))
 	await process_frame
 	var timing: Dictionary = zx._timing_chains[0]
 	var bank: Node3D = zx._banks[0]
@@ -122,6 +129,28 @@ func _init() -> void:
 	engine.free()
 	print("timing drives: PASS")
 	quit()
+
+
+func _check_pins(engine: EngineModel, drive: Dictionary) -> void:
+	var links: MultiMesh = drive.mesh
+	var pitch: float = drive.length / links.instance_count
+	# The dummy renderer does not store MultiMesh transforms. Capture the submitted values.
+	var placements := []
+	placements.resize(links.instance_count)
+	var start: Transform3D
+	for degrees in [0.0, 17.5, 360.0]:
+		engine._update_timing_chain(drive, degrees, placements)
+		if degrees == 0.0:
+			start = placements[0]
+		for i in links.instance_count:
+			var a: Transform3D = placements[i]
+			var b: Transform3D = placements[(i + 1) % links.instance_count]
+			if DisplayServer.get_name() != "headless":
+				assert(a.is_equal_approx(links.get_instance_transform(i)))
+			var pin := Vector3.BACK * pitch * 0.5
+			assert((a * pin).distance_to(b * -pin) < 0.00001)
+	assert(start.origin.distance_to(placements[12].origin) < 0.00001)
+	engine._update_timing_chain(drive, 0.0)
 
 
 func _check_path(path: PackedVector2Array, centre: Vector2, radius: float) -> void:

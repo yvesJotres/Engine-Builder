@@ -53,7 +53,7 @@ func _init() -> void:
 		var size := measure(shaft)
 		check(absf(size.radius - float(item[2])) < 1e-4,
 			"%s: the axle is %.0f mm in diameter" % [tag, size.radius * 200.0])
-		check(size.half_length >= Drivetrain.FORK_LEG_OFFSET * 0.9,
+		check(size.half_length >= 0.27,
 			"%s: the axle reaches out to the mounts (%.0f mm from the centre line)" % [tag, size.half_length * 100.0])
 		# a nut at one end, a washer under it, and the hollow bore showing at both ends
 		check(axles.has_node("%sAxleNut" % tag), "%s: the axle has a nut" % tag)
@@ -70,9 +70,9 @@ func _init() -> void:
 	var fork_left: Vector3 = (bike.get_node("Chassis/ForkLower-1") as Node3D).global_position
 	var front := axles.get_node("FrontAxle") as MeshInstance3D
 	var front_half: float = measure(front).half_length
-	check(absf(front_half - absf(fork_left.x)) < 0.06,
-		"the front axle ends at the fork legs (axle %.3f, leg %.3f)" % [front_half, absf(fork_left.x)])
-	var rear_half: float = measure(axles.get_node("RearAxle") as MeshInstance3D).half_length
+	check(absf(front_half - absf(fork_left.x) - BikeForks.BOSS_HALF) < 0.02,
+		"the front axle ends at the outer face of the fork's axle boss (axle %.3f, leg %.3f)" % [front_half, absf(fork_left.x)])
+	var rear_half: float = measure(bike.get_node("Chassis/AxleRear") as MeshInstance3D).half_length # the spindle through both axle blocks
 	check(rear_half > front_half, "the rear axle is the longer one (%.3f vs %.3f)" % [rear_half, front_half])
 
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))

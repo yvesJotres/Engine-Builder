@@ -18,6 +18,7 @@ extends RefCounted
 # the playback is the existing convolution, so the per-frame cost is the same as any other impulse response.
 
 const RATE := 44100.0
+const RHO0 := 1.204 # kg/m3, air at 20 C and 1 atm (101325 / (287 x 293.15)); the monopole's pressure per unit of volume acceleration
 const NFFT := 16384
 const TAPS := 8192
 const F_MAX := 6000.0 # the model is not trusted above this; faded out over its top 1 kHz
@@ -29,10 +30,12 @@ const VT_FACTOR := 1.0 + (GAMMA - 1.0) / 0.8426 # 1 + (gamma - 1) / sqrt(Pr)
 static var _cache := {}
 
 
-static func build(layout: ExhaustLayout) -> PackedFloat32Array:
+# absolute_ref_m > 0 returns the response in pascals per m3/s at that distance (a monopole: p = rho0/(4 pi r) x the transfer). Otherwise
+# the response is peak-normalised to 0.9, which is what the existing callers and tests expect.
+static func build(layout: ExhaustLayout, absolute_ref_m := 0.0) -> PackedFloat32Array:
 	if layout == null or layout.pipes.size() < 2:
 		return PackedFloat32Array()
-	var key := _key(layout)
+	var key := _key(layout) + ("" if absolute_ref_m <= 0.0 else "|pa%.3f" % absolute_ref_m)
 	if _cache.has(key):
 		return _cache[key]
 	var chain := _chain(layout)
@@ -58,11 +61,14 @@ static func build(layout: ExhaustLayout) -> PackedFloat32Array:
 	var peak := 1.0e-12
 	for i in TAPS:
 		peak = maxf(peak, absf(re[i]))
+	var gain := 0.9 / peak
+	if absolute_ref_m > 0.0:
+		gain = RHO0 / (4.0 * PI * absolute_ref_m)
 	for i in TAPS:
 		var tail := 1.0
 		if i > TAPS - 1024:
 			tail = 0.5 + 0.5 * cos(PI * float(i - (TAPS - 1024)) / 1024.0)
-		ir[i] = float(re[i] / peak * 0.9 * tail)
+		ir[i] = float(re[i] * gain * tail)
 	_cache[key] = ir
 	return ir
 
@@ -96,8 +102,8 @@ static func resonances(layout: ExhaustLayout, lo := 40.0, hi := 1500.0) -> Packe
 static func _key(layout: ExhaustLayout) -> String:
 	var k := ""
 	for p in layout.pipes:
-		k += "%s:%.4f:%.6f:%.2f:%d;" % [p.kind, p.length_m(), p.area_m2(), p.loss, p.radii.size()]
-		for r in p.radii:
+		k += "%s:%.4f:%.6f:%.2f:%d;" % [p.kind, p.length_m(), p.area_m2(p.outer_radii()), p.loss, p.radii.size()]
+		for r in p.outer_radii():
 			k += "%.4f," % r
 	return k
 
@@ -129,8 +135,8 @@ static func _slices(pipe: ExhaustLayout.Pipe) -> Array:
 	var total := pipe.length_m()
 	var n := maxi(pipe.radii.size() - 1, 1)
 	for i in n:
-		var r0 := float(pipe.radii[mini(i, pipe.radii.size() - 1)]) / Units.M_TO_SCENE
-		var r1 := float(pipe.radii[mini(i + 1, pipe.radii.size() - 1)]) / Units.M_TO_SCENE
+		var r0 := float(pipe.outer_radii()[mini(i, pipe.radii.size() - 1)]) / Units.M_TO_SCENE
+		var r1 := float(pipe.outer_radii()[mini(i + 1, pipe.radii.size() - 1)]) / Units.M_TO_SCENE
 		var r := 0.5 * (r0 + r1)
 		if r <= 0.0:
 			r = 0.02
