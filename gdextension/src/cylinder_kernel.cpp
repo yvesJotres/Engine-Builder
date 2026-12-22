@@ -120,6 +120,7 @@ constexpr double BURN_DEG_BASE = 45.0;
 constexpr double BURN_DEG_PER_RPM = 0.002;
 constexpr double WIEBE_A = 6.908;
 constexpr double WIEBE_M = 2.0;
+constexpr double WIEBE_END = 0.9985; // share burnt when the flame has crossed the whole charge
 // Woschni (1967, SAE 670931) gas-side heat transfer, SI form as in Heywood (see woschni_h)
 constexpr double WOSCHNI_H = 3.26;
 constexpr double WOSCHNI_C1 = 2.28;
@@ -138,6 +139,7 @@ constexpr double AUTO_IGNITE_K = 900.0; // K, GAS temp at which a flammable unli
 // kept identical to ExhaustGas.IGNITION_K. A GAS temperature, not the port wall — the EVO gate reads the
 // charge/blowdown mix temperature, not port_heat (the legacy wall gate watched a cooled wall that never fired).
 constexpr double BACKFIRE_BURN = 0.5;
+constexpr double FLAMMABLE_CHARGE_FRACTION = 0.5; // ExhaustGas.FLAMMABLE_CHARGE_FRACTION
 constexpr double RICH_MISFIRE_LAMBDA = 0.65; // below this the charge is too rich to burn fully: the rest leaves unburnt
 constexpr int EXHAUST_FLOW_BINS = 90;
 constexpr double FILM_DEPOSIT = 0.3; // share of the sprayed fuel that lands on the port wall, estimate
@@ -214,6 +216,10 @@ struct Cyl {
 	// Cycle-to-cycle combustion variability (t_ad4aa02f). Twin of cylinder.gd _ccv_state / _ccv_factor / _ccv_sigma.
 	uint32_t ccv_state = 2596069104u; // 0x9E3779B9, non-zero xorshift32 seed
 	double ccv_factor = 1.0;
+	double burn_scale = 1.0; // twin of cylinder.gd _burn_scale
+	double left_air = 0.0, left_fuel = 0.0; // twins of cylinder.gd _left_air, _left_fuel
+	double back_kg = 0.0; // twin of cylinder.gd _back_kg / _back_temp
+	double back_temp = 300.0;
 	double ccv_sigma = 0.0; // capped dispersion used this cycle (mean-work stretch input), slot 152
 };
 
@@ -422,6 +428,31 @@ inline double volume_at(const Cfg &c, double phi_deg) {
 	return c.clearance + c.piston_area * displacement;
 }
 
+// Twin of Cylinder.piped_flow: the valve's flow solved together with the pressure it raises in the pipe, p = p_ex + z m.
+double piped_flow(double area, double p, double t, double p_ex, double t_ex, double z) {
+	double hi = mass_flow(area, p, t, p_ex, t_ex);
+	if (z <= 0.0 || hi == 0.0) return hi;
+	double k = hi > 0.0 ? z * t / maxf(t_ex, 200.0) : z;
+	double lo = 0.0;
+	double f_lo = hi;
+	double f_hi = mass_flow(area, p, t, maxf(p_ex + k * hi, 200.0), t_ex) - hi;
+	double tolerance = 1.0e-9 * std::fabs(hi);
+	for (int i = 0; i < 24; i++) {
+		if (std::fabs(f_hi) <= tolerance) return hi;
+		double m = hi - f_hi * (hi - lo) / (f_hi - f_lo);
+		double f = mass_flow(area, p, t, maxf(p_ex + k * m, 200.0), t_ex) - m;
+		if ((f > 0.0) == (f_hi > 0.0)) {
+			f_lo *= 0.5;
+		} else {
+			lo = hi;
+			f_lo = f_hi;
+		}
+		hi = m;
+		f_hi = f;
+	}
+	return hi;
+}
+
 int flow_steps(const Cfg &c, const Cyl &y, double dphi, double dt, double pm, double tm, double p_ex, double t_ex) {
 	double max_deg = c.runner_area > RUNNER_AREA ? minf(c.flow_step_deg, LARGE_RUNNER_STEP_DEG) : c.flow_step_deg;
 	// Boundedness (t_70e61aba), twin of cylinder.gd: one advance never resolves more flow subdivisions than
@@ -478,21 +509,35 @@ inline double wiebe(double rel, double burn_deg) {
 	return 1.0 - std::exp(-WIEBE_A * std::pow(clampf(rel / burn_deg, 0.0, 1.0), WIEBE_M + 1.0));
 }
 
-// Metghalchi-Keck laminar flame speed, twin of cylinder.gd flame_speed_m_s. Used by the cycle-to-cycle dispersion
-// below (t_ad4aa02f); the burn-duration base itself is unchanged.
+// Metghalchi-Keck laminar flame speed, twin of cylinder.gd flame_speed_m_s. Used by the burn length and the
+// cycle-to-cycle dispersion below (t_ad4aa02f).
 constexpr double FLAME_T0 = 298.0;
 constexpr double FLAME_P0 = 101325.0;
 constexpr double FLAME_PHI_M = 1.13;
 constexpr double FLAME_S0 = 0.2632;
 constexpr double FLAME_B2 = -0.8472;
 constexpr double FLAME_DILUENT = 2.1;
-constexpr double FLAME_DILUENT_MAX = 0.45;
+constexpr double FLAME_DILUENT_MAX = 0.475; // just under 1 / FLAME_DILUENT, where the fitted speed reaches zero
 inline double flame_speed_m_s(double t_k, double p_pa, double phi, double diluent) {
 	const double su0 = FLAME_S0 + FLAME_B2 * std::pow(phi - FLAME_PHI_M, 2.0);
 	const double alpha = 2.18 - 0.8 * (phi - 1.0);
 	const double beta = -0.16 + 0.22 * (phi - 1.0);
 	const double dil = 1.0 - FLAME_DILUENT * clampf(diluent, 0.0, FLAME_DILUENT_MAX);
 	return su0 * std::pow(maxf(t_k, 200.0) / FLAME_T0, alpha) * std::pow(maxf(p_pa, 1.0) / FLAME_P0, beta) * dil;
+}
+
+// How much longer a charge burns than a wide-open one (SAE 780232), twin of cylinder.gd burn_scale.
+constexpr double BURN_REF_T = 350.0;
+constexpr double BURN_REF_P = 115000.0;
+constexpr double BURN_REF_RESIDUAL = 0.04;
+inline double burn_scale(double t_k, double p_pa, double phi, double residual) {
+	const double speed = flame_speed_m_s(t_k, p_pa, phi, residual);
+	if (residual > FLAME_DILUENT_MAX || speed <= 0.0) {
+		return INFINITY; // the flame speed has fallen to zero: nothing burns
+	}
+	const double flame = flame_speed_m_s(BURN_REF_T, BURN_REF_P, phi, BURN_REF_RESIDUAL) / speed;
+	const double viscosity = std::pow(maxf(t_k, 200.0) / BURN_REF_T, 1.7) * BURN_REF_P / maxf(p_pa, 1.0);
+	return std::pow(flame, 2.0 / 3.0) * std::pow(viscosity, 1.0 / 3.0);
 }
 
 // Cycle-to-cycle combustion variability (t_ad4aa02f), twin of cylinder.gd _ccv_next_u / _ccv_draw. xorshift32 wraps
@@ -605,18 +650,36 @@ void close_cycle(const Cfg &c, Cyl &y) {
 	y.ca90 = -1.0;
 }
 
-void fuel_charge(const Cfg &c, Cyl &y, double lambda, bool spark, bool limiter_cut, double pm) {
-	double trapped = y.mass;
+// The share of the charge's fuel the flame never reached, as the exhaust valve opens. Twin of cylinder.gd _quench.
+double quench(const Cfg &c, Cyl &y) {
+	if (y.burn_energy <= 0.0) {
+		return 1.0; // nothing was lit
+	}
+	if (y.burnt >= WIEBE_END) {
+		return 0.0; // the flame got through the whole charge
+	}
+	y.fuel_unburnt_kg += y.burn_energy_left / (c.tank_lhv * COMBUSTION_EFFICIENCY);
+	y.burn_energy_left = 0.0;
+	return 1.0 - y.burnt;
+}
+
+// Splits the gas trapped at intake closing into air and burnt gas. Air and fuel a misfire left behind join this charge.
+// Twin of cylinder.gd _trap.
+void trap(Cyl &y, double pm, double &left_air_kg, double &left_fuel_kg) {
 	double came_back = 0.0;
 	if (pm < P0 * OVERLAP_RETURN_BELOW) {
-		came_back = minf(y.overlap_out, maxf(trapped - y.residual_kg, 0.0));
+		came_back = minf(maxf(y.overlap_out - y.back_kg, 0.0), maxf(y.mass - y.residual_kg, 0.0));
 	}
 	y.overlap_out = 0.0;
-	y.last_fresh_kg = maxf(trapped - y.residual_kg - came_back, 0.0);
+	const double old = minf(y.residual_kg + came_back, y.mass);
+	left_air_kg = old * y.left_air;
+	left_fuel_kg = old * y.left_fuel;
+	y.last_fresh_kg = y.mass - old + left_air_kg;
 	y.last_ivc_temp = y.temp;
-	y.last_residual_fraction = (y.residual_kg + came_back) / maxf(trapped, 1.0e-12);
-	y.burn_energy = 0.0;
-	y.burn_energy_left = 0.0;
+	y.last_residual_fraction = (old - left_air_kg - left_fuel_kg) / maxf(y.mass, 1.0e-12);
+}
+
+void fuel_charge(const Cfg &c, Cyl &y, double lambda, bool spark, bool limiter_cut, double left_air_kg, double left_fuel_kg) {
 	y.last_lambda = 1.0;
 	double fresh = y.last_fresh_kg;
 	bool lit = (bool)spark;
@@ -627,51 +690,43 @@ void fuel_charge(const Cfg &c, Cyl &y, double lambda, bool spark, bool limiter_c
 	// film on the cut (the old early-return) left the port dry and made a closed-throttle lift-off silent.
 	double sprayed = 0.0;
 	if (!limiter_cut && lambda < MISFIRE_LAMBDA) {
-		double wanted = fresh / (c.tank_afr * lambda);
+		double wanted = (fresh - left_air_kg) / (c.tank_afr * lambda); // the ECU meters the air that came in, not what a misfire left
 		sprayed = minf(wanted, y.tank_mass);
 		y.tank_mass -= sprayed;
 	}
 	double evap = y.film_kg / FILM_EVAP_CYCLES;
 	y.film_kg += FILM_DEPOSIT * sprayed - evap;
 	double supplied = (1.0 - FILM_DEPOSIT) * sprayed + evap;
-	if (supplied <= 0.0) {
+	const double fuel = supplied + left_fuel_kg;
+	if (fuel <= 0.0) {
 		return; // cut with a dry port: nothing to burn or carry, charge stays as it was
 	}
 	y.mass += supplied;
 	y.u += supplied * gp_u(y.burnt, y.temp);
-	// The residual is burnt gas at exhaust temperature, not cold air. Mixing the charge at one temperature charges the
-	// residual to the fresh gas temperature, so at intake closing the chamber reads far colder (and so far denser) than it
-	// really is. That error is small at a steady idle and lethal on the first cycles of a start, which then read too lean to
-	// light. Put the residual's own enthalpy back into the mixed state (air-gas mixture of the same heat capacity).
-	{
-		const double mixed = y.mass; // fuel already added above, as in cylinder.gd _fuel_charge
-		if (mixed > 1.0e-12) {
-			const double air_before = maxf(mixed - y.residual_kg, 0.0);
-			const double held = air_before * gp_u(0.0, y.temp) + y.residual_kg * gp_u(1.0, y.residual_temp);
-			const double u_mixed = held / mixed;
-			y.u += mixed * (u_mixed - gp_u(y.burnt, y.temp));
-			y.temp = std::min(std::max(gp_temp_from_u(y.burnt, u_mixed), 200.0), 4000.0);
-		}
-	}
 	if (!lit) {
-		y.fuel_unburnt_kg = supplied;
+		y.fuel_unburnt_kg = fuel;
 		return;
 	}
-	y.fuel_unburnt_kg = 0.0;
-	if (supplied > 0.0) {
-		y.last_lambda = fresh / (c.tank_afr * supplied);
+	y.last_lambda = fresh / (c.tank_afr * fuel);
+	double burnable = minf(fuel, fresh / c.tank_afr);
+	if (!limiter_cut) {
+		y.burn_scale = burn_scale(y.temp, y.pressure, clampf(1.0 / maxf(y.last_lambda, 0.2), 0.4, 1.6), y.last_residual_fraction);
+		if (!std::isfinite(y.burn_scale)) { // too diluted or too lean for a flame to travel: a misfire
+			y.fuel_unburnt_kg = fuel;
+			y.burn_scale = 1.0; // a fuel-cut cycle keeps the last length, and must not find an endless one
+			return;
+		}
 	}
-	double burnable = minf(supplied, fresh / c.tank_afr);
 	// Too rich to light: the air cannot burn all the fuel in the charge, and the rest leaves unburnt (a wet manifold on a
 	// closed-throttle overrun does exactly this, and it is what lights the pipe on the way down).
-	if (fresh / (c.tank_afr * maxf(supplied, 1.0e-12)) < RICH_MISFIRE_LAMBDA) {
-		y.fuel_unburnt_kg = supplied - burnable;
+	if (y.last_lambda < RICH_MISFIRE_LAMBDA) {
+		y.fuel_unburnt_kg = fuel - burnable;
 	}
 	y.burn_energy = burnable * c.tank_lhv * COMBUSTION_EFFICIENCY;
 	y.burn_energy_left = y.burn_energy;
 	// A fuel-cut cycle burning a trace of film is not a firing event: exhaust_temp is held through the cut (EVO update).
 	// Registering the trace burn as fired snaps exhaust_temp to cool pumped gas and steps the exhaust note into a transient.
-	y.fired = supplied > 0.0 && !limiter_cut;
+	y.fired = !limiter_cut;
 	if (y.fired) {
 		ccv_draw(c, y); // per-cycle burn-duration dispersion (t_ad4aa02f); twin of cylinder.gd _fuel_charge
 	}
@@ -736,6 +791,11 @@ void load(const double *s, Cyl &y) {
 	y.ccv_state = (uint32_t)s[CylinderKernel::S_CCV_STATE];
 	y.ccv_factor = s[CylinderKernel::S_CCV_FACTOR];
 	y.ccv_sigma = s[CylinderKernel::S_CCV_SIGMA];
+	y.back_kg = s[CylinderKernel::S_BACK_KG];
+	y.back_temp = s[CylinderKernel::S_BACK_TEMP];
+	y.burn_scale = s[CylinderKernel::S_BURN_SCALE];
+	y.left_air = s[CylinderKernel::S_LEFT_AIR];
+	y.left_fuel = s[CylinderKernel::S_LEFT_FUEL];
 }
 
 void store(double *s, const Cyl &y) {
@@ -796,6 +856,11 @@ void store(double *s, const Cyl &y) {
 	s[CylinderKernel::S_CCV_STATE] = (double)y.ccv_state;
 	s[CylinderKernel::S_CCV_FACTOR] = y.ccv_factor;
 	s[CylinderKernel::S_CCV_SIGMA] = y.ccv_sigma;
+	s[CylinderKernel::S_BACK_KG] = y.back_kg;
+	s[CylinderKernel::S_BACK_TEMP] = y.back_temp;
+	s[CylinderKernel::S_BURN_SCALE] = y.burn_scale;
+	s[CylinderKernel::S_LEFT_AIR] = y.left_air;
+	s[CylinderKernel::S_LEFT_FUEL] = y.left_fuel;
 }
 
 } // namespace
@@ -865,6 +930,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	y.node_plate_mass = 0.0; // out-accumulators reset each advance (the lead books them against the intake)
 	y.node_bypass_mass = 0.0;
 
+	const double exhaust_z = s[S_EXHAUST_Z];
 	const int steps = flow_steps(c, y, dphi, dt, pm, tm, p_ex, t_ex);
 	const double sd = dphi / steps;
 	const double sdt = dt / steps;
@@ -873,13 +939,15 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	double drawn = 0.0;
 	const double w = dt > 0.0 ? deg_to_rad(dphi) / dt : 0.0;
 	const double crank_r = c.stroke * 0.5;
-	const double burn_nom = burn_duration_deg(w * 60.0 / TAU_);
+	const double burn_nom = burn_duration_deg(w * 60.0 / TAU_) * y.burn_scale;
 	double burn_deg = burn_nom * y.ccv_factor;
 	if (y.ccv_sigma > 0.0) {
 		// Mean-work-neutral scatter, twin of cylinder.gd: stretch the mean burn by the second-order
 		// compensation, then re-clamp the total factor so the boundedness contract holds.
 		burn_deg = burn_nom * clampf(y.ccv_factor * (1.0 + ccv_mean_stretch(c, y.ccv_sigma, burn_nom, ign_phi)), CCV_FACTOR_MIN, CCV_FACTOR_MAX);
 	}
+	// The flame has from the spark to exhaust opening. What it has not reached by then leaves unburnt.
+	const double flame_deg = minf(burn_deg, fposmod(c.exhaust_open - ign_phi, 720.0));
 	double previous_volume = volume_at(c, y.phi);
 	double ex_mass = 0.0;
 	double ex_energy = 0.0;
@@ -900,11 +968,16 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		double intake_lift_now = intake_lift_at(c, p0);
 		// gas through the intake port loses its dynamic pressure, in or out, solved together with the valve flow
 		double m_in = port_valve_flow(minf(2.0 * PI_ * c.intake_valve_d * intake_lift_now, 0.5 * PI_ * c.intake_valve_d * c.intake_valve_d) * c.valve_cd * discharge_cd(intake_lift_now, c.intake_valve_d) / (CD_VALVE * CD_VALVE),
-							  y.port_p, tm, y.pressure, y.temp, c.port_throat_area, c.port_loss_k) *
+							  y.port_p, y.back_kg > 0.0 ? y.back_temp : tm, y.pressure, y.temp, c.port_throat_area, c.port_loss_k) *
 				sdt;
 		double exhaust_lift_now = exhaust_lift_at(c, p0);
+		// Hot gas takes more of the port than intake air does, as in cylinder.gd: m_port is m_in in kg of intake air.
+		double m_port = m_in + minf(maxf(m_in, 0.0), y.back_kg) * (y.back_temp / tm - 1.0);
 		if (m_in < 0.0 && exhaust_lift_now > 0.0) {
+			m_port = m_in * y.temp / tm;
 			y.overlap_out -= m_in;
+			y.back_temp = (y.back_temp * y.back_kg - y.temp * m_in) / (y.back_kg - m_in);
+			y.back_kg -= m_in;
 		}
 		// Solve runner inertia and port pressure together, as in cylinder.gd.
 		double air_a = c.runner_area / c.runner_length * sdt;
@@ -919,7 +992,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		// WOT to ~0.75 supply while the booked plate mass no longer matched the runner draw.
 		double pb = pm;
 		if (c.node_volume > 0.0) {
-			double m_in_rate = sdt > 0.0 ? m_in / sdt : 0.0;
+			double m_in_rate = sdt > 0.0 ? m_port / sdt : 0.0;
 			double Q0 = (y.runner_q - air_a * (y.port_p + drag) + k * m_in_rate) / (1.0 + k);
 			double Qp = air_a / (1.0 + k);
 			double pn = y.node_p;
@@ -938,11 +1011,11 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 			y.node_p = pn_new;
 			pb = pn_new;
 		}
-		double dp = (port_c * sdt * y.runner_q + k * (pb - y.port_p - drag) - port_c * m_in) / (1.0 + k);
+		double dp = (port_c * sdt * y.runner_q + k * (pb - y.port_p - drag) - port_c * m_port) / (1.0 + k);
 		y.runner_q += air_a * (pb - y.port_p - drag - dp);
 		y.port_p = clampf(y.port_p + dp, 1000.0, 3.0 * P0);
-		double m_out = mass_flow(minf(2.0 * PI_ * c.exhaust_valve_d * exhaust_lift_now, 0.5 * PI_ * c.exhaust_valve_d * c.exhaust_valve_d) * c.valve_cd * discharge_cd(exhaust_lift_now, c.exhaust_valve_d) / (CD_VALVE * CD_VALVE),
-							   y.pressure, y.temp, p_ex, t_ex) *
+		double m_out = piped_flow(minf(2.0 * PI_ * c.exhaust_valve_d * exhaust_lift_now, 0.5 * PI_ * c.exhaust_valve_d * c.exhaust_valve_d) * c.valve_cd * discharge_cd(exhaust_lift_now, c.exhaust_valve_d) / (CD_VALVE * CD_VALVE),
+							   y.pressure, y.temp, p_ex, t_ex, exhaust_z) *
 				sdt;
 		if (sdt > 0.0 && std::isfinite(p0) && std::isfinite(p1)) {
 			// Boundedness (t_70e61aba), twin of cylinder.gd: a >= 720 deg window writes every bin the same flow,
@@ -971,18 +1044,23 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		}
 
 		if (crossed(p0, p1, c.exhaust_open)) {
+			const double unburnt = quench(c, y);
+			y.left_air = y.last_fresh_kg * unburnt / maxf(y.mass, 1.0e-12);
+			y.left_fuel = y.fuel_unburnt_kg / maxf(y.mass, 1.0e-12);
+			const double share = unburnt > 0.0 ? unburnt : 1.0; // of the charge that leaves as it came in
+			const double air_out = y.last_fresh_kg * share;
 			if (y.fuel_unburnt_kg > 0.0) {
 				// only what the charge's air can burn pops; the rest passes as hydrocarbons
-				const double burnable = std::min(y.fuel_unburnt_kg, y.last_fresh_kg / c.tank_afr);
+				const double burnable = std::min(y.fuel_unburnt_kg, air_out / c.tank_afr);
 				// Gas-state ignition (t_a3336eab G4), twin of cylinder.gd: the unlit charge lights where it meets the
 				// previous cycle's hot blowdown in the port, not off the port wall. Ignition site = the flammability-
 				// boundary pocket (charge fraction 0.5, ExhaustGas.FLAMMABLE_CHARGE_FRACTION / NFPA 69), whose mass-
 				// weighted GAS temp is 0.5*(charge EVO temp + held blowdown exhaust_temp). Mirrors ExhaustGas.IGNITION_K.
 				const double t_mix = 0.5 * (y.temp + y.exhaust_temp);
-				if (t_mix >= AUTO_IGNITE_K && burnable > 0.0) {
+				if (t_mix >= AUTO_IGNITE_K && burnable > 0.0 && share >= FLAMMABLE_CHARGE_FRACTION) {
 				    y.backfire_j += burnable * c.tank_lhv * BACKFIRE_BURN;
 				}
-				y.unlit_kg += y.fuel_unburnt_kg + y.last_fresh_kg;
+				y.unlit_kg += y.fuel_unburnt_kg + air_out;
 				y.unlit_j += burnable * c.tank_lhv * COMBUSTION_EFFICIENCY;
 				y.fuel_unburnt_kg = 0.0;
 			}
@@ -995,6 +1073,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 			// The gas left at exhaust closing is burnt products, not air, and it is hot. Carry its temperature, or the
 			// residual is later counted as cold fresh charge and the first cycles of a start read far too lean to light.
 			y.residual_temp = y.temp;
+			y.overlap_out = y.back_kg; // what came back before now is inside residual_kg already
 		}
 
 		if (crossed(p0, p1, c.intake_close)) {
@@ -1002,20 +1081,23 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 			y.ivc_v = next_volume;
 			y.ivc_t = y.temp;
 			y.fired = false;
+			y.burn_energy = 0.0;
+			y.burn_energy_left = 0.0;
+			y.fuel_unburnt_kg = 0.0;
+			double left_air_kg = 0.0, left_fuel_kg = 0.0;
+			trap(y, pm, left_air_kg, left_fuel_kg);
 			if (firing) {
-				fuel_charge(c, y, lambda, spark, limiter_cut, pm);
-			} else {
-				y.overlap_out = 0.0;
+				fuel_charge(c, y, lambda, spark, limiter_cut, left_air_kg, left_fuel_kg);
 			}
 		}
 
 		double dq = 0.0;
-		if (spark && y.burn_energy_left > 0.0 && in_window(p0, ign_phi, burn_deg)) {
+		if (spark && y.burn_energy_left > 0.0 && in_window(p0, ign_phi, flame_deg)) {
 			double rel = std::fmod(p0 - ign_phi + 720.0, 720.0);
 			dq = minf(y.burn_energy_left, y.burn_energy * (wiebe(rel + sd, burn_deg) - wiebe(rel, burn_deg)));
 			y.burn_energy_left -= dq;
 			y.burnt = 1.0 - y.burn_energy_left / y.burn_energy;
-		} else if (!spark && y.burn_energy_left > 0.0 && in_window(p0, ign_phi, burn_deg)) {
+		} else if (!spark && y.burn_energy_left > 0.0 && in_window(p0, ign_phi, flame_deg)) {
 			// the spark was cut after this charge got its fuel: the fuel never burns, and it leaves unlit into the exhaust, where it pops
 			y.fuel_unburnt_kg += y.burn_energy_left / (c.tank_lhv * COMBUSTION_EFFICIENCY);
 			y.burn_energy_left = 0.0;
@@ -1029,6 +1111,11 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		y.wall_loss_j += q_loss;
 
 		double h_in = gp_h(y.burnt, m_in >= 0.0 ? tm : y.temp) * m_in;
+		if (m_in > 0.0 && y.back_kg > 0.0) { // last out, first back in
+			const double returned = minf(m_in, y.back_kg);
+			h_in += (gp_h(y.burnt, y.back_temp) - gp_h(y.burnt, tm)) * returned;
+			y.back_kg -= returned;
+		}
 		y.enthalpy_in_j += h_in;
 		double h_ex = gp_h(y.burnt, m_out >= 0.0 ? y.temp : t_ex) * m_out;
 		y.enthalpy_out_j += h_ex;

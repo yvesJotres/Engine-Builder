@@ -1,16 +1,16 @@
 class_name LayerBank
 extends RefCounted
 
-# The sound layers, mixed into one mono block. Each layer has its own gain, so a layer can be turned down or off without touching
-# its code. Layers add to the engine sound before the leveler, so the leveler keeps the total at a sensible level.
+# Scale each source before mixing. EngineSound takes the starter separately
+# so that its relay and brushes do not drive the running engine compressor.
 
-const GAIN_VALVETRAIN := 0.05 # gains tuned on the R1M idle: the layers are a texture under the exhaust, not a second engine
+const GAIN_VALVETRAIN := 0.055 # valve impact and cam chain level with the live pipe, estimated from stock ZX-25R recordings
 const GAIN_MECHANICAL := 0.5
 const GAIN_DRIVELINE := 0.08
 const GAIN_TURBO := 0.4
 const GAIN_KNOCK := 0.4
 const GAIN_SUPERCHARGER := 1.0 # the layer's own amplitude already sets its level
-const GAIN_STARTER := 1.0 # the layer's own amplitude already sets its level
+const GAIN_STARTER := 2.0
 const GAIN_DYNAMO := 1.0 # the layer's own amplitude already sets its level
 const GAIN_STRUCTURE := 1.0 # structure-borne combustion noise; level anchored to the Ninja idle engine-mic (doc 25)
 
@@ -20,6 +20,7 @@ var _gains: Array[float] = []
 var _names: Array[String] = []
 var _tuned: Array[float] = [] # the gain each layer was tuned to, so a level scales it
 var _mix := PackedFloat32Array()
+var starter_mix := PackedFloat32Array()
 
 
 # The standard set. The same on every platform: the sound must not depend on the device.
@@ -72,10 +73,13 @@ func layer_count() -> int:
 
 
 # Renders frames mono samples: every layer, scaled by its gain, summed.
-func render(frames: int, c: SoundContext) -> PackedFloat32Array:
+func render(frames: int, c: SoundContext, split_starter := false) -> PackedFloat32Array:
 	if _mix.size() != frames:
 		_mix.resize(frames)
 	_mix.fill(0.0)
+	if split_starter:
+		starter_mix.resize(frames)
+		starter_mix.fill(0.0)
 	if not enabled or frames <= 0:
 		return _mix
 	for index in _layers.size():
@@ -83,6 +87,10 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 		if gain <= 0.0:
 			continue
 		var block := _layers[index].render(frames, c)
-		for i in frames:
-			_mix[i] += block[i] * gain
+		if split_starter and _names[index] == "starter":
+			for i in frames:
+				starter_mix[i] = block[i] * gain
+		else:
+			for i in frames:
+				_mix[i] += block[i] * gain
 	return _mix

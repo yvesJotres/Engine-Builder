@@ -9,6 +9,7 @@ extends RefCounted
 const CamProfile = preload("res://scripts/model/engine/cam_profile.gd")
 
 const CAM_BASE := 0.12 # scene units, cam base circle radius, 12 mm, estimate
+const BUCKET_PITCH := 0.212 # ESTIMATE: room for the widest contact footprint of the small-valve presets, 20.5 mm
 const LOBE_WIDTH := 0.08 # scene units, estimate
 # SOHC (cam_layout "sohc"): one camshaft per bank on the bank centreline, a finger follower per valve pivoting OUTBOARD of the
 # valve, so the lever is [pivot | valve | cam]. ESTIMATE: no source gives these dimensions; the pivot-to-valve length reuses the
@@ -18,6 +19,7 @@ const SOHC_PIVOT_VALVE := 0.24 # scene units, pivot to valve tip (CamProfile.FIN
 # side of the barrel and a rocker over each valve. ESTIMATE: no source gives these dimensions or the rocker ratio. The lobe lift is
 # the valve lift divided by the rocker ratio; the valve itself still follows the preset's lift, so timing and lift are untouched.
 const OHV_RATIO := 1.5 # rocker ratio, valve arm / pushrod arm
+const SIDE_CAM_BASE := 0.07 # ESTIMATE: four single-lobe cams share the space above the crank
 const OHV_CAM_DROP := 0.40 # cam axis height as a fraction of the deck height
 const OHV_CAM_SIDE := 0.42 # scene units, the lifter and pushrod line stands this far outside the bore wall
 
@@ -82,6 +84,10 @@ const VALVETRAIN_HARDWARE := {
 		"intake_angle_deg": 12.0, # MEASURED [14]: 25.5 deg included = 12 + 13.5
 		"exhaust_angle_deg": 13.5, # MEASURED [14]
 	},
+	"yamaha_yzf_r1m": {
+		"archetype": "finger", # Yamaha: "compact rocker-arm valve actuation" (docs/valvetrain_references.md)
+		"cam_base": 0.16, "lobe_width": 0.12, "pivot_cam": 0.20, "pivot_valve": 0.34, # ESTIMATE: the RR-R's class figures, no R1 source
+	},
 	"honda_cbr250rr": {"bucket_radius": 0.10}, # Ø ~20 mm ESTIMATE (brief 5, MC22 analogy)
 	"honda_cbr250rr_2020": {"bucket_radius": 0.10},
 	"honda_cbr250rr_sp_qs": {"bucket_radius": 0.10},
@@ -106,12 +112,29 @@ static func ohv(m: Node3D) -> bool:
 	return m._spec != null and m._spec.cam_layout == "ohv"
 
 
+# Every pushrod on the rider's right and the rockers across the head, as on a Sportster. It needs one cylinder per bank;
+# any other pushrod engine keeps the older fore-and-aft arrangement.
+static func side_pushrods(m: Node3D) -> bool:
+	return ohv(m) and (m._spec.cylinders == 1 or (m._spec.cylinders == 2 and m._spec.layout == "V"))
+
+
+# How many valves the drawing shows. A side pushrod head has room for one of each.
+static func drawn_valves(m: Node3D) -> int:
+	return 2 if side_pushrods(m) else maxi(2, m._spec.valves_per_cylinder)
+
+
+# The drawn head diameter, scene units. One valve standing for a port's pair has the pair's total area.
+static func valve_head(m: Node3D, intake: bool) -> float:
+	var one: float = (m._spec.intake_valve_mm if intake else m._spec.exhaust_valve_mm) * Units.MM_TO_SCENE
+	return one * sqrt(maxi(2, m._spec.valves_per_cylinder) * 0.5) if side_pushrods(m) else one
+
+
 # The lobe envelope for a flat lifter in the block: the preset's valve lift divided by the rocker ratio.
-static func ohv_profile(m: Node3D, intake: bool, base: float) -> Dictionary:
+static func ohv_profile(m: Node3D, intake: bool, base: float, direction: float) -> Dictionary:
 	var lifts := PackedFloat64Array()
 	for i in CamProfile.SAMPLES:
 		lifts.append(Cylinder.valve_lift(m._spec, intake, 720.0 * i / CamProfile.SAMPLES) * Units.M_TO_SCENE / OHV_RATIO)
-	return CamProfile.synthesize(lifts, base, m._rotation_direction, 0.0)
+	return CamProfile.synthesize(lifts, base, direction, 0.0)
 
 
 # The hardware table that applies to THIS build. The per-preset table (sourced dimensions for a DOHC engine) applies only to the
@@ -130,11 +153,11 @@ static func archetype(m: Node3D) -> String:
 
 
 static func cam_base(m: Node3D) -> float:
-	return float(hw(m).get("cam_base", CAM_BASE))
+	return SIDE_CAM_BASE if side_pushrods(m) else float(hw(m).get("cam_base", CAM_BASE))
 
 
 static func lobe_width(m: Node3D) -> float:
-	return float(hw(m).get("lobe_width", LOBE_WIDTH))
+	return 0.07 if side_pushrods(m) else float(hw(m).get("lobe_width", LOBE_WIDTH))
 
 
 static func lever_finger(m: Node3D) -> bool:
@@ -152,10 +175,10 @@ static func cam_lateral(m: Node3D) -> float:
 
 
 static func valve_offsets(count: int, d: float) -> Array:
-	# Valves of one port, spaced along the shaft: 2 gives the historical +/-0.6-heads pair.
+	# Valves of one port, spaced along the shaft: 1.2 heads apart, or far enough for two buckets where the heads are small.
 	var out: Array = []
 	for j in count:
-		out.append((j - (count - 1) * 0.5) * d * 1.2)
+		out.append((j - (count - 1) * 0.5) * maxf(d * 1.2, BUCKET_PITCH))
 	return out
 
 
@@ -194,25 +217,9 @@ static func ride_at(arr: PackedFloat64Array, phi: float) -> float:
 static func radial(p: Vector3, cam: Node3D) -> Vector3:
 	# p measured from the cam axis LINE (the shaft's x is the lobe plane, not a distance)
 	var to := p - cam.position
-	return to - cam.global_transform.basis.x * to.dot(cam.global_transform.basis.x)
-
-
-static func valve_coil_mesh() -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var segments := 120
-	for i in segments:
-		for j in 8:
-			for pair in [Vector2i(i,j),Vector2i(i+1,j),Vector2i(i,j+1),Vector2i(i,j+1),Vector2i(i+1,j),Vector2i(i+1,j+1)]:
-				var u := float(pair.x) / segments
-				var phase := TAU * 6.0 * u
-				var around: float = TAU * pair.y / 8.0
-				# Ground end turns; only the central four turns advance axially.
-				var axial := clampf((u - 1.0/6.0) * 1.5,0.0,1.0)
-				var r := 0.03 + 0.004 * cos(around)
-				surface.add_vertex(Vector3(-0.046 + 0.092 * axial + 0.004 * sin(around),r*cos(phase),r*sin(phase)))
-	surface.generate_normals()
-	return surface.commit()
+	# Both the pad and cam.position are in the bank's local coordinates.
+	var axis := cam.basis.x.normalized()
+	return to - axis * to.dot(axis)
 
 
 # Flat translating follower; callers needing finite-face validation use the cached build result.

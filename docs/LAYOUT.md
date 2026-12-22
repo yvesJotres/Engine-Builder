@@ -23,7 +23,7 @@ TEST_FILTER=<feature>/ godot --headless --path . -s res://tests/test_runner.gd
 ```
 scripts/model/
 ├── engine/   engine_model.gd · crankshaft.gd · intake_model.gd
-├── bike/     drivetrain.gd (coordinator) · chassis.gd · brakes.gd · cockpit.gd · axles.gd
+├── bike/     drivetrain.gd (coordinator) · chassis.gd · frames.gd · seat.gd · brakes.gd · cockpit.gd · axles.gd
 │   └── parts/  sprocket.gd · tire_tread.gd · meshes.gd · materials.gd
 ├── pipe/     exhaust.gd
 └── props/    dyno_cell.gd · spl_meter_rig.gd · ground.gd · fuel_tank_model.gd · fuel_line.gd

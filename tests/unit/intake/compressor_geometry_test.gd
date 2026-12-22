@@ -77,7 +77,7 @@ func _init() -> void:
 	var air := EngineAir.new()
 	air.setup(radial)
 	air.compressor_speed_rpm = omega * 60.0 / TAU
-	air._flow_avg = 0.1
+	air.compressor_flow_avg = 0.1
 	var dt := 1e-4
 	air.manifold_update(dt, 1.0, 0.1, radial, 4000.0, true, 0.0)
 	var e0 := 0.5 * radial.compressor_inertia_kgm2 * omega * omega

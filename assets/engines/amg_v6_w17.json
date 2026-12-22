@@ -46,6 +46,7 @@
     "exhaust_valve_mm": 28
   },
   "drivetrain": {
+    "electrical_load_w": 220.0,
     "redline_rpm": 15000,
     "primary_ratio": 1,
     "final_drive": 3.2,
@@ -62,6 +63,7 @@
     "header": "turbo",
     "fuel": "ron100",
     "idle_target_rpm": 5000,
+    "sequential_start": false,
     "ve_scale": 1.15,
     "lambda_target": null,
     "ignition_offset_deg": 0,

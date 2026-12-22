@@ -71,7 +71,6 @@ var _firing_rows: Array[Control] = [] # the firing-order rows: only a multi-cyli
 var _warning: Label
 var _row_labels := {} # key -> the Label in front of its control, for the search box
 var _search: LineEdit
-const IrLibrary := preload("res://scripts/audio/ir_library.gd")
 const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 var builds_path := "user://engine_builds.cfg"
 var _build_name: LineEdit
@@ -360,18 +359,18 @@ func _ready() -> void:
 		var grid: GridContainer = page_by_category[def.category]
 		var control: Control
 		if (def.type == "spin"):
-			control = _spin(grid, def.label, def.min, def.max, def.step, def.default)
+			control = _spin(grid, def.label, def.min, def.max, def.step, def.default, def.get("allow_lesser", false))
 		elif (def.type == "option"):
 			var items: Array = def.items
 			if key == "fuel":
 				items = PanelSchema.get_fuel_items()
-			elif key == "exhaust_ir_path":
-				items = IrLibrary.items()
+
 			control = _option(grid, def.label, items, key)
 		elif (def.type == "toggle"):
 			control = ToggleSwitch.new()
-			control.add_item("Off")
-			control.add_item("On")
+			for word in def.get("words", ["Off", "On"]):
+				control.add_item(word)
+			control.select(1 if def.get("default", false) else 0)
 			control.custom_minimum_size.y = CONTROL_HEIGHT
 			control.item_selected.connect(func(_i: int) -> void: _emit_changed())
 			_row(grid, def.label, control)
@@ -398,6 +397,7 @@ func _ready() -> void:
 	var bank := SpinBox.new()
 	bank.min_value = 1.0
 	bank.max_value = 180.0
+	bank.allow_greater = true
 	bank.step = 1.0
 	bank.value = bank_angle
 	bank.custom_minimum_size.y = CONTROL_HEIGHT
@@ -426,6 +426,8 @@ func _ready() -> void:
 	_controls["pin_sep"] = SpinBox.new()
 	_controls["pin_sep"].min_value = 0.0
 	_controls["pin_sep"].max_value = 360.0
+	_controls["pin_sep"].allow_greater = true
+	_controls["pin_sep"].allow_lesser = true
 	_controls["pin_sep"].step = 1.0
 	_controls["pin_sep"].value = 0.0
 	_controls["pin_sep"].custom_minimum_size.y = CONTROL_HEIGHT
@@ -446,6 +448,8 @@ func _ready() -> void:
 	_controls["custom_pin"] = SpinBox.new()
 	_controls["custom_pin"].min_value = 1.0
 	_controls["custom_pin"].max_value = 359.0
+	_controls["custom_pin"].allow_greater = true
+	_controls["custom_pin"].allow_lesser = true
 	_controls["custom_pin"].step = 1.0
 	_controls["custom_pin"].value = 270.0
 	_custom_pin_label = _row(engine, PanelSchema.get_def("custom_pin").label, _controls["custom_pin"])
@@ -482,15 +486,31 @@ func _ready() -> void:
 
 	# Schema-created controls exist; apply remaining special-case setup.
 	# Exhaust: extra header_primary_mm control not in schema.
-	var header_primary_mm := _spin(exhaust, "Primary pipe (mm)", 20.0, 60.0, 0.5, 32.0)
+	var header_primary_mm := _spin(exhaust, "Primary pipe (mm)", 1.0, 60.0, 0.5, 32.0)
 	header_primary_mm.tooltip_text = "Header primary pipe diameter. Per-bike values are seller or similar-bike estimates, not OEM measurements."
 	_controls["header_primary_mm"] = header_primary_mm
 
-	_controls["live_exhaust_physics"].tooltip_text = PanelSchema.get_def("live_exhaust_physics").tooltip
-	var exhaust_note := Label.new()
-	exhaust_note.text = "Experimental: affects torque; uses more CPU"
-	exhaust_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_row(exhaust, "", exhaust_note)
+	# Exhaust: the rows in gas-flow order, each group under its own heading.
+	for section in [["Headers", ["header", "header_primary_mm", "collector_mm", "collector_back_mm"]], ["Catalyst", ["catalytic_converter", "catalyst_length_mm"]],
+			["Silencer", ["exhaust_outlets", "muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint"]]]:
+		var section_title := Label.new()
+		section_title.text = section[0]
+		section_title.add_theme_color_override("font_color", HEADING)
+		exhaust.get_parent().add_child(section_title)
+		var section_grid := _grid(exhaust.get_parent())
+		for key in section[1]:
+			var control: Control = _controls[key]
+			for node: Control in [_label_of(control), control]:
+				exhaust.remove_child(node)
+				section_grid.add_child(node)
+	var zero_note := Label.new()
+	zero_note.text = "A size left at 0 uses the stock value."
+	zero_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	exhaust.get_parent().add_child(zero_note)
+	# these rows decide which others apply, so picking one re-reads them
+	for key in ["muffler_style", "exhaust_route", "exhaust_outlets"]:
+		_controls[key].item_selected.connect(func(_i: int) -> void: _refresh_categories())
+
 	# Four-stroke rows: track valve and runner controls for visibility toggling.
 	for key in ["intake_valve_mm", "runner_length_m"]:
 		var spin: SpinBox = _controls[key]
@@ -738,13 +758,46 @@ func jump_to_warning() -> void:
 		_select_category(index)
 
 
-# Hides every row whose label does not contain the text, and jumps to the first page that has a hit.
+# True when a row answers a search: by its label, or by the feature it belongs to ("quickshifter" finds the blip and cut rows too).
+func _row_matches(key: String, needle: String) -> bool:
+	return String(_row_labels[key].text).to_lower().contains(needle) or String(PanelSchema.CONTROLS.get(key, {}).get("search", "")).contains(needle)
+
+
+# False for a boost row this engine does not use: only a motor-driven compressor has a battery, and a blower geared to the crank has no
+# response time.
+func _row_applies(key: String) -> bool:
+	var electric := bool(_vehicle_settings.get("electric_compressor", false))
+	if key == "exhaust_outlets" or key in ["exhaust_route", "underbody_joint"]:
+		var layout_box: OptionButton = _controls["layout"]
+		var cylinders := int(_controls["cyl"].value)
+		var inline_bike: bool = layout_box.get_item_text(layout_box.selected) == "inline" and cylinders >= 2
+		var chosen: int = _controls["exhaust_outlets"].selected
+		if key == "exhaust_outlets":
+			return inline_bike or (layout_box.get_item_text(layout_box.selected) == "V" and cylinders == 2)
+		if inline_bike and (chosen == 2 or (chosen == 0 and cylinders == 6)):
+			return false # two silencers: there is no under-engine route
+	if key in ["exhaust_route", "underbody_joint"]:
+		if _controls["layout"].get_item_text(_controls["layout"].selected) == "V":
+			return false # no room for a chamber under a V bike (ExhaustLayout draws a side can)
+		# only the stock, sport and short cans exist as a chamber under the engine
+		var can := PanelSchema.raw("muffler_style", _controls["muffler_style"].get_item_text(_controls["muffler_style"].selected))
+		var fits := str(can) in ["stock", "sport", "short"]
+		return fits and (key == "exhaust_route" or _controls["exhaust_route"].selected == 1)
+	if key in ["compressor_battery", "compressor_power", "compressor_charge"]:
+		return electric
+	if key == "boost_time":
+		return electric or not bool(_vehicle_settings.get("mechanical_blower", false)) or float(_vehicle_settings.get("supercharger_rated_rpm", 0.0)) <= 0.0 \
+				or not ClassDB.class_has_method("IntakeNative", "has_geared_blower")
+	return true
+
+
+# Hides every row that does not match the text, and jumps to the first page that has a hit.
 func _apply_search(raw: String) -> void:
 	var needle := raw.strip_edges().to_lower()
 	var searching := needle != ""
 	for key in _row_labels:
 		var label: Label = _row_labels[key]
-		var hit := needle == "" or String(label.text).to_lower().contains(needle)
+		var hit := (needle == "" or _row_matches(key, needle)) and _row_applies(key)
 		label.visible = hit
 		var control = _controls.get(key)
 		if control != null:
@@ -777,7 +830,7 @@ func _category_has_hit(index: int, needle: String) -> bool:
 	# asked of each control's own definition rather than of CATEGORY_KEYS, so a control the category lists have missed
 	# can still be found: ABS was missing from the Rider aids list and "abs" matched no page at all
 	for key in _row_labels:
-		if not String(_row_labels[key].text).to_lower().contains(needle):
+		if not _row_matches(key, needle) or not _row_applies(key):
 			continue
 		var def := PanelSchema.get_def(key)
 		if String(def.get("category", "")) == String(CATEGORIES[index]):
@@ -1081,6 +1134,10 @@ func _refresh_categories() -> void:
 		return
 	var boosted := float(_vehicle_settings.get("max_boost_ratio", 1.0)) > 1.0 or bool(_vehicle_settings.get("electric_compressor", false)) or str(_vehicle_settings.get("compressor_map_id", "")) != ""
 	_tabs[5].visible = boosted
+	for key in ["compressor_battery", "compressor_power", "compressor_charge", "boost_time", "exhaust_route", "underbody_joint", "exhaust_outlets"]:
+		if _search.text.strip_edges() == "" or not _row_applies(key): # a search has its own rows showing
+			_controls[key].visible = _row_applies(key)
+			_label_of(_controls[key]).visible = _row_applies(key)
 	_tabs[6].visible = true # every bike can use the aids; the factory fit only sets the default
 	if not _tabs[_category].visible:
 		_select_category(0)
@@ -1100,9 +1157,7 @@ func _set_baseline() -> void:
 func sound_changed() -> bool:
 	if _baseline.is_empty():
 		return false
-	var keys: Array = SoundTuning.KEYS.duplicate()
-	keys.append(SoundTuning.IR_KEY)
-	for key in keys:
+	for key in SoundTuning.KEYS:
 		var c = _controls.get(key)
 		var now: Variant = c.value if c is SpinBox else (c.selected if c is OptionButton else null)
 		if now != null and _baseline.has(key) and not is_equal_approx(float(now), float(_baseline[key])):
@@ -1134,9 +1189,9 @@ func _snapshot() -> Dictionary:
 			snap.controls[key] = c.value
 		elif c is OptionButton or c is ToggleSwitch:
 			snap.controls[key] = c.selected
-	for name in PLAIN_VARS:
-		var v = get(name)
-		snap.vars[name] = v.duplicate() if v is Array else v
+	for property_name in PLAIN_VARS:
+		var v = get(property_name)
+		snap.vars[property_name] = v.duplicate() if v is Array else v
 	return snap
 
 
@@ -1153,9 +1208,9 @@ func _restore(snap: Dictionary, skip: Array, restore_vars: bool) -> void:
 		elif c is OptionButton or c is ToggleSwitch:
 			c.select(snap.controls[key])
 	if restore_vars:
-		for name in snap.vars:
-			var v = snap.vars[name]
-			set(name, v.duplicate() if v is Array else v)
+		for property_name in snap.vars:
+			var v = snap.vars[property_name]
+			set(property_name, v.duplicate() if v is Array else v)
 
 
 # True when the engine on screen has been changed since the preset was loaded and has not been saved or loaded as a build since: leaving now would lose it.
@@ -1235,10 +1290,12 @@ func _row(grid: GridContainer, text: String, control: Control) -> Label:
 	return label
 
 
-func _spin(grid: GridContainer, label: String, lo: float, hi: float, step: float, value: float) -> SpinBox:
+func _spin(grid: GridContainer, label: String, lo: float, hi: float, step: float, value: float, allow_lesser := false) -> SpinBox:
 	var s := SpinBox.new()
 	s.min_value = lo
 	s.max_value = hi
+	s.allow_greater = true
+	s.allow_lesser = allow_lesser
 	s.step = step
 	s.value = value
 	s.custom_minimum_size.y = CONTROL_HEIGHT

@@ -20,7 +20,7 @@ func _check(ok: bool, msg: String) -> void:
 func _ctx(rpm: float, load: float, phases: Array[float], fire_time: float = 3.0) -> SoundContext:
 	var c := SoundContext.new()
 	c.rpm = rpm
-	c.load = load
+	c.engine_load = load
 	c.throttle = load
 	c.running = true
 	c.fire_time = fire_time
@@ -157,6 +157,19 @@ func _initialize() -> void:
 	for i in p0.size():
 		diff += absf(p0[i] - p1[i])
 	_check(diff > 0.0, "firing phases move the combustion envelope")
+
+	# Fire times are relative to this block even after a long render.
+	layer.reset()
+	var before := _ctx(1400.0, 0.2, [90.0])
+	layer.render(4096, before)
+	var delayed := layer.render(512, _ctx(1400.0, 0.2, [660.0]))
+	layer.reset()
+	layer.render(4096, before)
+	var no_fire := layer.render(512, before)
+	_check(delayed.slice(0, 310) == no_fire.slice(0, 310) and delayed != no_fire, "next fire occurs about 315 samples into the second block")
+	before.decel_fuel_cut = true
+	var cut := layer.render(4096, before)
+	_check(_rms(cut.slice(3072)) < 1.0e-8, "fuel cut lets combustion noise decay to silence")
 
 	print("structure_layer_test: %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(1 if _fails > 0 else 0)

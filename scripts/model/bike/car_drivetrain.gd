@@ -194,7 +194,7 @@ func _brake(info: Dictionary, steel: Material, dark: Material) -> void:
 
 # The cradle: two rails beside the engine and gearbox, a cross member across the front, arms bolted to the engine case and the
 # gearbox case. It hangs from them; it does not reach the body.
-func _cradle(env: AABB, y_c: float, z_e: float, z_r: float, z_f: float, half_w: float, case_a_z: float, case_b_z: float, case_r: float, steel: Material) -> void:
+func _cradle(env: AABB, _y_c: float, _z_e: float, z_r: float, z_f: float, half_w: float, case_a_z: float, case_b_z: float, case_r: float, steel: Material) -> void:
 	var y_r := env.position.y + 0.4 # low on the case's side, so the exhaust primaries leaving the ports pass above the rails
 	var cross_z := z_f + 0.6
 	var arm_z_front := z_f - 0.9

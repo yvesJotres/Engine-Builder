@@ -15,43 +15,65 @@ so every figure here is the number the drawing and the gas model both use.
 | `MUFFLER_OUTLET` | 84 mm | end plate opening |
 | `TAIL_R` | 56 mm | outlet bore |
 | `TAIL_LEN` / `TAIL_RECESS` | 45 / 25 mm | proud of the can / reaching inside it |
-| `GROUND_CLEARANCE` | 160 mm | lowest point of the run |
+| `GROUND_CLEARANCE` | 160 mm | four-stroke routing target |
 | `BARE_LOSS` / `CAT_LOSS` / `MUFFLER_LOSS` | 0.25 / 4.00 / 1.50 per m | amplitude lost along bare pipe, catalyst, can |
 
 ## Pipe table
+
+The canister column gives diameter or width × height in mm. Oval chambers use an equal-area circular section for the gas model.
 
 Downstream sizes scale off the primary: secondary = primary × 1.19, collector = primary × 1.25, both clamped.
 
 | preset | pipes | total length | primary | collector | catalyst | canister | outlet |
 |---|---|---|---|---|---|---|---|
-| honda_cbr250rr | 7 | 1767 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_zx25r | 11 | 2878 mm | 27.0 | 33.8 | 64.0 | 110.0 | 56.0 |
-| kawasaki_ninja_300 | 7 | 1877 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
-| yamaha_mt07 | 7 | 1933 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| honda_cbr1000rrr_sp | 11 | 3207 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
-| yamaha_yzf_r1m | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
-| ducati_panigale_v4 | 11 | 3314 mm | 40.0 | 50.0 | 64.0 | 110.0 | 56.0 |
-| honda_v3r900 | 8 | 2646 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_h2r | 9 | 3305 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
-| harley_sportster_883 | 7 | 2282 mm | 44.5 | 55.6 | 64.0 | 110.0 | 56.0 |
-| honda_trx520 | 5 | 1384 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
+| ducati_panigale_v4 | 11 | 3214 mm | 40.0 | 50.0 | 64.0 | 110.0 | 56.0 |
+| harley_sportster_883 | 12 | 2483 mm | 44.5 | 44.5 | 64.0 | 110.0 | 56.0 |
+| honda_cbr1000rrr_sp | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
+| honda_cbr150r | 5 | 1350 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
+| honda_cbr150r_k45r | 5 | 1350 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr | 7 | 1816 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr_2020 | 7 | 1816 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr_mc14 | 11 | 2822 mm | 24.0 | 30.0 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr_sp_qs | 7 | 1815 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| honda_trx520 | 5 | 1532 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
+| honda_v3r900 | 8 | 3031 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
+| kawasaki_h2r | 9 | 3338 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
+| kawasaki_ninja_150rr | 4 | 1000 mm | — | — | — | — | — |
+| kawasaki_ninja_300 | 7 | 1914 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
+| kawasaki_zx25r | 10 | 2365 mm | 27.0 | 45.3 | 64.0 | 292.0 × 121.5 | 56.0 |
+| kawasaki_zx25r_se | 10 | 2365 mm | 27.0 | 45.3 | 64.0 | 292.0 × 121.5 | 56.0 |
+| new_engine | 5 | 1348 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
+| yamaha_mt07 | 7 | 2040 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
 | yamaha_rd350 | 8 | 2200 mm | — | — | — | — | — |
+| yamaha_yzf_r1m | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
+| yamaha_yzf_r6 | 11 | 3040 mm | 35.0 | 43.8 | 64.0 | 110.0 | 56.0 |
 
 ## `honda_cbr1000rrr_sp` in full
 
 | kind | length | bore in → out | area | loss | feeds |
 |---|---|---|---|---|---|
+| primary | 519 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
+| primary | 505 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
+| primary | 504 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
 | primary | 532 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| primary | 522 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| primary | 522 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| primary | 540 mm | 39.0 → 39.0 mm | 11.9 cm² | 0.25 /m | 0 |
-| secondary | 71 mm | 46.3 → 46.3 mm | 16.8 cm² | 0.25 /m | 2 |
-| secondary | 93 mm | 46.3 → 46.3 mm | 16.8 cm² | 0.25 /m | 2 |
+| secondary | 95 mm | 46.3 → 46.3 mm | 16.8 cm² | 0.25 /m | 2 |
+| secondary | 113 mm | 46.3 → 46.3 mm | 16.8 cm² | 0.25 /m | 2 |
 | collector | 70 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 2 |
 | catalyst | 165 mm | 48.8 → 48.8 mm | 29.9 cm² | 4.00 /m | 1 |
-| mid | 242 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 1 |
-| muffler | 380 mm | 48.8 → 84.0 mm | 56.4 cm² | 1.50 /m | 1 |
+| mid | 281 mm | 48.8 → 48.8 mm | 18.7 cm² | 0.25 /m | 1 |
+| muffler | 380 mm | 48.8 → 56.0 mm | 19.0 cm² | 1.50 /m | 1 |
 | tail | 70 mm | 56.0 → 56.0 mm | 24.6 cm² | 0.25 /m | 1 |
+
+## Routing references
+
+In **Exhaust → Exhaust routing**, choose a raised side can or an under-engine chamber. Manual placement takes priority.
+The [Ninja 300 parts diagram](https://www.kawasaki.com/en-us/ownercenter/downloaddiagrampdf/213393?modelcode=ex300agf&modelyear=2016#page=1) shows a separate side silencer, clamp and pipe assembly.
+The [2020 ZX-25R engineering article](https://answers.khi.co.jp/en/mobility/20210731e-03/) specifies 4-2-1, a bypass and a 4.5 L chamber.
+The [K698 assembly](https://store.shopping.yahoo.co.jp/ts-parts/22216055.html) guides the parallel drops, low merges and short side exit.
+The [collector close-up](https://store.shopping.yahoo.co.jp/ichihamabuhinshop/130512110.html) guides the twin sockets, welded transition and side sensor. Housing dimensions and internal contours are estimates.
+The [Panigale V4 assembly](https://www.ebay.com/itm/154066672486) guides the separate bank collectors and low housing.
+The game approximates its internal routing with a common collector and one outlet. Bend locations, oval proportions and bracket positions are estimates.
+The balance tube is visible hardware only. Cross-flow through it is outside the current gas model. Synthetic dyno ports use the standard test route.
 
 ## Fitted hardware
 
@@ -64,6 +86,12 @@ One build of `honda_cbr1000rrr_sp`, counted from the node tree:
 | CatalystShield | 1 |
 | CollectorSpring<n> | 2 |
 | Flange_<n> (plate, gasket, 2 studs, 2 nuts) | 4 |
+| Joint_primary1 | 1 |
+| Joint_primary2 | 1 |
+| Joint_primary3 | 1 |
+| Joint_primary4 | 1 |
+| Joint_secondary1 | 1 |
+| Joint_secondary2 | 1 |
 | LambdaBoss | 1 |
 | MidClamp | 1 |
 | MufflerBaffle | 1 |
@@ -78,7 +106,7 @@ One build of `honda_cbr1000rrr_sp`, counted from the node tree:
 
 ## Mesh budget
 
-The exhaust is **36 meshes / 32824 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
+The exhaust is **42 meshes / 32664 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
 
 ## Clearances
 
@@ -88,17 +116,14 @@ Run it directly, per preset, or read the pass/fail guarantee:
 
 ```bash
 godot --headless --path . -s res://tools/diagnostics/exhaust_clearance.gd -- honda_cbr1000rrr_sp
-godot --headless --path . -s tests/unit/model/pipe/exhaust_clearance_test.gd   # inline + V, must PASS
+godot --headless --path . -s tests/unit/model/pipe/exhaust_clearance_test.gd   # every motorcycle and ATV
 ```
 
 ## What is not modelled
 
 - No exhaust valve (EXUP), no secondary-air injection, no per-cylinder port casting.
-- The canister is a chambered can with a core and one baffle plate; it has no packing, perforation pattern or
-  internal passages, so its acoustic loss is the single `MUFFLER_LOSS` figure above, not a geometry.
-- `yamaha_rd350` uses `scripts/exhaust/expansion_chamber.gd`, a different builder; its chamber rows are the
-  cones, not a primary/collector system, so the four-stroke columns above read `—` for it.
-- Car presets (`amg_*`, `m276_de30la`, `bugatti_centodieci`) are routed on a motorcycle chassis, so their
-  clearance rows describe a bike frame, not a car's floorpan.
-- Pipe paths here are the default routing (`ports = []`). `scripts/app/main.gd` builds them from the engine's own
-  port positions, so rendered lengths differ slightly from the total-length column.
+- The canister is a chambered can with a core and one baffle plate; that is the drawing.
+  The gas passes a straight perforated core packed with glass fibre (an estimate, see `exhaust_wave_validation.md`).
+- Two-strokes use expansion chambers. The four-stroke columns read `—` for them.
+- The table uses each stock motorcycle or ATV's ports, port directions and rear axle hardware.
+  Custom placements and car floorpan routes are outside this report.

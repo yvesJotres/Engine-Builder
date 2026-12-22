@@ -5,6 +5,7 @@ Each attempt is a name, a Cylinder path (native or gd) and key=value overrides. 
 Run: python tools/diagnostics/attempt_graphs.py
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ import dyno_all_presets as presets  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "reports" / "sim_dyno" / "attempts"
-PRESET = "honda_cbr250rr_2020"
+PRESET = os.environ.get("ATTEMPT_PRESET", "honda_cbr250rr_2020")
 
 ATTEMPTS = [
     ("baseline_native", "native", []),
@@ -52,6 +53,16 @@ ATTEMPTS = [
     ("cd045_runner080", "native", ["valve_cd=0.45", "runner_length_m=0.08"]),
     # Chen-Flynn Reitz friction + 170 mm runner, 8.0/7.5 mm lift, 252 deg exhaust centre, Cd 0.75.
     ("cbr2020_physical_friction", "native", []),
+    # Kawasaki H2R (run with ATTEMPT_PRESET=kawasaki_h2r). Intake port sized from the 32 mm valve heads as on the CBR1000RR-R SP
+    # (two throats of 0.87 x head, K 0.7 shaped production port); the preset had neither and used the small-engine defaults.
+    ("h2r_baseline", "native", []),
+    ("h2r_port_from_valves", "native", ["intake_port_throat_mm2=1217", "intake_port_loss_k=0.7"]),
+    # Diagnostic: cam timing as reported for the H2R service manual (IVO 65 BTDC, IVC 75 ABDC, EVO 75 BBDC, EVC 25 ATDC) and for
+    # the road H2 (37/47, 50/30). Neither manual page has been read directly yet.
+    ("h2r_port_h2r_timing", "native", ["intake_port_throat_mm2=1217", "intake_port_loss_k=0.7", "intake_centre_deg=455",
+                                       "intake_duration_deg=320", "exhaust_centre_deg=245", "exhaust_duration_deg=280"]),
+    ("h2r_port_h2_timing", "native", ["intake_port_throat_mm2=1217", "intake_port_loss_k=0.7", "intake_centre_deg=455",
+                                      "intake_duration_deg=264", "exhaust_centre_deg=260", "exhaust_duration_deg=260"]),
 ]
 
 
@@ -83,7 +94,7 @@ def main() -> int:
             print(summary[-1], flush=True)
             continue
         data = presets.build(PRESET, rows)
-        data["title"] = f"CBR250RR (2020), {name}: {' '.join(overrides) or 'no overrides'} ({path} path)"
+        data["title"] = f"{PRESET}, {name}: {' '.join(overrides) or 'no overrides'} ({path} path)"
         (OUT / f"{name}.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
         plot_reference_curve.plot(data, OUT / f"{name}.png")
         peak = max(rows, key=lambda r: r[2])

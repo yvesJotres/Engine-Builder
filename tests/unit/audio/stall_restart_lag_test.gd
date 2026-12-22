@@ -3,10 +3,7 @@ extends SceneTree
 # Stall -> restart audio lag probe (t_010212fa). Replicates the live audio chain of scripts/app/main.gd
 # frame by frame at 60 fps: sim.step -> push_flow(take_blowdown) / push_intake_flow -> gate fade
 # (SOUND_FADE_TIME 0.05 s) -> clear_pending at gate 0 -> EngineSound._process consumption.
-# The audio thread + generator buffer are emulated deterministically: the buffer (0.25 s) drains at
-# 44100 frames/s of wall time; _process refills min(room, MAX_BLOCK=2048) per frame. The 4 ms time
-# budget is assumed not to cut (desktop, native convolver); the probe measures render cost to check.
-#
+# Emulate a steady 60 Hz consumer with the desktop startup reserve.
 # Method: tag the cumulative blowdown sample count G at the frame the sim first fires after the
 # restart (sim.running false->true). The audio "hears" that fire when cumulative consumption C
 # reaches G. Lag = (t_consume - t_fire_sim). Queue lag at fire = (G - C)/44100. Buffer fill adds
@@ -18,16 +15,10 @@ extends SceneTree
 const FPS := 60.0
 const DT := 1.0 / FPS
 const RATE := 44100.0
-const BUFFER_S := 0.25
-const MAX_BLOCK := 2048
+const BUFFER_S := EngineSound.BUFFER_SECONDS
+const MAX_BLOCK := EngineSound.MAX_BLOCK
 const FADE := 0.05 # main.gd SOUND_FADE_TIME
 const HOLD_S := 2.0
-# One audio render callback (EngineSound._process mixes in 512-sample chunks). The
-# acceptance target "audio follows first fire within the audio-callback period" is
-# about the render QUEUE picking up the fired pulse, not the speaker output: the
-# generator buffer (buffer_length 0.25 s) adds a fixed DAC playback latency that is
-# present in normal running too and is NOT the stall bug. The bug is the stale
-# backlog queued AHEAD of the first fire, measured by queue lag at fire (fire_q).
 const CB_MS := 512.0 / RATE * 1000.0
 
 var _fails := 0
@@ -55,19 +46,15 @@ func _frame(sim: EngineSim, sound: EngineSound, spec: EngineSpec, st: Dictionary
 	st.t += DT
 	sound.rpm = sim.rpm
 	sound.drive.update_from(sim, spec, throttle)
-	sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
-	var flow: PackedFloat32Array
-	if sim.uses_pipe_sound():
-		flow = sim.exhaust.take_flow()
-	else:
-		flow = sim.take_blowdown()
+	var flow := sim.take_blowdown()
+	var pending := sound.exh.pending()
 	sound.push_flow(flow)
 	var iflow := sim.take_intake_flow()
 	sound.push_intake_flow(iflow)
-	st.gen += flow.size()
+	st.gen += sound.exh.pending() - pending
 	st.igen += iflow.size()
 	# main.gd gate order: push first, then gate, then pause state
-	var gate_target := 1.0 if sim.rpm > 1.0 else 0.0
+	var gate_target := 1.0 if sim.rpm > 1.0 or sim.last_starter_held else 0.0
 	st.gate = move_toward(st.gate, gate_target, DT / FADE)
 	if st.gate <= 0.0:
 		if not st.cleared:
@@ -80,7 +67,7 @@ func _frame(sim: EngineSim, sound: EngineSound, spec: EngineSpec, st: Dictionary
 			st.consumed = 0
 			st.iconsumed = 0
 			st.fire_g = -1
-			st.fill = 0.0
+			st.fill = EngineSound.START_RESERVE
 	else:
 		st.cleared = false
 	var paused: bool = st.gate <= 0.0
@@ -90,7 +77,7 @@ func _frame(sim: EngineSim, sound: EngineSound, spec: EngineSpec, st: Dictionary
 		st.fill = maxf(st.fill - RATE * DT, 0.0)
 	if not paused:
 		# EngineSound._process: chunks of 512, wall-clock budget 4 ms (MAX_RENDER_USEC)
-		var room := int(BUFFER_S * RATE - st.fill)
+		var room := mini(sound.exh.pending(), mini(MAX_BLOCK, int(BUFFER_S * RATE - st.fill)))
 		var started := Time.get_ticks_usec()
 		var nchunks := 0
 		while room > 0:
@@ -132,7 +119,7 @@ func _frame(sim: EngineSim, sound: EngineSound, spec: EngineSpec, st: Dictionary
 
 func _new_state() -> Dictionary:
 	return {
-		t = 0.0, gate = 0.0, cleared = false, fill = 0.0,
+		t = 0.0, gate = 0.0, cleared = false, fill = float(EngineSound.START_RESERVE),
 		gen = 0, consumed = 0, igen = 0, iconsumed = 0,
 		q = 0, iq = 0, qmax = 0, cranking = false,
 		fire_g = -1, fire_t = -1.0, fire_q = 0, fire_fill = 0.0,
@@ -188,7 +175,7 @@ func _report(tag: String, st: Dictionary, crank_t: float, stall_t: float) -> voi
 		check(st.fire_audio_t >= 0.0, tag + ": audio reaches the first fire")
 		# The fix target: no stale backlog ahead of the first fire. Queue lag at fire
 		# must sit within one render callback. (Total heard-lag lag_ms additionally
-		# carries the fixed 0.25 s generator-buffer DAC latency, inherent to normal
+		# carries the generator reserve, inherent to normal
 		# running, so it is reported but not asserted here.)
 		check(queue_lag_ms >= 0.0 and queue_lag_ms <= CB_MS + 1.0, tag + ": first fire queued within one audio callback (queue lag %.1f ms, heard lag %.1f ms incl DAC)" % [queue_lag_ms, lag_ms])
 		check(st.qmax <= 2 * MAX_BLOCK, tag + ": no growing backlog (max queue %d samples)" % st.qmax)
@@ -201,8 +188,9 @@ func _run_bike(id: String) -> void:
 	sim.fuel.set_kind(spec.fuel)
 	sim.audio_enabled = true
 	var sound := EngineSound.new()
-	sound.setup(spec)
-	print("%s: native convolver %s, IR taps %d" % [id, "yes" if sound._conv != null else "NO (GDScript fallback)", sound._ir.size()])
+	var layout := ExhaustLayout.build(spec)
+	sim.set_audio_layout(layout, spec.cylinders)
+	sound.setup(spec, layout)
 	var st := _new_state()
 	# 1. normal start from rest (control path)
 	st.cranking = true # arm the first-fire marker

@@ -74,6 +74,10 @@ static func _samples(mi: MeshInstance3D) -> Array:
 
 static func _solid_of(mi: MeshInstance3D) -> Dictionary:
 	var name := str(mi.name)
+	if mi.has_meta("sheath_radius"):
+		return {"kind": "sheath", "name": name, "route": mi.get_meta("route"),
+			"radius": mi.get_meta("sheath_radius"), "inverse": mi.global_transform.affine_inverse(),
+			"box": mi.global_transform * mi.mesh.get_aabb()}
 	if mi.mesh is CylinderMesh:
 		# the cylinder as it is actually drawn: a flat-ended, possibly tapered tube. A capsule was used before, which is only
 		# right for a long thin tube - for a short fat one (the rear hub is 91 mm wide and 130 mm across) the hemispherical
@@ -94,6 +98,17 @@ static func _solid_of(mi: MeshInstance3D) -> Dictionary:
 # How deep a point sits inside a solid; 0 or less means it is outside.
 static func _inside(solid: Dictionary, point: Vector3) -> float:
 	match solid["kind"]:
+		"sheath":
+			var box: AABB = solid["box"]
+			if not box.has_point(point):
+				return -1.0
+			var local: Vector3 = solid["inverse"] * point
+			var route: PackedVector3Array = solid["route"]
+			var distance := INF
+			for i in route.size() - 1:
+				var nearest := Geometry3D.get_closest_point_to_segment(local, route[i], route[i + 1])
+				distance = minf(distance, local.distance_to(nearest))
+			return float(solid["radius"]) - distance
 		"cylinder":
 			# how deep inside a flat-ended, possibly tapered tube a point is: the nearer of the wall depth and the cap depth
 			var ab: Vector3 = solid["b"] - solid["a"]

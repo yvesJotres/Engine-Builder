@@ -128,12 +128,12 @@ static func learn_axes(pad: int) -> String:
 		note_axis(a, values[a])
 	var axis := pick_axis(values, throttle_axis, clutch_axis)
 	if axis >= 0:
-		throttle_axis = axis
+		throttle_axis = axis as JoyAxis
 		save_config()
 		return "throttle"
 	axis = pick_axis(values, clutch_axis, throttle_axis)
 	if axis >= 0:
-		clutch_axis = axis
+		clutch_axis = axis as JoyAxis
 		save_config()
 		return "clutch"
 	return ""
@@ -268,5 +268,5 @@ static func load_config() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG_PATH) != OK:
 		return
-	throttle_axis = int(cfg.get_value("pad", "throttle_axis", throttle_axis))
-	clutch_axis = int(cfg.get_value("pad", "clutch_axis", clutch_axis))
+	throttle_axis = int(cfg.get_value("pad", "throttle_axis", throttle_axis)) as JoyAxis
+	clutch_axis = int(cfg.get_value("pad", "clutch_axis", clutch_axis)) as JoyAxis

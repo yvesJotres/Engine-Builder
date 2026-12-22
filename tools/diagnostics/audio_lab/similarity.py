@@ -128,4 +128,5 @@ def main():
             print("  %-34s %-46s %5.0f%%" % (name, k, 100 * (row[k] - lo) / (hi - lo)))
 
 
-main()
+if __name__ == "__main__":
+    main()

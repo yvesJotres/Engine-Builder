@@ -1,6 +1,16 @@
 {
   "display_name": "Yamaha YZF-R1M (2015)",
   "geometry": {
+    "final_drive_chain_size": 525,
+    "front_sprocket_teeth": 16,
+    "rear_sprocket_teeth": 41,
+    "final_drive_chain_links": 114,
+    "fork_model": "inverted_fork",
+    "fork_tube_mm": 43,
+    "rake_deg": 24.0,
+    "trail_mm": 102,
+    "clutch_release_model": "cover_rack",
+    "clutch_spring_count": 3,
     "vehicle_mass_includes_rider": false,
     "throttle_bore_mm": 45.0,
     "throttle_count": 4,
@@ -55,6 +65,8 @@
     "exhaust_lift_mm": 8.8
   },
   "drivetrain": {
+      "frame_style": "deltabox",
+      "electrical_load_w": 220.0,
       "redline_rpm": 14600.0,
       "primary_ratio": 1.634,
       "final_drive": 2.563,
@@ -77,13 +89,14 @@
       "has_quickshifter": true,
       "quickshifter": true,
       "quickshifter_cut_time": 0.05,
-      "quickshifter_min_rpm": 4000.0
+      "quickshifter_down": false,
+      "quickshifter_min_rpm": 2000.0
     },
   "ecu": {
     "binary_path": ""
   },
   "metadata": {
-    "revision": 1,
+    "revision": 2,
     "source": "Yamaha 2015 Europe R1/R1M launch specifications and service manual; Yamaha 2016 kit manual STD cam centres; APE 2017 R1 valve data as a same-generation proxy. Remaining estimates originally from engine-sim yzf_r1.mr (MIT, Copyright 2022 Ange Yaghi)",
     "year": 2015,
     "region": "Europe",

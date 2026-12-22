@@ -60,7 +60,7 @@ static func build_runner(model: EngineModel, bank: Node3D, x: float, bore: float
 	_open_joint(bank, manifold_start, manifold_end, throttle_r + 0.04, stack_material, throttle_r * STACK_FLARE).name = "IntakeStack%d" % index
 	var stack_end := manifold_end
 	model._intake_mouths.append(xf * stack_end)
-	model._airbox_dir = dir
+	model.airbox_direction = dir
 	_tag_intake(bank, intake_mark)
 	var body := Node3D.new() # the Y axis runs along the flow
 	body.position = at
@@ -79,6 +79,18 @@ static func build_runner(model: EngineModel, bank: Node3D, x: float, bore: float
 	if index == 0:
 		model._throttle_local = xf * at
 		model._injector_local = model._injector_points[0]
+		var shaft_end := Vector3(0.0, 0.0, throttle_r * 1.70)
+		var actuator: MeshInstance3D
+		var cable_stop := shaft_end + Vector3(-0.09, body_length * 0.35, 0.0)
+		if model._spec.throttle_link_model == "ride_by_wire":
+			actuator = EngineModel._add_box(body, Vector3(0.19, 0.22, 0.14), shaft_end, rubber)
+			cable_stop = shaft_end + Vector3(-0.095, 0.036, 0.041)
+		else:
+			actuator = EngineModel._add_cyl(body, maxf(0.066, throttle_r * 0.68), 0.049, shaft_end, steel)
+			actuator.rotation.x = PI * 0.5
+			EngineModel._add_box(body, Vector3(0.15, 0.10, 0.085), cable_stop, alu).name = "CableStop"
+		actuator.name = "ThrottleActuator"
+		model._throttle_cable_local = xf * (body.transform * cable_stop)
 
 # A fuel rail along the nozzles, from one to the next, so the fuel reaches every injector.
 static func build_fuel_rail(model: EngineModel, mat: Material) -> void:
@@ -118,7 +130,7 @@ static func build_carburettor(model: EngineModel, bank: Node3D, x: float, bore: 
 	model._carb_feed_points.append(xf * (back + Vector3(0.0, -bore * 0.32, -0.12 - bore * 0.26)))
 	model._high_points.append(xf * (mouth + Vector3(0.0, bore * 0.4 + 0.1, 0.0)))
 	model._intake_mouths.append(xf * mouth)
-	model._airbox_dir = CARB_DIR
+	model.airbox_direction = CARB_DIR
 	model._airbox_gap = 0.3
 	# the rubber boot from the bell to the airbox, with ribs so it reads as a flexible hose
 	var rubber := EngineModel._mat(Color(0.05, 0.05, 0.05), 0.8)
@@ -131,11 +143,12 @@ static func build_carburettor(model: EngineModel, bank: Node3D, x: float, bore: 
 	if index == 0:
 		model._throttle_local = xf * neck
 		model._injector_local = xf * jet
+		model._throttle_cable_local = xf * (back + Vector3(0.0, bore * 0.39, -0.12))
 	_tag_intake(bank, intake_mark)
 
 # The reed valve: a cage you can see into, with three petals, each a thin plate hinged at the bottom of the cage and angled open
 # toward the carburettor. The petals sit in the crankcase passage, so the cage shows them.
-static func build_reed_block(model: EngineModel, bank: Node3D, x: float, bore: float, bottom: float) -> void:
+static func build_reed_block(_model: EngineModel, bank: Node3D, x: float, bore: float, bottom: float) -> void:
 	var intake_mark := bank.get_child_count()
 	var cage := EngineModel._mat(Color(0.08, 0.08, 0.09), 0.55, 0.45)
 	var petal := EngineModel._mat(Color(0.42, 0.44, 0.48), 0.35)
@@ -155,7 +168,7 @@ static func build_reed_block(model: EngineModel, bank: Node3D, x: float, bore: f
 # The airbox: a housing the stacks and the carburettor mouths breathe from. Its front wall sits over the mouths, the air runs
 # from a snorkel at its rear, through a paper element across the box, to the mouths. The housing is see-through, so the element
 # and the stacks show. Axis-aligned, so it stays clear of the tank and the frame.
-static func build_airbox(model: EngineModel, spec: EngineSpec, steel: Material) -> void:
+static func build_airbox(model: EngineModel, _spec: EngineSpec, steel: Material) -> void:
 	var intake_mark := model.get_child_count()
 	var mouth_centre := Vector3.ZERO
 	var lo := Vector3(INF, INF, INF)
@@ -164,7 +177,7 @@ static func build_airbox(model: EngineModel, spec: EngineSpec, steel: Material) 
 		mouth_centre += m / model._intake_mouths.size()
 		lo = lo.min(m)
 		hi = hi.max(m)
-	var back := signf(model._airbox_dir.z) if absf(model._airbox_dir.z) > 0.01 else -1.0 # the way the box lies from the mouths: back is -z for the runners
+	var back := signf(model.airbox_direction.z) if absf(model.airbox_direction.z) > 0.01 else -1.0 # the way the box lies from the mouths: back is -z for the runners
 	var width := maxf(0.9, hi.x - lo.x + 0.9)
 	var depth := 0.9
 	var height := 0.8

@@ -170,7 +170,7 @@ either sweep. Flag default ON verified restored after the override removal. Test
 
 | Model | Source in Code | Test | Reference Value | Status |
 |-------|----------------|------|-----------------|--------|
-| Finite-volume solver (HLLC?) | `gdextension/src/exhaust_gas.cpp` | ❌ none | Toro Ch.10; Sod test 1 | ❌ |
+| Finite-volume solver (MUSCL-Hancock, Rusanov flux) | `gdextension/src/exhaust_gas.cpp` | `pipe_geometry_test.gd`, `exhaust_native_test.gd` | Echo at joins, steps and open end against linear theory; see `exhaust_wave_validation.md` | 🟡 no Sod test |
 | Wave propagation (c + u) | `exhaust_gas.cpp` | ❌ none | Msallam 2000 eq.1-2 | ❌ |
 | Open-end reflection (Levine & Schwinger) | `exhaust_gas.cpp` | ❌ none | End correction 0.6133a; Silva 2009 fit | ❌ |
 | Junction merging/splitting | `exhaust_gas.cpp` | ❌ none | Benson Vol.1 §4.1; Blair §2.1-2.2 | ❌ |
@@ -284,7 +284,7 @@ legitimate levers (HRC-2024 cam events verified but not applicable to the 2020 b
 
 ## Notes on What Could Not Be Verified
 
-- **Exhaust FV solver (HLLC, WENO, RK3)** — no tests found in `gdextension/` or `tests/`. The solver exists in `exhaust_gas.cpp` but physics validation is absent.
+- **Exhaust FV solver (MUSCL-Hancock, Rusanov)** — wave echoes and delays are checked against linear theory (`pipe_geometry_test.gd`); shock-tube cases are not.
 - **Intake native (turbo, compressor map)** — `assets/compressor_maps/garrett_gtx3076r.json` exists but no test reads it.
 - **Two-stroke scavenging models** — perfect mixing vs displacement not benchmarked.
 - **Fuel film evaporation constants** — FILM_DEPOSIT=0.2, evap rate — no source cited.

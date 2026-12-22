@@ -11,6 +11,7 @@ extends SceneTree
 # Run: godot --headless --path . -s res://tests/integration/game/gear_clash_audio_test.gd
 
 const DT := 1.0 / 60.0
+const GearEventAudio := preload("res://scripts/app/gear_event_audio.gd")
 const PRESET := "honda_cbr250rr_mc14" # a non-QS street bike: the press goes straight to the dogs, no cut
 
 var _fails := 0
@@ -20,6 +21,13 @@ func check(ok: bool, msg: String) -> void:
 	print(("ok   " if ok else "FAIL ") + msg)
 	if not ok:
 		_fails += 1
+
+
+# A first-time clip builds on a worker thread and that one occurrence is dropped: build it before draining.
+func _warm(sim: EngineSim) -> void:
+	for ev in sim.gear.events:
+		while GearEventAudio.stream(ev) == null:
+			await process_frame
 
 
 func _init() -> void:
@@ -35,7 +43,7 @@ func _init() -> void:
 	main._sim = sim
 	sim.gear.gear_ratios = spec.gear_ratios
 	sim.gear.gear = 3 # engine stopped: the setter is ungated, so place the gear, then build the live state
-	sim.speed = 12.0
+	sim.speed = 25.0
 	var ratio3: float = spec.primary_ratio * float(spec.gear_ratios[2]) * spec.final_drive
 	sim.rpm = sim.speed / EngineSim.tire_radius_m(spec) * ratio3 * 60.0 / TAU
 	sim.running = true
@@ -46,7 +54,11 @@ func _init() -> void:
 	check(before_gear == 3 and sim.gearbox_load > 5.0,
 		"set up loaded: gear 3 at %.0f rpm, gearbox load %.1f N.m" % [sim.rpm, sim.gearbox_load])
 
-	# --- the press: lever hits while loaded, clutch out. The app must not veto; the dogs do. ---
+	main._throttle = 0.0 # throttle shut: the wedge lets go, the slider reaches the faster-spinning dogs
+	for frame in 30:
+		sim.step(DT, spec, 0.0, true, false, false, false, 1.0)
+
+	# --- the press: lever hits while coasting, clutch out. The app must not veto; the dogs do. ---
 	main._shift(false) # 3 -> 2; _shift runs _update_shift_request(0.0) once, like the first frame of the press
 	check(sim.gear.gear == 3, "the loaded downshift is refused and the gear stays put")
 	check(main._pending_shift == -1, "the request stays pending: the held lever keeps pressing the fork")
@@ -56,6 +68,7 @@ func _init() -> void:
 		float(bal.get("f_req", 0.0)), float(bal.get("f_avail", 0.0))])
 
 	# --- rider feedback: the clash sounds once, the toast warns, re-presses do not machine-gun. ---
+	await _warm(sim)
 	main.drain_gear_events()
 	check(main._dog_plays == 1, "the clash is played once on the press")
 	var voices: Array = main._dog.get_children()
@@ -69,7 +82,8 @@ func _init() -> void:
 		var mixed := amp * db_to_linear(float(voices[0].volume_db))
 		check(amp <= 0.891, "stream peak %.3f is inside the synth's 0.89 limit" % amp)
 		check(mixed < 0.5, "the voiced mix sits at %.3f: headroom over the running engine, no clipping" % mixed)
-	check(main._hud._toast_label.text == "DOGS LOADED: LEVER HELD", "the lever-feel toast shows the loaded dogs")
+	check(not main._hud._toast_label.text.contains("FAILED"), "no failure toast while the lever can still succeed")
+	check(main._hud.is_refusal("REVS MISMATCHED: SHIFT FAILED"), "a failed shift gets the phone's refusal style")
 	main._update_shift_request(DT) # the lever is still held: the fork re-presses and re-emits its clash
 	main.drain_gear_events()
 	check(main._dog_plays == 1, "a re-pressed clash inside the grind does not re-trigger (no machine-gun)")
@@ -81,6 +95,7 @@ func _init() -> void:
 	main._update_shift_request(DT)
 	check(sim.gear.gear == 2, "with the clutch pulled the held downshift engages")
 	check(main._pending_shift == 0, "the engaged shift completes and releases the request")
+	await _warm(sim)
 	main.drain_gear_events()
 	check(main._dog_plays >= 2, "the engagement click is heard (plays: %d)" % main._dog_plays)
 	var heard_refuse := false

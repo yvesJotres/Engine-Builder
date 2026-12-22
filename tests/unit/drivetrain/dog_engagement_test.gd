@@ -97,6 +97,21 @@ func _set_gear_raw(sim: EngineSim, g: int) -> void:
 	sim.gear.drain_events()
 
 
+func _blip_down(blip := true) -> EngineSim:
+	var sim := _fresh()
+	sim.last_spec.quickshifter = true
+	_set_gear_raw(sim, 3)
+	sim.speed = 45.0
+	sim.gearbox_input_omega = _target_omega(sim, 3)
+	sim.gearbox_load = -3.0
+	sim.clutch_engage = 1.0
+	sim.gear.gear = 2
+	if blip:
+		sim.ecu.trigger_quickshifter_downshift(sim.last_spec)
+	sim.gear.tick(1.0 / 60.0)
+	return sim
+
+
 func _target_omega(sim: EngineSim, g: int) -> float:
 	var spec: EngineSpec = sim.last_spec
 	return sim.speed / EngineSim.tire_radius_m(spec) * spec.final_drive * sim.gear.ratio_at(g)
@@ -108,7 +123,7 @@ func _model_wiring() -> void:
 	_set_gear_raw(sim, 2)
 	sim.speed = 20.0
 	sim.gearbox_input_omega = _target_omega(sim, 2) # matched to 2nd, far below 1st -> big negative slip
-	sim.gearbox_load = 25.0
+	sim.gearbox_load = -5.0 # coasting: light enough that the slider unseats and reaches the target dogs
 	sim.clutch_engage = 1.0
 	sim.gear.gear = 1
 	check(sim.gear.gear == 2, "loaded downshift refuses: gear stays 2")
@@ -116,6 +131,18 @@ func _model_wiring() -> void:
 	check(not sim.gear.engagement_state()["engages"], "engagement_state observes the refusal")
 	var ev := sim.gear.drain_events()
 	check(ev.size() == 1 and ev[0]["type"] == "clash", "refusal emits a clash transient")
+
+	# (a2) Under drive the wedge holds the slider: it never reaches the target dogs, so no clash. The dogs carry
+	# crank torque times the primary reduction.
+	sim.gearbox_load = 25.0
+	sim.gear.gear = 1
+	ev = sim.gear.drain_events()
+	check(ev.size() == 1 and ev[0]["type"] == "held", "a wedged slider emits held, not clash")
+	check(near(ev[0]["torque_nm"], 25.0 * sim.last_spec.primary_ratio, 1e-4), "dog torque is at the mainshaft")
+	sim.gearbox_load = -5.0
+	sim.gear.tick(1.0 / 60.0)
+	ev = sim.gear.drain_events()
+	check(ev.size() == 1 and ev[0]["type"] == "clash", "unloading lets the slider hit the mismatched dogs")
 
 	# (b) The SAME attempt completes when the clutch is pulled (through-torque and clash collapse).
 	sim.gearbox_load = 0.0
@@ -169,6 +196,29 @@ func _model_wiring() -> void:
 		sim.gear.tick(1.0 / 60.0)
 	check(sim.gear.gear == 2 and sim.gear.attempt_target() == -1, "held refusal times out, gear unchanged")
 	check(sim.gear.drain_events()[-1]["type"] == "refuse", "timeout emits a refuse event")
+
+	# Auto-blip downshift: the slider waits in the gap so the blip can bring the input shaft up, then takes the gear.
+	sim = _blip_down()
+	check(sim.gear.gear == 0 and sim.gear.label() == "-", "a blipped downshift leaves the old gear and shows -")
+	sim.gearbox_input_omega = _target_omega(sim, 2)
+	sim.gear.tick(1.0 / 60.0)
+	ev = sim.gear.drain_events()
+	check(sim.gear.gear == 2 and ev[-1]["type"] == "engage" and ev[-1]["from"] == 3, "matched revs engage 2nd from 3rd")
+	sim = _blip_down()
+	for i in 40:
+		sim.gear.tick(1.0 / 60.0)
+	check(sim.gear.gear == 3 and sim.gear.label() == "3", "never matched: back in the old gear, not left in neutral")
+	sim = _blip_down()
+	sim.gear.gear = 2
+	for i in 40:
+		sim.gear.tick(1.0 / 60.0)
+	check(sim.gear.gear == 3, "a second press in the gap does not strand the box in neutral")
+	sim = _blip_down()
+	sim.running = false
+	sim.gear.tick(1.0 / 60.0)
+	check(sim.gear.gear == 3, "a stall in the gap does not strand the box in neutral")
+	sim = _blip_down(false)
+	check(sim.gear.gear == 3, "without a blip the slider stays in the old gear")
 
 	# Legacy bypass reproduces the old unconditional engagement (before/after evidence).
 	sim = _fresh()

@@ -15,12 +15,32 @@ var _panel: DashPanel
 var _cluster: Control
 var _toast: PanelContainer
 var _toast_label: Label
+var _toast_box: StyleBoxFlat
+var _refusal_box: StyleBoxFlat
 var _toast_time := 0.0 # seconds left to show the message
 var mode := 0
 var style := 0 # Cluster.Style: 0 dial, 1 bar, 2 twin; a phone always gets the compact strip, its slot between the pads is narrow
 var trip_km := 0.0
 var trip_litres := 0.0
 var _compact := false
+
+# t_80a0f8c9 (the STARTER pad that looked dead on the A56): on a handset an interlock refusal is the only
+# answer a pad press ever gets, and the desktop toast is ~1.5 mm of glyph on the 1671x771 phone canvas.
+# A refusal is copy that says NO (main.gd:729-732 and kin), so on the phone it is drawn bigger, in the kill
+# colour, with a longer hold. The desktop toast stays byte-identical: every branch below keys off _compact.
+# The list keys on the game's refusal copy; a new refusal message must read as one or it is added here.
+const FLASH_FS := 16
+const PHONE_FLASH_FS := 24 # 33.6 physical px on the A56 (~2.2 mm), legible at a glance
+const HOLD := 2.0 # the toast's normal hold, desktop and phone alike
+const PHONE_REFUSAL_HOLD := 3.0 # a held pad re-flashes; this is the tail after the finger lifts
+const REFUSAL_KEYS := ["IGNITION IS OFF", "PULL CLUTCH", "ENGINE STALLED", "BLOCKED", "SHIFT FAILED", "TOO FAST"]
+
+
+static func is_refusal(text: String) -> bool:
+	for key in REFUSAL_KEYS:
+		if text.contains(key):
+			return true
+	return false
 
 
 func set_mode(index: int) -> void:
@@ -105,6 +125,10 @@ func _build_toast() -> void:
 	var box := UiTheme.plate(UiTheme.R_CTL, 18, 8)
 	box.set_border_width_all(1)
 	box.border_color = UiTheme.EDGE # a boundary you can see; the underline stays the tabs' grammar (F16), so none here
+	_toast_box = box
+	_refusal_box = box.duplicate() # t_80a0f8c9: the same plate, ringed in the kill red — a refusal reads as a NO
+	_refusal_box.border_color = UiTheme.KILL
+	_refusal_box.set_border_width_all(2)
 	_toast.add_theme_stylebox_override("panel", box)
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -113,7 +137,7 @@ func _build_toast() -> void:
 	_toast.visible = false
 	_toast_label = Label.new()
 	_toast_label.add_theme_font_override("font", UiTheme.font(UiTheme.Face.UI, 600))
-	_toast_label.add_theme_font_size_override("font_size", 16)
+	_toast_label.add_theme_font_size_override("font_size", FLASH_FS)
 	_toast.add_child(_toast_label)
 	add_child(_toast)
 
@@ -122,7 +146,7 @@ func _process(delta: float) -> void:
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast.visible = _toast_time > 0.0 and mode != 2 and not _paused
-	_cluster.flash_phase = Time.get_ticks_msec() / 90 % 2 == 1
+	_cluster.flash_phase = Time.get_ticks_msec() % 180 >= 90
 
 
 # F22: paused is not a live screen: the toast is hidden while the pause menu is up (main.gd hides the perf strip).
@@ -138,7 +162,15 @@ var _paused := false
 func flash(text: String) -> void:
 	_panel.flash(text)
 	_toast_label.text = text
-	_toast_time = 2.0
+	var refusal := _compact and is_refusal(text) # t_80a0f8c9: only the phone grows the refusal; desktop is untouched
+	_toast_label.add_theme_font_size_override("font_size", PHONE_FLASH_FS if _compact else FLASH_FS)
+	if refusal:
+		_toast_label.add_theme_color_override("font_color", UiTheme.KILL_TEXT)
+		_toast.add_theme_stylebox_override("panel", _refusal_box)
+	else:
+		_toast_label.remove_theme_color_override("font_color")
+		_toast.add_theme_stylebox_override("panel", _toast_box)
+	_toast_time = PHONE_REFUSAL_HOLD if refusal else HOLD
 	_toast.visible = mode != 2 and not _paused
 
 
@@ -208,7 +240,7 @@ func _lamps(spec: EngineSpec) -> Array:
 
 
 # The twin's speed gauge ends at the next 40 km/h above the top-gear speed at the redline.
-func _speed_scale(sim: EngineSim, spec: EngineSpec) -> float:
+func _speed_scale(_sim: EngineSim, spec: EngineSpec) -> float:
 	var ratios: Array = spec.gear_ratios
 	if ratios.is_empty():
 		return 240.0

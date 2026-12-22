@@ -73,7 +73,7 @@ follow-up; the guard is kept because it is harmless (multiplies by 1+0), parity-
 
 `ccv_gain` is the one calibrated constant (0.6 shipped); the same gain runs every preset, and the residual/flame-speed
 terms make the dispersion larger at idle (high residual) and smaller at warm wide-open throttle (low residual, fast
-flame) — the correct physical trend. The mean burn-duration law `burn_duration_deg(rpm)` is unchanged; only its
+flame) — the correct physical trend. The mean burn-duration law `burn_duration_deg(rpm)` is unchanged by this model (since 2026-12-21 it is also multiplied by `Cylinder.burn_scale` for temperature, pressure and dilution); only its
 cycle-to-cycle scatter is added. The exhaust radiation model and the measured IRs are untouched (gap 1 / pass 2).
 
 ## Where it lives
@@ -82,11 +82,11 @@ cycle-to-cycle scatter is added. The exhaust radiation model and the measured IR
   `CCV_GAMMA`, `CCV_STRETCH_MAX`, `CCV_GL_T/W`; public `ccv_gain`, `ccv_seed`; `_ccv_next_u()` (xorshift32),
   `_ccv_draw()` (sigma + cap + bounded draw), `_ccv_work_derivs()`, `_ccv_mean_stretch()`. The draw runs in
   `_fuel_charge` for a firing cycle; the factor multiplies `burn_deg` in `_advance_gd`. State slots
-  `S_CCV_STATE = 150`, `S_CCV_FACTOR = 151`, `S_CCV_SIGMA = 152` (`STATE_SIZE = 153`); config slot `ccv_gain`
+  `S_CCV_STATE = 150`, `S_CCV_FACTOR = 151`, `S_CCV_SIGMA = 152` (`STATE_SIZE` was 153 then, 156 now); config slot `ccv_gain`
   (index 31, `CONFIG_SIZE = 32`). Packed/unpacked in `_advance_native`.
 - `cylinder_kernel.cpp`: twin constants, `flame_speed_m_s` (ported so sigma is identical), `ccv_next_u32`,
   `ccv_draw`, `ccv_work_derivs`, `ccv_mean_stretch`; the draw runs in `fuel_charge`, the factor multiplies `burn_deg`
-  in `advance`. `S_CCV_STATE/S_CCV_FACTOR/S_CCV_SIGMA` in `cylinder_kernel.h` (`S_SIZE = 153`), `C_CCV_GAIN` (`C_SIZE = 32`).
+  in `advance`. `S_CCV_STATE/S_CCV_FACTOR/S_CCV_SIGMA` in `cylinder_kernel.h` (`S_SIZE` was 153 then, 156 now), `C_CCV_GAIN` (`C_SIZE = 32`).
 - Native eligibility: the GD path falls back to script unless the loaded library reports `config_size >= 32` and
   `state_size >= 153` (or `ccv_gain <= 0`), so an old DLL never silently desyncs the dispersion.
 

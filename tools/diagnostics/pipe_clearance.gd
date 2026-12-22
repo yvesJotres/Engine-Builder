@@ -47,7 +47,7 @@ func _init() -> void:
 			var nb := int(b.pts.size() * 0.7) if share else b.pts.size()
 			for ka in na:
 				for kb in nb:
-					var gap := a.pts[ka].distance_to(b.pts[kb]) - a.radii[ka] - b.radii[kb]
+					var gap := a.pts[ka].distance_to(b.pts[kb]) - a.outer_radii()[ka] - b.outer_radii()[kb]
 					if gap < worst:
 						worst = gap
 						who = "%s / %s at a=%s b=%s ka=%d/%d" % [a.name, b.name, a.pts[ka], b.pts[kb], ka, a.pts.size()]

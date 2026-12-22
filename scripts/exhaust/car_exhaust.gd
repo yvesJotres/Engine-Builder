@@ -3,15 +3,18 @@ extends RefCounted
 
 # A car's exhaust. The bike's route ends at a muffler beside the rear tyre; a car's runs under the floor to the rear. It is routed in
 # the car's own frame (forward +z, up +y), one chain per bank (or one chain for an inline engine), then moved into the scene with
-# the car's transform. Each chain: a primary from every port, down outside the engine cradle and rearward along the floor, a collector,
-# a catalytic converter, a mid pipe and a muffler with its tailpipe behind the rear axle. A bank of more than four cylinders merges
-# in groups of four first (secondary pipes), as the bike's 4-2-1 does.
+# the car's transform. Each chain: a primary from every port, out and down into a lane of its own, rearward along the floor, a
+# collector, a catalytic converter, a mid pipe and a muffler with its tailpipe behind the rear axle. A bank of more than four
+# cylinders merges as two equal halves first (secondary pipes): an inline six is its front three and its rear three.
+# Layout from photos of real systems: docs/exhaust_references.md.
 # The drawn layout is the one the sound uses, so a car's route changes its sound. Sizes are the bike's, with the muffler scaled up
 # (a car's silencer holds several times a bike's volume; the factors are estimates).
 
 const MUFFLER_R_SCALE := 1.5
 const MUFFLER_LEN_SCALE := 1.3
 const GROUP := 4 # primaries per collector
+const LANE_GAP := 0.08 # 8 mm between neighbouring runners
+const MERGE := 2.8 # run length per unit of sideways move into a merge: about 20 degrees
 
 
 static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vector3], car: CarModel) -> ExhaustLayout:
@@ -24,9 +27,17 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 	var radius := spec.header_primary_mm * 0.005 if spec.header_primary_mm > 0.0 else ExhaustLayout.PRIMARY_R
 	var secondary_r := clampf(radius * (ExhaustLayout.SECONDARY_R / ExhaustLayout.PRIMARY_R), 0.09, 0.30)
 	var collector_r := clampf(radius * (ExhaustLayout.COLLECTOR_R / ExhaustLayout.PRIMARY_R), 0.10, 0.32)
-	var muffler_r := ExhaustLayout.MUFFLER_R * MUFFLER_R_SCALE
-	var muffler_len := ExhaustLayout.MUFFLER_LEN * MUFFLER_LEN_SCALE
+	var style := spec.muffler_style if ExhaustLayout.CANS.has(spec.muffler_style) else "stock"
+	var muffler_r: float = ExhaustLayout.CANS[style][1] * (1.0 if style == "none" else MUFFLER_R_SCALE)
+	var muffler_len: float = ExhaustLayout.CANS[style][0] * MUFFLER_LEN_SCALE
 	var back := Vector3(0.0, 0.0, -1.0)
+	if spec.collector_mm > 0.0:
+		collector_r = spec.collector_mm * 0.005
+	if spec.muffler_diameter_mm > 0.0:
+		muffler_r = spec.muffler_diameter_mm * 0.005
+	if spec.muffler_length_mm > 0.0:
+		muffler_len = spec.muffler_length_mm * Units.MM_TO_SCENE
+	var cat_len := spec.catalyst_length_mm * Units.MM_TO_SCENE if spec.catalyst_length_mm > 0.0 else 1.55
 
 	# the ports in the car's frame, grouped by side
 	var local: Array[Vector3] = []
@@ -48,84 +59,100 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 	for chain in chains:
 		var s: int = chain[0]
 		var idx: Array = chain[1].duplicate()
-		idx.sort_custom(func(a, b): return local[a].z < local[b].z) # rear-most first
+		# rear-most first and innermost: a runner from further forward passes outboard of every drop behind it
+		idx.sort_custom(func(a, b): return local[a].z < local[b].z if not is_equal_approx(local[a].z, local[b].z) else local[a].y < local[b].y)
 		var rear_z: float = local[idx[0]].z
 		var chunks: Array = []
+		var size := ceili(float(idx.size()) / ceili(float(idx.size()) / GROUP))
 		var k := 0
 		while k < idx.size():
-			chunks.append(idx.slice(k, k + GROUP))
-			k += GROUP
-		var merge_z := rear_z - 1.2
+			chunks.append(idx.slice(k, k + size))
+			k += size
+		var pitch := 2.0 * radius + LANE_GAP
+		var bend := maxf(3.0 * radius, 0.6)
+		# the run back past the rear axle stays inboard of the tyre's inner face, however many lanes the bank has
+		var inboard := (spec.rear_track_mm - spec.rear_tire_width_mm) * 0.5 * Units.MM_TO_SCENE - maxf(muffler_r, ExhaustLayout.CAT_R) - 2.0 * LANE_GAP
+		var mid_x: float = s * minf(lane + 0.5 * pitch * (idx.size() - 1), inboard)
+		var meet_z := rear_z - 1.2 - MERGE * 0.5 * pitch * (size - 1)
+		var merge_z := meet_z - (MERGE * 0.5 * pitch * (idx.size() - size) if chunks.size() > 1 else 0.0)
+		merge_z -= spec.collector_back_mm * Units.MM_TO_SCENE
 		var secondaries: Array[int] = []
+		var slot := 0
 		for ci in chunks.size():
 			var chunk: Array = chunks[ci]
-			var chunk_rear: float = local[chunk[0]].z
-			var meet := Vector3(s * lane, low_y, chunk_rear - 1.0)
+			var meet_x: float = s * (lane + pitch * (slot + 0.5 * (chunk.size() - 1)))
+			var meet := Vector3(meet_x, low_y, meet_z if chunks.size() > 1 else merge_z)
+			# a half whose lanes end outboard of a rear tyre merges further forward, to be back inboard before the tyre starts
+			var limit := (spec.rear_track_mm - spec.rear_tire_width_mm) * 0.5 * Units.MM_TO_SCENE - secondary_r - 2.0 * LANE_GAP
+			var tyre_front := car.rear_axle.z + spec.wheel_radius_m * ExhaustLayout.M + 0.1
+			var outboard := chunks.size() > 1 and absf(meet_x) > limit
+			if outboard:
+				meet.z = maxf(meet.z, tyre_front + 1.4 * (absf(meet_x) - limit)) # about 35 degrees inward
 			var feeders: Array[int] = []
 			for j in chunk.size():
 				var pi: int = chunk[j]
 				var p := local[pi]
-				var lane_x := s * (lane + 0.5 * j)
+				var lane_x := s * (lane + pitch * (slot + j))
 				var out := local_dir[pi].normalized() if local_dir[pi] != Vector3.ZERO else Vector3(s, -0.3, 0.0).normalized()
-				var ctrl := [
+				var way: Array = [
 					p,
-					p + out * 0.3,
-					Vector3(lane_x, p.y - 0.6, p.z),
-					Vector3(lane_x, low_y + 0.1, p.z - 0.4),
-					Vector3(lane_x, low_y, meet.z + 0.8),
+					p + out * 0.45,
+					Vector3(lane_x, low_y, p.z), # down in its own port's plane, so it misses the next drop
+					Vector3(lane_x, low_y, meet.z + 0.3 + MERGE * 0.5 * pitch * (chunk.size() - 1)), # all turn in at one station, so none crosses another
 					meet,
 				]
-				var pipe := ExhaustLayout._pipe("primary %d" % (pi + 1), "primary", _to_scene(ExhaustLayout._spline(ctrl), xf), radius)
+				var pipe := ExhaustLayout._pipe("primary %d" % (pi + 1), "primary", _to_scene(ExhaustLayout._route(way, bend), xf), radius)
 				pipe.cyl = pi
 				feeders.append(pipes_out.size())
 				pipes_out.append(pipe)
+			slot += chunk.size()
 			if chunks.size() > 1:
-				# this chunk's own collector pipe, running rearward to the bank's merge point
-				var sec := ExhaustLayout._pipe("secondary %d" % (ci + 1), "secondary", _to_scene(PackedVector3Array([meet, Vector3(s * lane, low_y, merge_z)]), xf), secondary_r)
+				# this half's collector pipe, running rearward into the bank's merge point
+				var sec_way: Array = [meet, meet + back * 0.5, Vector3(mid_x, low_y, merge_z)]
+				if outboard:
+					sec_way = [meet, meet + back * 0.2, Vector3(s * limit, low_y + 2.0 * (secondary_r + LANE_GAP), tyre_front), Vector3(mid_x, low_y, merge_z)] # over the inner half's merge
+				var sec := ExhaustLayout._pipe("secondary %d" % (ci + 1), "secondary", _to_scene(ExhaustLayout._route(sec_way, bend), xf), secondary_r)
 				sec.feeders = feeders
 				secondaries.append(pipes_out.size())
 				pipes_out.append(sec)
 			else:
 				secondaries = feeders
-		var c0 := Vector3(s * lane, low_y, merge_z)
+		var c0 := Vector3(mid_x, low_y, merge_z)
 		var collector := ExhaustLayout._pipe("collector", "collector", _to_scene(PackedVector3Array([c0, c0 + back * 0.7]), xf), collector_r)
 		collector.feeders = secondaries
 		var collector_index := pipes_out.size()
 		pipes_out.append(collector)
 		var cat_start := c0 + back * 0.7
-		var cat := ExhaustLayout._axial("catalyst", "catalyst", cat_start, back, [0.0, 0.25, 0.3, 1.25, 1.3, 1.55],
-				[collector_r, ExhaustLayout.CAT_R, ExhaustLayout.CAT_R, ExhaustLayout.CAT_R, ExhaustLayout.CAT_R, collector_r])
-		cat.loss = ExhaustLayout.CAT_LOSS
-		cat.feeders = [collector_index]
-		var cat_end := cat_start + back * 1.55
-		cat.pts = _to_scene(cat.pts, xf)
-		var cat_index := pipes_out.size()
-		pipes_out.append(cat)
+		var cat_end := cat_start + back * cat_len
+		var mid_feeder := collector_index
+		var mid_way: Array = [cat_end]
+		if spec.catalytic_converter:
+			var cat := ExhaustLayout._axial("catalyst", "catalyst", cat_start, back, [0.0, 0.25 * cat_len / 1.55, 0.3 * cat_len / 1.55, 1.25 * cat_len / 1.55, 1.3 * cat_len / 1.55, cat_len],
+					[collector_r, ExhaustLayout.CAT_R, ExhaustLayout.CAT_R, ExhaustLayout.CAT_R, ExhaustLayout.CAT_R, collector_r])
+			cat.loss = ExhaustLayout.CAT_LOSS
+			cat.channel_m = ExhaustLayout.CAT_CHANNEL_M
+			cat.feeders = [collector_index]
+			cat.pts = _to_scene(cat.pts, xf)
+			mid_feeder = pipes_out.size()
+			pipes_out.append(cat)
+		else:
+			mid_way = [cat_start, cat_end] # deleted: the mid pipe runs straight on over the same distance
 		# the muffler sits behind the rear axle, rising a little toward the back
 		var dir := Vector3(0.0, ExhaustLayout.MUFFLER_RISE, -1.0).normalized()
-		var m0 := Vector3(s * lane, low_y + 0.3, minf(car.rear_axle.z - 2.5, cat_end.z - 1.2))
-		var mid := ExhaustLayout._pipe("mid pipe", "mid", _to_scene(ExhaustLayout._spline([
-			cat_end,
-			cat_end + back * 0.3,
-			Vector3(s * lane, low_y + 0.08, lerpf(cat_end.z, m0.z, 0.55)),
-			m0 - dir * 0.5,
-			m0,
-		]), xf), collector_r)
-		mid.feeders = [cat_index]
+		var m0 := Vector3(mid_x, low_y + 0.3, minf(car.rear_axle.z - 2.5, cat_end.z - 1.2))
+		var run := minf(1.5, (cat_end.z - m0.z) * 0.4)
+		var mid := ExhaustLayout._pipe("mid pipe", "mid", _to_scene(ExhaustLayout._route(
+				mid_way + [cat_end + back * run, m0 - dir * run, m0], 2.0), xf), collector_r)
+		mid.feeders = [mid_feeder]
 		var mid_index := pipes_out.size()
 		pipes_out.append(mid)
-		var muffler := ExhaustLayout._axial("muffler", "muffler", m0, dir, [0.0, 0.4, 0.42, muffler_len - 0.42, muffler_len - 0.4, muffler_len],
-				[collector_r, muffler_r, muffler_r, muffler_r, muffler_r, ExhaustLayout.MUFFLER_OUTLET])
-		muffler.loss = ExhaustLayout.MUFFLER_LOSS
-		muffler.feeders = [mid_index]
-		muffler.pts = _to_scene(muffler.pts, xf)
-		var muffler_index := pipes_out.size()
-		pipes_out.append(muffler)
-		var tail := ExhaustLayout._axial("tailpipe", "tail", m0 + dir * (muffler_len - ExhaustLayout.TAIL_RECESS), dir,
-				[0.0, ExhaustLayout.TAIL_RECESS + ExhaustLayout.TAIL_LEN], [ExhaustLayout.TAIL_R, ExhaustLayout.TAIL_R])
-		tail.feeders = [muffler_index]
-		tail.pts = _to_scene(tail.pts, xf)
-		pipes_out.append(tail)
+		var can := ExhaustLayout._can_and_tail(style, m0, dir, collector_r, muffler_r, muffler_len, ExhaustLayout.tail_radius(spec))
+		var feeder := mid_index
+		for piece in can:
+			piece.feeders = [feeder]
+			piece.pts = _to_scene(piece.pts, xf)
+			feeder = pipes_out.size()
+			pipes_out.append(piece)
 	# every feeder index was taken from the running list, so it already points into the finished layout
 	for pipe in pipes_out:
 		layout.pipes.append(pipe)

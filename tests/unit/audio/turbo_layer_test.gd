@@ -87,6 +87,28 @@ func lift_sequence(layer: SoundLayer) -> Array:
 	return [pre, post, second]
 
 
+func flutter_spec(type: String, pressure_ratio: float) -> EngineSpec:
+	var s := EngineSpec.new()
+	s.wastegate_type = type
+	s.wastegate_pressure_ratio = pressure_ratio
+	return s
+
+
+# Renders 1 s with a fresh layer configured from spec. Same seed everywhere, so two renders differ only by the chirps.
+func render_with(spec: EngineSpec, boost: float) -> PackedFloat32Array:
+	var layer: SoundLayer = LAYER.new()
+	layer.configure(spec)
+	return render(layer, 1.0, ctx(6000.0, 0.5, boost, true, true))
+
+
+func diff_rms(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
+	var d := PackedFloat32Array()
+	d.resize(a.size())
+	for i in a.size():
+		d[i] = a[i] - b[i]
+	return rms(d)
+
+
 func _init() -> void:
 	# 1. silent when it should be
 	var off: SoundLayer = LAYER.new()
@@ -122,6 +144,15 @@ func _init() -> void:
 	var second_seg: PackedFloat32Array = seqs[2]
 	check(rms(post_seg) > rms(pre_seg), "rms after the lift %f is above before %f" % [rms(post_seg), rms(pre_seg)])
 	check(rms(second_seg) < rms(post_seg), "a second lift adds no burst: %f is below %f" % [rms(second_seg), rms(post_seg)])
+
+	# 4b. the wastegate flutters only above the engine's own pressure ratio; wastegate type none never flutters
+	var no_wg := render_with(flutter_spec("none", 0.0), 3.0)
+	var capped := render_with(flutter_spec("internal", 3.5), 3.0)
+	check(diff_rms(capped, no_wg) < 1e-6, "wastegate at 3.5 gives no chirps at boost 3.0, got %s" % str(diff_rms(capped, no_wg)))
+	check(diff_rms(capped, render_with(flutter_spec("internal", 1.8), 3.0)) > 5e-4, "wastegate at 1.8 chirps at boost 3.0 where 3.5 does not")
+	var low_no_wg := render_with(flutter_spec("none", 0.0), 2.2)
+	var low_wg := render_with(flutter_spec("internal", 1.8), 2.2)
+	check(diff_rms(low_wg, low_no_wg) > 5e-4, "wastegate at 1.8 chirps at boost 2.2, got %s" % str(diff_rms(low_wg, low_no_wg)))
 
 	# 5. repeatable: two fresh instances give identical output
 	var a: SoundLayer = LAYER.new()

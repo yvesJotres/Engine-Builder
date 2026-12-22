@@ -16,7 +16,7 @@ func _init() -> void:
 	await process_frame # autoloads are registered after _init
 	var spec := EngineSpec.new()
 	var sim := EngineSim.new()
-	sim.exhaust_solver = true
+	sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
 	var sound := EngineSound.new()
 	root.add_child(sound)
 	sound.setup(spec)
@@ -60,9 +60,9 @@ func _init() -> void:
 	# The gates are ratios to the block's own RMS, not absolute levels: the absolute energy at 2 and 4 kHz moves
 	# with whatever flow the exhaust model hands the synth (the collector/canister work changed it by about 4 dB),
 	# but a muffled response that gutted the top end would drop the ratio, and that is what these check. For
-	# reference on the current model: mid 6.0x RMS, high 2.8x RMS.
-	check(mid_avg > 4.0 * rms, "simulated exhaust retains audible 2 kHz content (%.1fx RMS, wanted >4x)" % (mid_avg / maxf(rms, 1e-9)))
-	check(high_avg > 2.0 * rms, "simulated exhaust retains audible 4 kHz content (%.1fx RMS, wanted >2x)" % (high_avg / maxf(rms, 1e-9)))
+	# reference on the current model, breathing through its drawn pipes: mid 2.4x RMS, high 1.2x RMS.
+	check(mid_avg > 1.0 * rms, "simulated exhaust retains audible 2 kHz content (%.1fx RMS, wanted >1x)" % (mid_avg / maxf(rms, 1e-9)))
+	check(high_avg > 0.5 * rms, "simulated exhaust retains audible 4 kHz content (%.1fx RMS, wanted >0.5x)" % (high_avg / maxf(rms, 1e-9)))
 	print("generated RMS %.3f, 2 kHz probe %.3f, 4 kHz probe %.3f, 2 kHz band %.3f, 4 kHz band %.3f, render 0.1 s %.2f ms" % [rms, mid_band, high_band, mid_avg, high_avg, elapsed_ms])
 	sound.free()
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))

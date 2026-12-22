@@ -121,7 +121,7 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 	var f := c.rpm / maxf(c.primary_ratio, 0.5) / 60.0 * _gearbox_teeth
 	while f >= 18000.0: # halve it, the tone is inaudible up there and only wastes the mix
 		f *= 0.5
-	var whine_target := WHINE_GAIN * c.clutch_engage * (0.35 + 0.65 * c.load) if c.gear > 0 else 0.0
+	var whine_target := WHINE_GAIN * c.clutch_engage * (0.35 + 0.65 * c.engine_load) if c.gear > 0 else 0.0
 	# a dry clutch rattles only when it is not carrying drive: in neutral, or open at idle.
 	# A wet clutch, as on the ZX25R and most production bikes, does not make this sound.
 	var rattle := _dry_clutch and (c.gear == 0 or c.clutch_engage < 0.3) and c.rpm < RATTLE_RPM

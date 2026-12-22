@@ -9,42 +9,36 @@ const OilPressure = preload("res://scripts/sim/oil_pressure.gd")
 # Crank speed comes from torque balance; the clutch joins the crank to the bike through
 # the gear and final drive; the brake and road resistance slow the bike.
 
-const FRICTION_BASE := 0.18 # N·m, rings, valve train and oil shear (pumping loss is in the cylinder model)
-const MAIN_BEARING_FRICTION := 0.01 # N·m per main bearing, two bearings, estimate
-const BALANCER_FRICTION := 0.005 # N·m, balancer shaft bearings and gear, estimate
-const FRICTION_PER_CYLINDER := 0.1 # N·m per cylinder at a 57.3 mm bore (the CBR150R), piston rings and bores; estimate, see the friction note in the plan
-const FRICTION_PER_RPM := 0.00012 # N·m per rpm, bearings and oil shear: about 1.2 N·m at 7,000 rpm (about 1 bar FMEP for a 150 cc single), estimate
-const REITZ_FMEP_C := 0.25 # bar, constant part of FMEP; Reitz (2018) lecture, Chen–Flynn form
-const REITZ_PF := 0.005 # per bar of peak cylinder pressure; Reitz (2018)
-const REITZ_MPSF := 0.1 # bar per (m/s) of mean piston speed; Reitz (2018), unit decided by the offline check (docs/engine_physics/09)
-const FMEP_CONST_BAR := REITZ_FMEP_C
-const FMEP_PMAX_BAR := REITZ_PF
-const FMEP_MPS_BAR := REITZ_MPSF
+const FRICTION_BASE := 0.18 # NÂ·m, rings, valve train and oil shear (pumping loss is in the cylinder model)
+const MAIN_BEARING_FRICTION := 0.01 # NÂ·m per main bearing, two bearings, estimate
+const BALANCER_FRICTION := 0.005 # NÂ·m, balancer shaft bearings and gear, estimate
+const FRICTION_PER_CYLINDER := 0.1 # NÂ·m per cylinder at a 57.3 mm bore (the CBR150R), piston rings and bores; estimate, see the friction note in the plan
+const FRICTION_PER_RPM := 0.00012 # NÂ·m per rpm, bearings and oil shear: about 1.2 NÂ·m at 7,000 rpm (about 1 bar FMEP for a 150 cc single), estimate
 const SUBSTEPS := 1 # each fixed physics step is taken once
-const OVERRUN_POP_LAMBDA := 0.55 # what a bike that keeps fuelling on the overrun asks for: too rich to light, so it bangs
 var physics_dt := 1.0 / 1200.0 # s per physics step, set from the pause menu: Fast 1/1200, Normal 1/2400, Accurate 1/3600, Ultra 1/7200, Extreme 1/10800, Insane 1/14400, Ludicrous 1/28800
 const MAX_FRAME_TIME := 0.1 # s, the most real time one frame may add; a hitch must not make the sim run in fast-forward
 var _accumulator := 0.0 # real time not yet simulated, s
 var _native_clock: Object = null # EngineSimClock; null only while the extension is not built
 var _native_clock_checked := false
-const STARTER_TORQUE := 20.0 # N·m per 150 cc at zero speed, fades to zero at CRANK_RPM; scaled from the CBR150R calibration, estimate
+const STARTER_TORQUE := 20.0 # NÂ·m per 150 cc at zero speed, fades to zero at CRANK_RPM; scaled from the CBR150R calibration, estimate
 const CRANK_RPM := 900.0 # the starter's help fades to zero here, about the speed where the engine holds itself up
-var last_starter_held := false # the starter input from the last step, for the sound
+var last_starter_held := false # button state, independent of relay and clutch
+var starter_motor := preload("res://scripts/sim/starter_motor.gd").new()
 const FIRE_RPM := 400.0 # ignition catches the mixture above this speed
 const STALL_RPM := 200.0 # below this the mixture no longer ignites
 const LIMITER_CUT_TIME := 0.08 # s, spark held off per limiter hit, from engine-sim's ignition module
-const DRAG_CDA := 0.40 # m², drag coefficient times frontal area: a naked sport bike with rider, Cd about 0.65 on about 0.6 m², estimate
-const AIR_DENSITY := 1.2 # kg/m³
+const DRAG_CDA := 0.40 # mÂ², drag coefficient times frontal area: a naked sport bike with rider, Cd about 0.65 on about 0.6 mÂ², estimate
+const AIR_DENSITY := 1.2 # kg/mÂ³
 const ROLLING_COEFF := 0.015
 const GRAVITY := 9.81
-const CLUTCH_STIFFNESS := 200.0 # N·m per rad/s, how firmly the clutch grips; high so a locked clutch holds speed × ratio (about 0.07 rad/s slip at cruise)
-# Clutch pack: torque = friction coefficient × spring force × mean radius × friction faces.
+const CLUTCH_STIFFNESS := 200.0 # NÂ·m per rad/s, how firmly the clutch grips; high so a locked clutch holds speed Ã— ratio (about 0.07 rad/s slip at cruise)
+# Clutch pack: torque = friction coefficient Ã— spring force Ã— mean radius Ã— friction faces.
 # Estimates for a 150 cc single: 5 friction plates, 10 faces, 600 N total spring force.
 const CLUTCH_MU := 0.12 # friction coefficient, wet clutch, estimate
 const CLUTCH_SPRING_N := 600.0 # N, all springs together, fully engaged, estimate
 const CLUTCH_MEAN_R := 0.035 # m, mean radius of the friction faces, estimate
 const CLUTCH_FACES := 10.0 # friction faces (5 plates, two faces each)
-const CLUTCH_NM_PER_CC := 0.1 # N·m of clutch capacity per cc, so big engines don't slip; estimate, 150 cc keeps the 25 N·m default
+const CLUTCH_NM_PER_CC := 0.1 # NÂ·m of clutch capacity per cc, so big engines don't slip; estimate, 150 cc keeps the 25 NÂ·m default
 const CLUTCH_ENGAGE_TIME := 0.6 # s, the lever comes back in about half a second: slow enough to bite gently, quick enough for gear changes
 const CLUTCH_RELEASE_TIME := 0.05 # s, pulling the clutch in is fast
 const CLUTCH_LEVER_TIME := 0.03 # s, the plates follow the lever with only this much lag
@@ -53,7 +47,7 @@ const CLUTCH_BITE_END := 0.9 # lever pull where the plates are fully apart, esti
 const LAUNCH_CLOSE_RATE := 0.30 # per second: the system closes the clutch over about three seconds, a launch, not a drop
 const LAUNCH_CLUTCH_GAIN := 12.0 # per second per unit of relative rpm error: opens the clutch when the engine is dragged down
 const LAUNCH_SAG_TOLERANCE := 0.05 # relative sag below the launch target the clutch may close through without backing off
-const DRIVE_EFFICIENCY := 0.93 # crank to rear wheel, one value for every vehicle. The researched chain-driven bike range is 0.85 to 0.92 (docs/engine_physics/10); 0.93 is one point above it. It is kept because it also sets the clutch/driveline coupling, and moving it to 0.92 dropped the Bugatti's measured crank torque 8.7% (838 to 765 N·m) with no evidence that the new figure is right. Per-vehicle efficiency is the fix, not a global number
+const DRIVE_EFFICIENCY := 0.93 # crank to rear wheel, one value for every vehicle. The researched chain-driven bike range is 0.85 to 0.92 (docs/engine_physics/10); 0.93 is one point above it. It is kept because it also sets the clutch/driveline coupling, and moving it to 0.92 dropped the Bugatti's measured crank torque 8.7% (838 to 765 NÂ·m) with no evidence that the new figure is right. Per-vehicle efficiency is the fix, not a global number
 const BRAKE_FORCE := 1800.0 # N, both brakes together, estimate (about 0.85 g on 215 kg); the legacy path, see _brake_force
 const BRAKE_APPLY_TIME := 0.2 # s, brake lever pulls on over this time
 const FRONT_STATIC_SHARE := 0.48 # share of the bike's weight on the front wheel at rest (GRAVITY is the 9.81 above)
@@ -89,7 +83,7 @@ var _rear_abs := AbsController.new()
 var _abs_key := "" # the spec's ABS settings last configured, so the counters are not reset every frame
 var _abs_on := false # spec.has_abs and spec.abs_enabled, refreshed by _sync_wheels
 var _wheels_ready := false # the wheels have been put on the road at least once
-var _accel_est := 0.0 # m/s² from the last step, for the load transfer
+var _accel_est := 0.0 # m/sÂ² from the last step, for the load transfer
 # Dyno cell only: eddy-current brake force at the wheel, N, and the drum's equivalent mass, kg (0 = the bike's own settings)
 var cell_load_n := 0.0
 var cell_mass_kg := 0.0
@@ -99,7 +93,7 @@ var axle := DrivenAxle.new()
 var surface_grip_left := 1.0
 var surface_grip_right := 1.0
 var fuel_flow := 0.0 # g/s, averaged over the last frame and smoothed over about two engine cycles
-var torque := 0.0 # N·m at the crank, shaft torque averaged over the last step
+var torque := 0.0 # NÂ·m at the crank, shaft torque averaged over the last step
 var gear := Gearbox.new()
 # The spec of the last step(): the dog-ring engagement gate reads it (vehicle/transmission type, final drive,
 # tyre radius) at shift-request time, which lands between steps. Weakly referenced from the gearbox, not owned.
@@ -130,17 +124,26 @@ var _ecu_fuel_lambda_map: Array = []
 var _ecu_torque_caps: Array = []
 var _ecu_tbw_maps: Array = []
 var _ecu_speed_limit_kmh := 0.0
-var _gas_torque := 0.0 # N·m, the gas torque from the last physics step, used in the next crank kick
+var _gas_torque := 0.0 # NÂ·m, the gas torque from the last physics step, used in the next crank kick
+var _sync_remaining_deg := 0.0
+var _start_air_active := false
+var _start_air_log := 0.0
+var _idle_speed := 0.0
+var _idle_lead := 0.0
+var _start_idle_rpm := 0.0
+# Approximate closed-throttle release from the stock start (85 to 54 Hz
+# in 3.75 s, two firings per turn). This limits the PI target, never rpm.
+const START_IDLE_RELEASE_RPM_S := 250.0
 var _rev_deg := 0.0 # crank degrees gathered toward one four-stroke cycle
-var _rev_tq := 0.0 # shaft-torque × degrees over that gather
+var _rev_tq := 0.0 # shaft-torque Ã— degrees over that gather
 var _rev_time := 0.0
 var cycle_index := 0 # increases only when a new complete cycle is available
 var cycle_mean_rpm := 0.0
-var cycle_brake_torque := 0.0 # N·m, mean shaft torque over the last closed cycle
+var cycle_brake_torque := 0.0 # NÂ·m, mean shaft torque over the last closed cycle
 var cycle_ready := false # true once one full cycle of shaft torque has been averaged
-var oil_c := 100.0 # °C, warms toward the spec's operating temperature; cold oil raises friction
+var oil_c := 100.0 # Â°C, warms toward the spec's operating temperature; cold oil raises friction
 var oil_pressure_result: Dictionary = {} # Empty when disabled or outside the viscosity range.
-var coolant_c := 90.0 # °C, a hot coolant trims the knock margin
+var coolant_c := 90.0 # Â°C, a hot coolant trims the knock margin
 var _fluids_set := false
 const OilThermal := preload("res://scripts/sim/oil_thermal.gd")
 var _friction_w := 0.0 # W, the friction power of the last step: the heat the oil takes in (oil_thermal.gd)
@@ -155,12 +158,20 @@ const ACCEL_ENRICH_MAX := 0.1
 const ACCEL_ENRICH_TIME := 0.3 # s, how fast the extra fuel fades
 var _throttle_prev := 0.0
 var _accel_enrich := 0.0
-var exhaust_solver := false # Four-stroke live waves remain opt-in pending measured validation and runtime cost checks; two-strokes always use them.
+static var _pipe_answers := ClassDB.class_has_method("ExhaustNative", "port_impedance") # an older native library has no valve boundary
+var exhaust_solver := true # Four-stroke cylinders breathe against the pipe's own waves. Off, they feel only its mean resistance.
+var monitor_ports := false # Audio lab only: listen upstream of the pipe solver.
 var _intake_flow := PackedFloat32Array()
 var _intake_audio_left := 0.0
 var _blowdown := PackedFloat32Array()
 var _blowdown_left := 0.0
 var _audio_layout: ExhaustLayout
+const SlipOnFlow := preload("res://scripts/exhaust/slip_on_flow.gd")
+var _slip_on: SlipOnFlow
+const ReversionWave := preload("res://scripts/exhaust/reversion_wave.gd")
+var _reversion: ReversionWave
+const AirboxAcoustics := preload("res://scripts/intake/airbox_acoustics.gd")
+var _airbox_sound: AirboxAcoustics
 # The exhaust flow is pulsed: a pipe's steady resistance responds to the MEAN flow, not to each blowdown spike, so the model
 # is fed a filtered mass flow. BACKPRESSURE_TAU is a few pulse periods - fast enough to follow the throttle, slow enough to
 # average the pulses out.
@@ -172,12 +183,17 @@ var _turbine_t_k := 300.0 # mean exhaust gas temperature at the turbine inlet, s
 var backpressure_enabled := true # off: the exhaust pumps for free, for A/B runs and the conformance checks
 var _exhaust_mdot_mean := 0.0 # kg/s, filtered mass flow through the system
 var _runner_delays := PackedInt32Array()
+var _runner_weights := PackedVector4Array()
 var _runner_gain := PackedFloat32Array()
 var _runner_history := PackedFloat32Array()
 var _runner_stride := 0
 var _runner_head := 0
 var _runner_dt := 0.0
 var _runner_count := 0
+var _runner_relative := false
+var _runner_delta := PackedFloat64Array()
+var _gas_mean_x := 0.0
+var _gas_mean_y := 0.0
 var _clutch_slow_engage := false # true after a Shift pull-in, until the plates are back: then they come back slowly
 var knock_count := 0 # knock events since the engine was made: each time the advance goes past the limit
 var _knocking := false
@@ -186,7 +202,7 @@ var backfire_count := 0 # backfires since the engine was made, for the sound to 
 var last_backfire_j := 0.0 # J released by the latest backfire, for its loudness
 var unlit_kg_total := 0.0 # cumulative unlit fresh charge handed to the exhaust since the engine was made, kg (backfire measurement)
 var unlit_j_total := 0.0 # cumulative heat that charge can release, J (backfire measurement)
-# Backfire trigger instrumentation (t_19310ef6): measurement only — no physics or synthesis change.
+# Backfire trigger instrumentation (t_19310ef6): measurement only â€” no physics or synthesis change.
 # When enabled, every trigger event is recorded at substep resolution (HC mass available, energy,
 # inter-event interval), plus every unlit handoff even when the gate does not fire.
 var backfire_log_enabled := false
@@ -196,10 +212,11 @@ var backfire_log_t := 0.0 # s, sim clock for the log: advances with every cylind
 var _bf_last_event_t := -1.0 # log clock of the previous recorded event, for the interval
 var _bf_open_episode: Dictionary = {} # the pipe-burn episode still accumulating energy
 const BF_LOG_CAP := 8192 # entries per log; measurement windows are far below this
-var gearbox_load := 0.0 # N·m, cycle-mean torque through the clutch to the gearbox (positive = driving, negative = engine braking)
-var _gearbox_transfer := 0.0 # N·m, the clutch transfer of the last sub-step: it pulses with each firing event
+var gearbox_load := 0.0 # NÂ·m, cycle-mean torque through the clutch to the gearbox (positive = driving, negative = engine braking)
+var _gearbox_transfer := 0.0 # NÂ·m, the clutch transfer of the last sub-step: it pulses with each firing event
 var _load_deg := 0.0 # crank degrees accumulated toward the next published cycle mean
 var _load_sum := 0.0
+var _load_bins: Array[Vector2] = [] # the last engine cycle of clutch torque in eighths: x = N·m·deg, y = deg
 
 
 func _init() -> void:
@@ -229,7 +246,8 @@ func step(delta: float, spec: EngineSpec, throttle: float, ignition: bool, start
 		intake.set_spec(_intake_spec_dict(spec))
 	if spec.induction == "carburettor":
 		_configure_carb(spec)
-	if omega == 0.0 and rpm == 0.0 and speed == 0.0 and gearbox_input_omega == 0.0 and not running and not starter_held and absf(_gas_torque) < 0.0001 and absf(intake.pressure - Cylinder.P0) <= Cylinder.P0 * 0.01:
+	if omega == 0.0 and rpm == 0.0 and speed == 0.0 and gearbox_input_omega == 0.0 and not running and not starter_held and starter_motor.omega == 0.0 and absf(_gas_torque) < 0.0001 and absf(intake.pressure - Cylinder.P0) <= Cylinder.P0 * 0.01:
+		starter_motor.reset()
 		intake.boost_ratio = 1.0
 		intake.compressor_load = 0.0
 		_friction_w = 0.0 # the crank is at rest: no shear, no heat
@@ -339,19 +357,65 @@ func _configure_carb(spec: EngineSpec) -> void:
 	carb.configure(area, fuel.afr, FuelTank.PROPERTIES[fuel.kind].density, spec.carb_float_level_mm * 0.001, spec.carb_pump_ml * 1.0e-6 * maxi(spec.throttle_count, 1), needle)
 
 
+# At cranking speed the engine takes fewer charges per second. Meter the
+# bypass accordingly instead of applying the idle PI's large stall recovery
+# command to a runner already full of air. Slew back to the normal idle loop.
+func _sequential_air(spec: EngineSpec, h: float, throttle: float) -> float:
+	var target := maxf(spec.idle_target_rpm, 1.0)
+	var demand := ecu.air_factor()
+	if not running:
+		_start_air_log = log(clampf(spec.starter_free_rpm / target, 0.01, 1.0))
+		_start_air_active = true
+		_idle_speed = 0.0
+		_idle_lead = 0.0
+		return exp(_start_air_log)
+	if throttle > ECU.IDLE_THROTTLE or rpm >= ECU.OVERRUN_CUT * target:
+		_idle_speed = 0.0
+		_idle_lead = 0.0
+		_start_air_active = false
+		return demand
+	# Two one-cycle filters estimate the speed change while a new charge
+	# reaches the crank. Correct for their lag without chasing each stroke.
+	var alpha := h / (120.0 / target + h)
+	if _idle_speed == 0.0:
+		_idle_speed = rpm
+	_idle_speed += alpha * (rpm - _idle_speed)
+	_idle_lead += alpha * (rpm - _idle_speed - _idle_lead)
+	if _start_air_active:
+		var requested := log(maxf(demand, 1.0e-6))
+		_start_air_log = move_toward(_start_air_log, requested, ECU.AIR_RELEASE_RATE * h)
+		_start_air_active = not is_equal_approx(_start_air_log, requested)
+		if _start_air_active:
+			return exp(_start_air_log)
+	return demand * exp(-2.0 * ECU.KP_AIR * _idle_lead / target)
+
+
 func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, starter_held: bool,
 		clutch_held: bool, brake_held: bool, lambda: float) -> void:
+	var use_airbox := audio_enabled and spec.sound_pressure_playback and spec.stroke_type == "four_stroke"
+	if use_airbox and _airbox_sound == null:
+		_airbox_sound = AirboxAcoustics.new()
+		_airbox_sound.configure(spec)
+	elif not use_airbox:
+		_airbox_sound = null
 	var is_two_stroke := spec.stroke_type == "two_stroke"
 	ecu.cycle_degrees = 360.0 if is_two_stroke else 720.0
 	if is_two_stroke:
+		_reversion = null
 		_advance_two_stroke(delta, spec, throttle, ignition, starter_held, clutch_held, brake_held, lambda)
 		return
 	
 	_update_controls(delta, clutch_held, brake_held)
 
+	# From rest allow a complete cam revolution to acquire phase. Count
+	# actual rotation, including dry cranking. A rolling restart retains sync.
+	if spec.sequential_start:
+		if rpm < 1.0:
+			_sync_remaining_deg = 720.0
+		_sync_remaining_deg = maxf(0.0, _sync_remaining_deg - rpm * 6.0 * delta)
 	if not ignition or rpm < STALL_RPM:
 		running = false
-	elif rpm >= FIRE_RPM:
+	elif rpm >= FIRE_RPM and (not spec.sequential_start or _sync_remaining_deg <= 0.0):
 		running = true
 
 	var inertia := spec.rotating_inertia()
@@ -360,7 +424,14 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 	var radius := tire_radius_m(spec)
 	var h := delta / SUBSTEPS
 	var torque_sum := 0.0
-	var pipe_active := exhaust_solver and exhaust != null
+	var pipe_active := _pipe_feedback()
+	# The inserted silencer uses a separate one-way acoustic network.
+	# Coupled valve feedback always needs the full gas grid.
+	var use_insert := _slip_on != null and not monitor_ports and not pipe_active
+	var propagate := pipe_active or (audio_enabled and not use_insert and uses_pipe_sound())
+	var resolve_reversion := spec.exhaust_reversion_wave and propagate and not pipe_active and _runner_delays.size() == spec.cylinders
+	if not resolve_reversion:
+		_reversion = null
 	# knock: the rider's advance past what the fuel and compression allow, which costs torque and counts as a knock
 	_warm_fluids(delta, spec)
 	var wall_loss_start := 0.0
@@ -384,26 +455,33 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 	var intake_temp: float = _intake_charge_k() - (charge_cooling_k(fuel.latent, fuel.afr, target_lambda) if running else 0.0)
 	for _i in SUBSTEPS:
 		_update_limiter(h, effective_limiter_rpm(spec))
-		# Reitz (2018) FMEP: constant + peak-pressure term + mean-piston-speed term (bar), with the last cycle's peak pressure.
-		var fmep_pa_now := (REITZ_FMEP_C + REITZ_PF * peak_pressure_pa() / 1e5 + REITZ_MPSF * 2.0 * spec.stroke_mm * 0.001 * rpm / 60.0) * 1e5
-		var friction := fmep_pa_now * (spec.displacement_cc * 1e-6) / (4.0 * PI)
+		var friction := EngineFriction.fmep_pa(spec, rpm, intake.pressure) * (spec.displacement_cc * 1e-6) / (4.0 * PI)
 		# constant crankshaft friction: full strength once the crank turns, fading to nothing as it stops
 		friction += spec.crank_friction_nm * minf(rpm / 50.0, 1.0)
 		friction *= oil_friction_scale(oil_c, spec.oil_operating_c)
 		_friction_w = friction * rpm * TAU / 60.0
+		if running:
+			friction += EngineFriction.alternator_torque_nm(spec, rpm)
 		# The exhaust's pumping work, from the mean backpressure the pipes generate (Backpressure). A four-stroke pushes one
 		# displacement of gas out per cycle, and a cycle is two revolutions: P = dp * Vd * rpm / 120, so the torque it costs is
 		# P / omega = dp * Vd / (4 * pi) - independent of speed, which is why a restrictive pipe hurts everywhere and not just
 		# at the top. 18 kPa on a litre engine is about 1.4 N.m.
-		if not pipe_active:
-			friction += backpressure_gauge_pa * spec.displacement_cc * 1.0e-6 / (4.0 * PI)
+		friction += backpressure_gauge_pa * spec.displacement_cc * 1.0e-6 / (4.0 * PI)
 		# the turbine sits ahead of the pipes whether or not the 1D solver runs, so its pumping work is always charged
 		friction += turbine_gauge_pa * spec.displacement_cc * 1.0e-6 / (4.0 * PI)
+		# a crank-driven blower takes its compression power straight from the crank. A library older than the blower model (a script patch can
+		# reach one) lacks the marker and keeps its old, uncharged behaviour.
+		if spec.mechanical_blower and not spec.electric_compressor and intake.has_method(&"has_geared_blower"):
+			friction += _compressor_power_w(spec) / maxf(omega, 1.0)
 		# kick first, as engine-sim's NSV solver does: the crank speed moves with the gas torque from the last step
 		var net := _gas_torque
-		if starter_held: # the starter keeps turning the engine while it is held, even after the engine fires
+		if starter_held or (spec.sequential_start and starter_motor.active()):
 			var starter := spec.starter_torque_nm if spec.starter_torque_nm > 0.0 else STARTER_TORQUE * spec.displacement_cc / 150.0
-			net += starter * clampf(1.0 - rpm / CRANK_RPM, 0.0, 1.0)
+			if spec.sequential_start:
+				net += starter_motor.step(h, starter_held, running, omega, inertia,
+						net - friction, starter, spec.starter_free_rpm, spec.idle_target_rpm)
+			else:
+				net += starter * clampf(1.0 - rpm / maxf(spec.starter_free_rpm, 1.0), 0.0, 1.0)
 		net -= friction
 
 		_advance_driveline(h, spec, net, inertia, ratio, radius)
@@ -412,6 +490,16 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		# fast, so one coarse step overshoots), and the average gas torque is used in the next kick
 		# the ECU trims the spark advance at idle to hold the idle speed
 		ecu.target_rpm = spec.idle_target_rpm
+		if spec.sequential_start:
+			# Capture the filtered speed reached under cranking air, then
+			# return control gradually. Opening the throttle cancels fast idle.
+			if not running or throttle > ECU.IDLE_THROTTLE:
+				_start_idle_rpm = 0.0
+			elif _start_air_active:
+				_start_idle_rpm = _idle_speed
+			else:
+				_start_idle_rpm = maxf(0.0, _start_idle_rpm - h * START_IDLE_RELEASE_RPM_S)
+			ecu.target_rpm = maxf(ecu.target_rpm, _start_idle_rpm)
 		# Sync ECU power mode if changed
 		if spec.power_mode != _prev_power_mode:
 			ecu.set_power_mode(spec.power_mode)
@@ -420,21 +508,29 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		var throttle_override := ecu.update(h, rpm, throttle, running, spec, speed, clutch_pull, gear.gear, clutch_engage)
 		calibrated_throttle = throttle_override if throttle_override >= 0.0 else throttle
 		var ecu_trim := ecu.trim
+		var idle_air := _sequential_air(spec, h, throttle) if spec.sequential_start else ecu.air_factor()
 		var ign := 720.0 - (base_advance + spec.ignition_offset_deg + ecu_trim)
 		var gas := 0.0
 		var step_deg := 0.0
 		var sub := maxi(1, ceili(h / Cylinder.MAX_FLOW_DT))
 		var sub_h := h / sub
-		# At high RPM, four cylinders at 10° cost enough CPU to stall live input.
-		# Offline exhaust renders retain the 10° integration path for comparison output.
-		var live_fast_step := not pipe_active and cylinders.size() >= 4 and rpm >= 8000.0
+		if resolve_reversion and _reversion == null:
+			var wave := ReversionWave.new()
+			if wave.configure(_audio_layout, spec.cylinders, sub_h):
+				_reversion = wave
+			else:
+				resolve_reversion = false
+		# Coarsening to 20 degrees above 8,000 rpm skipped part of the heat
+		# release and made work depend on where the spark fell within a step.
+		# Subdivide inside the cylinder kernel, keeping the crank and ECU clocks.
+		var flow_step := Cylinder.LIVE_MULTI_STEP_DEG if pipe_active or cylinders.size() >= 4 else Cylinder.STEP_DEG
 		_update_turbine(h, spec)
 		# Backpressure the pipes generate, from the mean flow the last step carried: the engine breathes against this.
-		if _audio_layout != null and not pipe_active:
+		if _audio_layout != null:
 			_exhaust_mdot_mean += (exhaust_mass_flow() - _exhaust_mdot_mean) * clampf(h / BACKPRESSURE_TAU, 0.0, 1.0)
-			backpressure_gauge_pa = Backpressure.mean_gauge_pa(_audio_layout, _exhaust_mdot_mean, exhaust_temp_c() + 273.15) if backpressure_enabled else 0.0
+			backpressure_gauge_pa = Backpressure.mean_gauge_pa(_audio_layout, _exhaust_mdot_mean, exhaust_temp_c() + 273.15) if backpressure_enabled and not pipe_active else 0.0
 			# SC82 end-can butterfly (ExhaustValve, ESTIMATE schedule): a series restriction while closed,
-			# zero once open. Mean path only; the 1D solver path carries its own boundary pressures.
+			# zero once open. The solver's pipes have no butterfly, so its drop is added there too.
 			if backpressure_enabled:
 				backpressure_gauge_pa += ExhaustValve.delta_p_pa(spec, rpm, throttle, _exhaust_mdot_mean, exhaust_temp_c() + 273.15)
 		# Quickshifter: cut ignition and fuel during upshift
@@ -443,7 +539,9 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		# Coupled ITB (t_ca171b48): the per-body node is solved inside the cylinder kernel, implicitly with the runner+port,
 		# so it conserves mass at any throttle. Requires the rebuilt intake (supply_update) and kernel (node state slots).
 		var coupled := itb and intake.has_method("supply_update") and Cylinder._native_state_size >= 150
-		var pipe_burns := pipe_active and exhaust.has_method("mark_unlit") # an older native library has no unlit-charge model: the older backfire rule applies
+		# The gas grid runs whenever the pipe carries the sound, with or without pressure feedback, so the pipe carries and burns the unlit charge in both
+		# (its hot wall lights it, ExhaustGas). An older native library has no unlit-charge model: the older backfire rule applies.
+		var pipe_burns := propagate and exhaust.has_method("mark_unlit")
 		for _j in sub:
 			backfire_log_t += sub_h # instrumentation clock (t_19310ef6): one float add, feeds nothing back
 			var dphi := omega * sub_h * 180.0 / PI
@@ -460,25 +558,31 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 				_bypass_mass.fill(0.0)
 				_node_p.fill(0.0)
 				# Supply head first (boost/cooler/ram), then push each body's supply + orifice areas into its cylinder.
-				intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * ecu.air_factor()
+				intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * idle_air
 				intake.supply_update(sub_h, calibrated_throttle, _last_total_drawn, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+				# supply_update reports the combined opening of throttle_count
+				# butterflies. Each ITB node sees just one, as in individual_update.
+				var plate_each := intake.node_plate_area / maxi(spec.throttle_count, 1)
 				for ci in cylinders.size():
 					var cc: Cylinder = cylinders[ci]
 					cc.node_supply = intake.supply_pa
-					cc.node_plate_area = intake.node_plate_area
+					cc.node_plate_area = plate_each
 					cc.node_bypass_area = intake.node_bypass_each
+			var reverse_kg_s := 0.0
 			for ci in cylinders.size():
 				var c: Cylinder = cylinders[ci]
-				c.flow_step_deg = Cylinder.LIVE_HIGH_RPM_STEP_DEG if live_fast_step else Cylinder.STEP_DEG
+				c.flow_step_deg = flow_step
 				# What this valve blows into. The 1D solver has the pipe's own pressure at the valve; without it the valve sees
 				# open air, because the mean backpressure is NOT a constant pressure on the piston - it is the pumping work the
 				# pipe demands (applied below as friction), while the port pressure itself is set by waves the live path has no
 				# solver for. Feeding the mean in here charged the piston 18 kPa for the whole exhaust stroke - a 72 % power
 				# loss that no real exhaust has.
 				var p_ex := Cylinder.P0
-				var t_ex := Cylinder.T0
+				var t_ex: float = c.port_gas_temp
+				c.exhaust_z = 0.0
 				if pipe_active:
-					p_ex = exhaust.port_pressure(ci)
+					p_ex = exhaust.port_incident(ci)
+					c.exhaust_z = exhaust.port_impedance(ci)
 					t_ex = exhaust.port_temperature(ci)
 				# The limiter cuts FUEL, and only fuel: _fuel_charge() returns before injecting, so a cut cycle has no
 				# fuel to leave unlit. Cutting the spark as well does not make the cut cleaner - intake.limiter_cut is a
@@ -488,20 +592,17 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 				# The limiter cuts FUEL, unless the bike is set up to cut the spark instead (limiter_spark_cut): then the fuel keeps
 				# coming and the unlit charge bangs, which is what a rev bomb is. One or the other, never both.
 				var limiter := intake.limiter_cut
-				var cut := (limiter and not spec.limiter_spark_cut) or (overrun and not spec.overrun_pop)
+				var cut := (limiter and not spec.limiter_spark_cut) or overrun
 				# The overrun (decel) cut takes the fuel only, for the same reason. The quickshifter is the one that
 				# intentionally cuts the spark after fuelling: that unlit charge is the pop we want.
 				var spark_cut := qs_cut or (limiter and spec.limiter_spark_cut)
 				# Power mode lambda multiplier
 				var mode_lambda := target_lambda * ecu.get_power_mode_lambda_mult()
-				# A bike that keeps fuelling on the overrun (overrun_pop) is asked for a charge far too rich to burn: the wet
-				# manifold keeps delivering fuel while the air is gone, so the excess leaves unburnt and lights the hot pipe all
-				# the way down. Burning the lean part keeps the engine turning, which is what a real decel pop does not disturb.
-				if overrun and spec.overrun_pop:
-					mode_lambda = minf(mode_lambda, OVERRUN_POP_LAMBDA)
 				# a shared manifold gives every cylinder the same pressure; with a throttle body each its own, the one behind its own butterfly
 				var pm: float = intake.node_pressure(ci) if itb else intake.pressure
 				var res := c.advance(dphi, sub_h, pm, intake_temp, ign, running, fuel, mode_lambda, running and not spark_cut, cut, p_ex, t_ex)
+				if c.exhaust_mdot > 0.0:
+					c.port_gas_temp = c.temp
 				gas += res.x / sub
 				drawn += res.y
 				if itb:
@@ -510,9 +611,11 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 					_plate_mass[ci] = c.node_plate_mass
 					_bypass_mass[ci] = c.node_bypass_mass
 					_node_p[ci] = c.node_p
-				if pipe_active:
-					exhaust.apply_valve(ci, c.exhaust_mdot, c.exhaust_power)
-				if pipe_active and pipe_burns:
+				if propagate:
+					exhaust.apply_valve(ci, c.exhaust_mdot, c.pipe_power())
+					if resolve_reversion:
+						reverse_kg_s += minf(c.exhaust_mdot, 0.0)
+				if pipe_burns:
 					# The pipe solver carries the unlit charge and burns it (deflagration, ExhaustGas): the older rule, which turned it into energy at the valve, would count the same fuel twice.
 					if c.unlit_charge_kg > 0.0:
 						exhaust.mark_unlit(ci, c.unlit_charge_kg, c.unlit_heat_j / c.unlit_charge_kg)
@@ -533,38 +636,27 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 						"port_heat_k": c._port_heat, "gate_k": Cylinder.AUTO_IGNITE_K,
 						"mix_k": 0.5 * (c.temp + c.exhaust_temp), "charge_temp_k": c.temp, "exhaust_temp_k": c.exhaust_temp,
 						"lambda": c.last_lambda, "overrun": overrun, "spark_cut": spark_cut, "fuel_cut": cut})
-					if pipe_active:
+					if propagate:
 						exhaust.add_energy(ci, c.backfire_j * 0.05)
 					c.backfire_j = 0.0
-			if pipe_active:
+			if propagate:
 				exhaust.set_record_audio(audio_enabled)
 				exhaust.advance(sub_h)
+				if resolve_reversion:
+					_reversion.advance(reverse_kg_s, sub_h)
 				if pipe_burns:
 					_note_pipe_burn(exhaust.burned_j(), sub_h)
-			elif audio_enabled:
-				var blow_mdot := 0.0
-				var blow_t := 0.0
-				for c in cylinders:
-					blow_t += c.exhaust_temp
-				if _audio_layout != null and (_runner_dt != sub_h or _runner_count != cylinders.size()):
-					_configure_runner_delays(sub_h, cylinders.size())
-				if _runner_delays.size() == cylinders.size():
-					blow_mdot = _route_exhaust_flow()
-				else:
-					for c in cylinders:
-						blow_mdot += c.exhaust_mdot
-				var blow_rho := Cylinder.P0 / (Cylinder.R * maxf(blow_t / maxf(cylinders.size(), 1), 250.0))
-				# Normalize by cylinder count so audio level is consistent regardless of cylinder count
-				_emit_blowdown((blow_mdot / blow_rho) / spec.cylinders, sub_h)
-				if audio_enabled:
+			if audio_enabled:
+				if not propagate:
+					_emit_live_exhaust(spec, sub_h, dphi, flow_step, monitor_ports or use_insert)
+				if not use_airbox:
 					var intake_mdot := 0.0
 					for c in cylinders:
 						intake_mdot += c.runner_q
 					var rho := maxf(intake.pressure / (Cylinder.R * maxf(intake_temp, 200.0)), 0.2)
-					# Normalize by cylinder count
-					# only what gets past the throttle reaches the intake mouth, where the sound is radiated (see intake_mouth_coupling)
+					# The legacy path attenuates the runner flow through the throttle.
 					_emit_intake((intake_mdot / rho) / spec.cylinders * intake_mouth_coupling(spec, calibrated_throttle, intake.bypass_area), sub_h)
-			intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * ecu.air_factor() # idle air scales with displacement; the ECU's idle valve sets the rest
+			intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * idle_air
 			intake.exhaust_pa = backpressure_pa()
 			_note_air_draw(drawn / sub_h, sub_h, 2.0)
 			_last_total_drawn = drawn / sub_h
@@ -574,6 +666,12 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 				intake.individual_update(sub_h, calibrated_throttle, _drawn_each, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
 			else:
 				intake.manifold_update(sub_h, calibrated_throttle, drawn / sub_h, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+			if use_airbox:
+				# Port flows were just booked by the throttle model. Convert
+				# their sum to volume at the upstream acoustic reservoir.
+				var demand := (intake.plate_inflow + intake.bypass_inflow) * Cylinder.R * Cylinder.T0 / Cylinder.P0
+				var mouth_flow := _airbox_sound.advance(demand, sub_h)
+				_emit_intake(mouth_flow / spec.cylinders, sub_h)
 		gas *= 1.0 - knock_loss
 		_gas_torque = gas
 		_accumulate_cycle(gas - friction, step_deg, h, 720.0)
@@ -641,7 +739,7 @@ func _advance_two_stroke(delta: float, spec: EngineSpec, throttle: float, igniti
 		_update_limiter(h, effective_limiter_rpm(spec))
 		# the ECU's closed-throttle overrun cut takes the fuel, as it does on the four-stroke: the idle loops hold what they learned
 		# while it is on, on the assumption that the engine is not firing
-		var fuel_cut := intake.limiter_cut or (ecu.overrun() and not spec.overrun_pop)
+		var fuel_cut := intake.limiter_cut or ecu.overrun()
 		
 		var net := _gas_torque
 		if starter_held:
@@ -651,8 +749,8 @@ func _advance_two_stroke(delta: float, spec: EngineSpec, throttle: float, igniti
 		
 		_advance_driveline(h, spec, net, inertia, ratio, radius)
 		
-		# Cylinder advance (360° cycle for 2-stroke)
-		# Each cylinder fires every 360°
+		# Cylinder advance (360Â° cycle for 2-stroke)
+		# Each cylinder fires every 360Â°
 		var gas := 0.0
 		var step_deg := 0.0
 		var sub := maxi(1, ceili(h / TwoStrokeCylinder.STEP_DEG))
@@ -724,8 +822,13 @@ func take_intake_flow() -> PackedFloat32Array:
 	return out
 
 
-# Volume flow out of the exhaust valves since the last take. Used for the live sound while the pipe solver is off.
+# One consumer per step. Only layout-free probes and the lab port monitor use raw flow.
 func take_blowdown() -> PackedFloat32Array:
+	if _pipe_feedback() or (_slip_on == null and uses_pipe_sound()):
+		var tail: PackedFloat32Array = exhaust.take_flow()
+		if _reversion != null and not _pipe_feedback():
+			_reversion.add_to(tail)
+		return tail
 	var out := _blowdown
 	_blowdown = PackedFloat32Array()
 	return out
@@ -734,17 +837,68 @@ func take_blowdown() -> PackedFloat32Array:
 # Rebuild audio-only propagation paths without changing cylinder or exhaust physics.
 func set_audio_layout(layout: ExhaustLayout, count: int) -> void:
 	_audio_layout = layout
+	_airbox_sound = null
+	_slip_on = null
+	if layout != null and layout.insert_area_m2 > 0.0:
+		var silencer := SlipOnFlow.new()
+		if silencer.configure(layout):
+			_slip_on = silencer
 	# the solver runs the same pipes the drawing shows, so the sound, the pressures and the picture agree
 	if exhaust != null and layout != null:
 		exhaust.build(layout.to_native_dict())
 	_blowdown = PackedFloat32Array()
 	_blowdown_left = 0.0
+	_blowdown_last = 0.0
+	_blowdown_x1 = 0.0
+	_blowdown_y1 = 0.0
 	var dt := physics_dt / maxi(1, ceili(physics_dt / Cylinder.MAX_FLOW_DT))
 	_configure_runner_delays(dt, count)
+	_reversion = null
 
 
-func _configure_runner_delays(dt: float, count: int) -> void:
+func _emit_live_exhaust(spec: EngineSpec, sub_h: float, dphi: float, flow_step: float, port_flow: bool) -> void:
+	# A 4,800 Hz stream of step averages loses the upper orders of a
+	# 500 Hz firing pulse. Keep both halves for the port monitor.
+	var split := port_flow and sub_h > 1.0 / 9600.0
+	var audio_dt := sub_h * 0.5 if split else sub_h
+	if _audio_layout != null and (_runner_dt != audio_dt or _runner_count != cylinders.size() or _runner_relative != port_flow):
+		_configure_runner_delays(audio_dt, cylinders.size(), port_flow)
+	var routed := _runner_delays.size() == cylinders.size()
+	if routed and port_flow:
+		if split:
+			for ci in cylinders.size():
+				var cylinder: Cylinder = cylinders[ci]
+				_runner_delta[ci] = cylinder.exhaust_half_step_delta(dphi)
+			var early := _route_exhaust_flow(-1) / spec.cylinders
+			var late := _route_exhaust_flow(1) / spec.cylinders
+			# At low speed both halves still carry the same valve
+			# chatter at half the original gas rate. Retain its notch
+			# until the kernel resolves independent half steps.
+			var mean := 0.5 * (early + late)
+			_gas_mean_y = _nyquist_notch(mean, _gas_mean_x, _gas_mean_y)
+			_gas_mean_x = mean
+			var correction := (_gas_mean_y - mean) * (1.0 - smoothstep(flow_step, 2.0 * flow_step, absf(dphi)))
+			_emit_blowdown(early + correction, audio_dt)
+			_emit_blowdown(late + correction, audio_dt)
+		else:
+			_emit_blowdown(_route_exhaust_flow() / spec.cylinders, audio_dt)
+	else:
+		var flow := _route_exhaust_flow() if routed else 0.0
+		var blow_t := 0.0
+		for c in cylinders:
+			if not routed:
+				flow += c.exhaust_mdot
+			blow_t += c.exhaust_temp
+		flow *= Cylinder.R * maxf(blow_t / maxf(cylinders.size(), 1), 250.0) / Cylinder.P0
+		_emit_blowdown(flow / spec.cylinders, sub_h)
+
+
+func _configure_runner_delays(dt: float, count: int, relative := false) -> void:
+	_runner_relative = relative
+	_gas_mean_x = 0.0
+	_gas_mean_y = 0.0
 	_runner_delays = PackedInt32Array()
+	_runner_weights = PackedVector4Array()
 	_runner_gain = PackedFloat32Array()
 	_runner_history = PackedFloat32Array()
 	_runner_head = 0
@@ -771,13 +925,16 @@ func _configure_runner_delays(dt: float, count: int) -> void:
 				return
 			primaries[pipe.cyl] = i
 	var delays := PackedInt32Array()
+	var weights := PackedVector4Array()
 	var gains := PackedFloat32Array()
 	var longest := 0
+	var to_collector := relative and _slip_on != null and not monitor_ports
 	for ci in count:
 		var index := primaries[ci]
 		if index < 0:
 			return
 		var length := 0.0
+		var travel_s := 0.0
 		var loss := 0.0
 		var end_kind := ""
 		while index >= 0:
@@ -785,42 +942,84 @@ func _configure_runner_delays(dt: float, count: int) -> void:
 			end_kind = pipe.kind
 			var segment := pipe.length_m()
 			length += segment
-			if pipe.kind != "muffler" and pipe.kind != "catalyst":
+			if not to_collector or pipe.kind in ["primary", "secondary"]:
+				travel_s += segment / ExhaustIr.sound_speed(pipe.kind)
+			if not to_collector and pipe.kind != "muffler" and pipe.kind != "catalyst":
 				loss += segment * maxf(pipe.loss, 0.0)
 			index = parents[index]
 		if end_kind != "tail" or length <= 0.0 or length > 20.0:
 			return
-		var delay := roundi(length / (500.0 * dt)) # representative speed of sound in hot exhaust, m/s
+		# Rounding to a whole gas step collapsed all four ZX-25R paths to one
+		# delay. Interpolate the history around the actual transit time with
+		# four Lagrange taps. This preserves DC and the impulse time centroid.
+		var steps := travel_s / dt
+		var delay := maxi(0, floori(steps) - 1)
+		var x := steps - delay
+		weights.append(Vector4(
+			-(x - 1.0) * (x - 2.0) * (x - 3.0) / 6.0,
+			x * (x - 2.0) * (x - 3.0) / 2.0,
+			-x * (x - 1.0) * (x - 3.0) / 2.0,
+			x * (x - 1.0) * (x - 2.0) / 6.0))
 		delays.append(delay)
 		gains.append(exp(-0.2 * loss))
 		longest = maxi(longest, delay)
-	_runner_stride = longest + 1
+	if relative and not to_collector:
+		# The port monitor excludes common pipe travel and losses.
+		# Keep just the differences, leaving one sample for the leading tap.
+		var common: int = delays[0]
+		var max_gain := 0.0
+		for ci in count:
+			common = mini(common, delays[ci])
+			max_gain = maxf(max_gain, gains[ci])
+		for ci in count:
+			delays[ci] -= common
+			gains[ci] /= maxf(max_gain, 1.0e-12)
+		longest -= common
+	_runner_stride = longest + 4
+	_runner_delta.resize(count)
 	_runner_history.resize(count * _runner_stride)
 	_runner_delays = delays
+	_runner_weights = weights
 	_runner_gain = gains
 
 
-func _route_exhaust_flow() -> float:
+func _route_exhaust_flow(half := 0) -> float:
 	var flow := 0.0
 	for ci in cylinders.size():
 		var base := ci * _runner_stride
-		_runner_history[base + _runner_head] = cylinders[ci].exhaust_mdot
+		var cylinder: Cylinder = cylinders[ci]
+		var source := cylinder.exhaust_mdot
+		if half != 0:
+			source += half * _runner_delta[ci]
+		if _runner_relative:
+			# Q = mdot RT / p at the port. Use the upstream gas of this
+			# valve step. The EGT sensor holds the last burn during fuel cut.
+			var temp := cylinder.temp if source >= 0.0 else cylinder.port_gas_temp
+			source *= Cylinder.R * temp / Cylinder.P0
+		_runner_history[base + _runner_head] = source
 		var read := _runner_head - _runner_delays[ci]
 		if read < 0:
 			read += _runner_stride
-		flow += _runner_history[base + read] * _runner_gain[ci]
+		var w := _runner_weights[ci]
+		var q := 0.0
+		for k in 4:
+			q += _runner_history[base + read] * w[k]
+			read -= 1
+			if read < 0:
+				read = _runner_stride - 1
+		flow += q * _runner_gain[ci]
 	_runner_head += 1
 	if _runner_head == _runner_stride:
 		_runner_head = 0
 	return flow
 
 
-# Mean pressure the exhaust valves blow into, Pa. Atmosphere when there is no pipe.
-# True when the sound and back pressure come from the pipes: the two-stroke always does, the four-stroke only when the solver is on.
 func uses_pipe_sound() -> bool:
-	if exhaust == null or cylinders.is_empty():
-		return false
-	return exhaust_solver or cylinders[0] is TwoStrokeCylinder
+	return _pipe_feedback() or (exhaust != null and _audio_layout != null and not monitor_ports)
+
+
+func _pipe_feedback() -> bool:
+	return exhaust != null and not cylinders.is_empty() and ((exhaust_solver and _audio_layout != null and _pipe_answers) or cylinders[0] is TwoStrokeCylinder)
 
 
 # The turbine's pressure ratio from the compressor's power per kilogram of exhaust (Turbine). Only a turbocharger has one: a blower, an electric
@@ -835,16 +1034,21 @@ func _update_turbine(h: float, spec: EngineSpec) -> void:
 	for c in cylinders:
 		hot += c.exhaust_temp
 	_turbine_t_k += (hot / maxf(cylinders.size(), 1) - _turbine_t_k) * clampf(h / BACKPRESSURE_TAU, 0.0, 1.0)
-	var eta_c := spec.compressor_efficiency if spec.compressor_efficiency > 0.0 and spec.compressor_efficiency <= 1.0 else 1.0
-	var rise := Cylinder.T0 * (pow(intake.boost_ratio, (EngineAir.GAMMA - 1.0) / EngineAir.GAMMA) - 1.0) / eta_c
-	var p_comp := _carb_air_kg_s * GasProperties.cp_air(Cylinder.T0) * rise
+	var p_comp := _compressor_power_w(spec)
 	var m_exh := _carb_air_kg_s * (1.0 + 1.0 / fuel.afr)
 	turbine_pr = Turbine.pressure_ratio(p_comp, m_exh, maxf(_turbine_t_k, 400.0), spec.turbine_efficiency)
 	turbine_gauge_pa = (turbine_pr - 1.0) * Cylinder.P0
 
 
+# Shaft power that compresses the engine's air to the present boost. Without a stated efficiency it is the isentropic power, the least any compressor needs.
+func _compressor_power_w(spec: EngineSpec) -> float:
+	var eta_c := spec.compressor_efficiency if spec.compressor_efficiency > 0.0 and spec.compressor_efficiency <= 1.0 else 1.0
+	var rise := Cylinder.T0 * (pow(maxf(intake.boost_ratio, 1.0), (EngineAir.GAMMA - 1.0) / EngineAir.GAMMA) - 1.0) / eta_c
+	return maxf(_carb_air_kg_s, 0.0) * GasProperties.cp_air(Cylinder.T0) * rise
+
+
 func backpressure_pa() -> float:
-	if not uses_pipe_sound():
+	if not _pipe_feedback():
 		return Cylinder.P0 + backpressure_gauge_pa + turbine_gauge_pa
 	var sum := 0.0
 	for i in cylinders.size():
@@ -917,8 +1121,13 @@ func _emit_blowdown(volume_flow: float, dt: float) -> void:
 	var filtered := _nyquist_notch(volume_flow, _blowdown_x1, _blowdown_y1)
 	_blowdown_x1 = volume_flow
 	_blowdown_y1 = filtered
+	var use_insert := _slip_on != null and not monitor_ports
 	for i in count:
-		_blowdown.append(lerpf(_blowdown_last, filtered, float(i + 1) / float(count)))
+		var flow := lerpf(_blowdown_last, filtered, float(i + 1) / float(count))
+		if use_insert:
+			# Runner monitor samples are means. Both valves feed one collector.
+			flow = _slip_on.advance(flow * cylinders.size())
+		_blowdown.append(flow)
 	_blowdown_last = filtered
 
 
@@ -1145,9 +1354,16 @@ func _update_limiter(dt: float, redline: float) -> void:
 func _build_cylinders(spec: EngineSpec) -> void:
 	var is_two_stroke := spec.stroke_type == "two_stroke"
 	var key := "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [is_two_stroke, spec.cylinders, spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.twin_pin_deg, spec.crossplane, spec.rod_ratio, spec.header, str(FiringOrders.for_spec(spec)), str([spec.intake_centre_deg, spec.intake_duration_deg, spec.intake_lift_mm, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.exhaust_lift_mm, spec.cam_lobe_profile, spec.intake_lobe_profile, spec.exhaust_lobe_profile, spec.intake_open_ramp_deg, spec.intake_close_ramp_deg, spec.exhaust_open_ramp_deg, spec.exhaust_close_ramp_deg, spec.intake_duration_050_deg, spec.exhaust_duration_050_deg]), str([spec.intake_valve_mm, spec.exhaust_valve_mm, spec.runner_length_m, spec.runner_bore_mm, spec.wall_heat_scale, spec.valve_cd])]
+	key += "|%s" % spec.sequential_start
 	if key == _cyl_key:
 		return
 	_cyl_key = key
+	starter_motor.reset()
+	_start_idle_rpm = 0.0
+	_sync_remaining_deg = 0.0
+	_start_air_active = false
+	_idle_speed = 0.0
+	_idle_lead = 0.0
 	var fire := FiringOrders.for_spec(spec)
 	cylinders.clear()
 	_compression_ratio = spec.compression_ratio
@@ -1159,18 +1375,14 @@ func _build_cylinders(spec: EngineSpec) -> void:
 			cylinders.append(c)
 		else:
 			var c := Cylinder.new()
+			# Deterministic replays, independent combustion draws per cylinder.
+			c.ccv_seed = (Cylinder.CCV_SEED_DEFAULT + i * 0x9E3779B9) & 0xffffffff
 			c.setup(spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.reciprocating_kg(), spec.rod_over_crank_radius())
 			c.set_cams(spec)
 			c.start_at(-fire[i])
 			cylinders.append(c)
 	exhaust = ExhaustNative.new()
 	exhaust.build((_audio_layout if _audio_layout != null else ExhaustLayout.build(spec)).to_native_dict())
-
-
-# Chen-Flynn FMEP in Pa for a four-stroke at this speed and peak pressure.
-static func fmep_pa_for(spec: EngineSpec, rpm: float, peak_pressure_pa_now: float) -> float:
-	var mean_piston_speed := 2.0 * spec.stroke_mm * 0.001 * rpm / 60.0
-	return (FMEP_CONST_BAR + FMEP_PMAX_BAR * peak_pressure_pa_now / 1e5 + FMEP_MPS_BAR * mean_piston_speed) * 1e5
 
 
 # Cold oil shears harder. At and above the operating temperature the scale is 1, which is the friction the dyno was calibrated with.
@@ -1180,7 +1392,7 @@ static func oil_friction_scale(oil_temp_c: float, operating_c: float) -> float:
 	return 1.0 + 0.8 * (operating_c - oil_temp_c) / maxf(operating_c - 20.0, 1.0)
 
 
-# Degrees the knock margin loses once the coolant is hotter than 95 °C. None at a normal 90 °C operating point.
+# Degrees the knock margin loses once the coolant is hotter than 95 Â°C. None at a normal 90 Â°C operating point.
 static func coolant_knock_penalty_deg(coolant_temp_c: float) -> float:
 	return maxf(coolant_temp_c - 95.0, 0.0) * 0.04
 
@@ -1243,7 +1455,7 @@ static func clutch_grip(pull: float) -> float:
 	return clampf((CLUTCH_BITE_END - pull) / (CLUTCH_BITE_END - CLUTCH_BITE_START), 0.0, 1.0)
 
 
-# Most torque the clutch pack can carry when fully engaged, N·m. About 25 N·m with the estimates above.
+# Most torque the clutch pack can carry when fully engaged, NÂ·m. About 25 NÂ·m with the estimates above.
 # If gearbox_load is negative (engine braking), apply slipper clutch reduction.
 func clutch_capacity(spec: EngineSpec, drive_load: float = 0.0) -> float:
 	var base := maxf(CLUTCH_MU * CLUTCH_SPRING_N * CLUTCH_MEAN_R * CLUTCH_FACES, spec.displacement_cc * CLUTCH_NM_PER_CC)
@@ -1311,7 +1523,7 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 		gearbox_input_omega = maxf(gearbox_input_omega + transfer * primary * dt / shaft_inertia, 0.0)
 	_gearbox_transfer = transfer
 	# The clutch hands over a torque that swings sign with every firing event, so the sub-step value is not a load
-	# anybody could shift against: at 4,270 rpm it reads +62, -87, -5 N·m on three consecutive steps of one frame.
+	# anybody could shift against: at 4,270 rpm it reads +62, -87, -5 NÂ·m on three consecutive steps of one frame.
 	# What the rider and the slipper feel is the mean over one engine cycle, so that is what gearbox_load publishes,
 	# accumulated over the same 720 deg (360 deg two-stroke) window _accumulate_cycle uses for the crank torque.
 	var degrees := dt * maxf(rpm, 0.0) * 6.0
@@ -1319,10 +1531,18 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 	if degrees > 0.0:
 		_load_sum += transfer * degrees
 		_load_deg += degrees
-		if _load_deg >= cycle_degrees:
-			gearbox_load = _load_sum / _load_deg
+		if _load_deg >= cycle_degrees / 8.0:
+			# A trailing mean: over fixed back-to-back cycles a short ignition cut can straddle two and never show as a full one.
+			_load_bins.push_back(Vector2(_load_sum, _load_deg))
 			_load_sum = 0.0
 			_load_deg = 0.0
+			var total := Vector2.ZERO
+			for bin in _load_bins:
+				total += bin
+			while total.y - _load_bins[0].y >= cycle_degrees:
+				total -= _load_bins.pop_front()
+			if total.y >= cycle_degrees:
+				gearbox_load = total.x / total.y
 	else:
 		gearbox_load = transfer
 	var efficiency := DRIVE_EFFICIENCY if transfer >= 0.0 else 1.0 / DRIVE_EFFICIENCY
@@ -1617,7 +1837,7 @@ func _bf_log_event(path: String, ci: int, energy_j: float, hc_kg: float, hc_j: f
 	return e
 
 
-# Instrumentation (t_19310ef6): every unlit handoff at the exhaust valve, fired or not — the HC mass
+# Instrumentation (t_19310ef6): every unlit handoff at the exhaust valve, fired or not â€” the HC mass
 # available to the trigger rule, with the gate state that decided its fate.
 func _bf_log_hc(ci: int, hc_kg: float, hc_j: float, c: Cylinder, ignited: bool, overrun: bool, spark_cut: bool, fuel_cut: bool) -> void:
 	if backfire_hc_log.size() >= BF_LOG_CAP:
@@ -1658,6 +1878,7 @@ func _intake_spec_dict(s: EngineSpec) -> Dictionary:
 		"electric_compressor": s.electric_compressor, "mechanical_blower": s.mechanical_blower, "compressor_map_id": s.compressor_map_id,
 		"max_boost_ratio": s.max_boost_ratio, "compressor_battery_wh": s.compressor_battery_wh,
 		"compressor_power_w": s.compressor_power_w, "compressor_charge_w": s.compressor_charge_w,
+		"supercharger_drive_ratio": s.supercharger_drive_ratio, "supercharger_rated_rpm": s.supercharger_rated_rpm,
 		"boost_spool_time": s.boost_spool_time, "compressor_inertia_kgm2": s.compressor_inertia_kgm2,
 		"wastegate_type": s.wastegate_type, "wastegate_pressure_ratio": s.wastegate_pressure_ratio,
 		"turbine_efficiency": s.turbine_efficiency, "intake_area_scale": s.intake_area_scale,

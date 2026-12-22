@@ -54,6 +54,38 @@ One file, one owner. Where a file holds both equations and presentation, it is s
 - REFRESH-AFTER-COMMIT: after any accepted pass that commits code, the committer runs `python -m graphify update .` once (no LLM cost) so the next seat queries a fresh graph. A graph older than the last commit is stale — update it before it is trusted.
 - COMPILABLE CHECKPOINTS: no card may leave the working tree unparseable at a pause, handoff, or completion checkpoint; a 30-second headless smoke (0 `SCRIPT ERROR`) is part of every checkpoint, because the shared tree is everyone's runtime.
 
+## 4a. Method and card hygiene
+
+These are working rules. Nothing enforces them automatically, so `@steve` checks them.
+
+**Method, every seat**
+- Start by reading the card, this charter and any `AGENTS.md` in the workspace.
+- Before editing: check `git status`, preserve uncommitted work you will touch, one writer per file.
+- A change that is not trivial states in one card comment the approach chosen, one alternative and why it lost, before building.
+- Prove a cause with `file:line` or a measurement before fixing it. Label anything unread or unrun as a guess.
+- One change per test, with an unchanged control.
+- Check the actual result, not a proxy: a passing test, a stable rerun or a better number is not by itself done.
+- Run the suite your gate names before and after. Update a test only when the intended behaviour changed, and say so (`@qa` still edits no tests).
+- Keep the diff in proportion to the change (`git diff --stat`).
+- Never force-stop a process you did not start, and never rely on a saved "always allow" to do it.
+
+**Cards**
+| State | Must have | `@steve` acts when |
+|---|---|---|
+| every open card | one owner who can really work it, an outcome, acceptance criteria, a next action | any of these is missing |
+| `ready` | an owner the dispatcher can start, or a named person | unclaimed for 30 minutes |
+| `todo` | an open parent, or a stated reason it has not started | no open parent and untouched for 7 days |
+| `triage` | the question to be decided | older than 48 hours |
+| `blocked` | the blocker, who can clear it, what clears it | no new comment for 48 hours |
+| `scheduled` | a wake date or a wake condition in a comment | the date or condition has passed, or 14 days without review |
+
+- `kanban_complete` under section 4 means filed, not accepted. It needs pasted evidence for every criterion; otherwise block with what is left. `@steve` records accept or reject in a card comment, and nothing downstream relies on the work before that. An assignee never records their own acceptance.
+- A failed or unmet card is never marked done to clear it. A superseded card gets a comment naming the card that replaces it; `@steve` proposes the archive and Yves approves it.
+- Never unblock, promote or unpark a card just to make it look fresh: the dispatcher can start a worker within a minute.
+- Work done from a chat that changes project files gets a card, or a comment on the card it belongs to.
+- Cards under a takeover hold stay untouched until Yves releases them; they are still listed in the sweep.
+- **Sweep:** at the start of each lead session, `@steve` runs `hermes kanban --board engine-builder diagnostics` and `hermes kanban --board engine-builder list`, then reports each card breaking this table with a proposed action. Diagnostics alone is not enough: it does not flag every old `todo` or `scheduled` card.
+
 ## 5. Standing rules
 
 No fudge factors and no per-preset multipliers to green a gate the model cannot earn. No fabricated output; a stated blocker beats a plausible number. One owner per file, one gate per gate. The repo is the source of truth, not any map, including this one.

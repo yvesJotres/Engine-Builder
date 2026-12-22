@@ -247,10 +247,10 @@ speed, or shown in the panel.
 - **Turbo engines** (Centodieci, both M276s, W17): the catalogue GTX3076R shape, one per exhaust bank (twin-bank V6 gets two, the W16 up to
   four, a `turbo` header one). It is a **placeholder** (node meta `visual_placeholder`): the cars' own turbo sizes are unknown, so this is not
   any car's turbo, and its position beside the engine is a guess. The exhaust pipes are not routed through it.
-- **H2R**: the 69 mm centrifugal blower behind the intake stacks (sourced diameter, guessed position). Other blower engines draw nothing.
+- **H2R**: replaced on 2026-12-22, see section 15. Other blower engines draw nothing.
 - **Spin**: `update_boost` (called from `main.gd` after `update_crank`) turns a turbo's wheels at the sim's shaft speed
   (`intake.compressor_speed_rpm`; zero for engines with no shaft model, so their wheels stand still because nothing exists to show) and the
-  blower at 9.2 x crank speed. Cosmetic cap: the drawn speed is limited to 900 rpm, because a 100,000 rpm wheel would only strobe at 60 fps.
+  blower at 9.2 x crank speed. Cosmetic cap: the drawn speed is limited to 900 rpm, because a 100,000 rpm wheel would only strobe at 60 fps (120 rpm since 2026-12-22).
 Tests: `tests/unit/model/boost_attach_test.gd`. Render: `tools/diagnostics/render_boost_attached.gd` (needs a window).
 
 **Placement fix (2026-11-16, later):** `EngineModel.place_boost_on_exhaust(layout)` (called from `main.gd` after the exhaust layout is built) now seats
@@ -266,3 +266,89 @@ the compressor outlet is not connected to any intake pipe, and the Centodieci, t
 there to the throttle body (or straight from the outlet to the throttle without a cooler). The cooler's placement and size are visual guesses; the pipes are straight.
 In the sim the same path now exists as numbers: compressor -> heated charge -> cooler -> throttle -> manifold (`charge_temp_k`), and turbine back-pressure on the exhaust side
 (see `14_what_is_still_unverified.md`, 2026-11-16 turbo loop). Tools: `tools/diagnostics/charge_loop_probe.gd`.
+
+## 15. The H2R blower and the turbo layouts, rebuilt from references (2026-12-22)
+
+**Sources.** All were viewed online; no image was added to the repo.
+- [K] Kawasaki, [2015 Ninja H2R press kit](https://content2.kawasaki.com/ContentStorage/KMC/NewsArticles/Media/5bf4a8f6-aaae-42ef-80c7-d1d2268ea1d8.pdf), pages 2, 3, 4, 6 and 8.
+- [C] Wikimedia Commons, sectioned H2R engine: `Kawasaki Ninja H2R engine cutaway supercharger.JPG`, `... cutaway rear.JPG`, `... cutaway cylinder.JPG`.
+- [B] Wikimedia Commons, Bugatti W16: `Twin Turbos on one side of a Bugatti W16 engine (53249394775).jpg`, `Bugatti W16 Engine (53253994589).jpg`.
+- [F] FIA, [2022 Formula 1 technical regulations, issue 8](https://www.fia.com/sites/default/files/formula_1_-_technical_regulations_-_2022_-_iss_8_-_2021-12-15.pdf), article 5.1.4.
+- [S] Kawasaki Australia, [2024 Ninja H2R specification sheet](https://www.kawasaki.com.au/en-au/products/ProductSpecSheetPDF/2024-ninja-h2r): 228 kW (310 PS) at 14,000 rpm, 240 kW (326 PS)
+  with ram air, 165 Nm at 12,500 rpm. Wikipedia gives 156 Nm. The press kit [K] gives no power or torque.
+- [G] [Garrett GTX3076R Gen II listing](https://www.full-race.com/garrett-gtx3076r-gen-ii-turbo): 8-blade compressor.
+
+**H2R mechanism** (`EngineAir.blower_pressure_ratio`, the same in the native `IntakeModel`).
+- The impeller is geared to the crank: 1.15 step x 8 planetary = 9.2, one ratio [K p.4]. The two-speed drive in the old preset had no source and is gone.
+- Boost is 2.4 at 14,000 rpm (128,800 at the impeller). Below that the isentropic work follows impeller speed squared (the fan law), so
+  `PR = (1 + (2.4^((g-1)/g) - 1) (n/n_rated)^2)^(g/(g-1))`. It does not follow the throttle, which is after the blower, and has no spool time.
+- The crank pays the compression power as friction torque.
+- **Native only.** A library built before 2026-12-22 ignores the rated speed. The script then charges nothing and the preset's 0.3 s spool time applies, as before.
+- **Assumed:** that 2.4 is reached at the 14,000 rpm limit. Kawasaki publishes the peak ratio and the peak speed, not a curve. The fan law also ignores how
+  the ratio changes with airflow; that needs a compressor map, and none was found. The boost is also held at 2.4 above the rated speed.
+- **Not modelled:** what the blower does on a closed throttle. The sim charges the crank only for the air the engine swallows (0.3 Nm at 12,500 rpm); a real
+  blower would vent or recirculate the rest, and that costs work too. Engine braking is therefore understated.
+- **Conflict inside [K]:** page 6 seals the chamber at about 2 bar (29.4 psi) while page 4 gives 2.4 times atmospheric (35 psi). The 2.4 is used. No efficiency is published, so the work is isentropic (the least it can be).
+
+| rpm | boost before | boost after | torque before | torque after | Kawasaki [S] |
+|---|---|---|---|---|---|
+| 1,500 | 2.40 | 1.01 | 168 | 82 | |
+| 3,000 | 2.40 | 1.05 | 183 | 92 | |
+| 6,000 | 2.40 | 1.19 | 188 | 107 | |
+| 9,000 | 2.40 | 1.48 | 175 | 117 | |
+| 12,500 | 2.40 | 2.04 | 142 | 117 | 165 |
+| 13,500 | 2.40 | 2.27 | 130 | 114 | |
+
+- **Figures above are from before the intake port was sized (15.1).** With it, the same held probe gives 122, 124 and 121 N·m at 9,000, 12,500 and 13,500 rpm.
+- **Open:** the engine makes less than published: 161 kW held at 13,500 rpm and 153 kW (206 hp) at 13,800 rpm on the full dyno pull
+  (why the two differ was not checked); Kawasaki gives 228 kW without ram air. It breathes 0.188 kg/s at 13,500 rpm where
+  Kawasaki gives more than 200 L/s (about 0.24 kg/s): the cylinders fill to about 79 % of the manifold's density. The old constant boost hid it. The cam
+  timing in the preset is the first thing to source. Nothing was tuned to close the gap.
+
+**H2R geometry** (`BoostHardware.make_centrifugal_blower`, `make_intake_chamber`; placed by `boost_attach.gd`).
+
+| Feature | Value | Basis |
+|---|---|---|
+| Impeller diameter | 69 mm | [K p.4] |
+| Blades | 6 to the eye, 12 at the rim, pointed nose | [K p.4], [C] |
+| Eye | 52 mm | derived: 200 L/s at 100 m/s is 2,000 mm2 [K p.4], plus the hub |
+| Planetary | 8:1 | [K p.4]; the tooth counts 10/35/80 are illustrative |
+| Chamber | 6 litres, aluminium | [K p.6]; its proportions are estimated |
+| Inlet on the rider's left, scroll winding, duct rising at the rear, sealed joint, split chamber | shape | [C] |
+| Blower centred behind the cylinders | [K p.4] says "located centrally": the unit spans the middle, with the impeller at its left end | [K p.4], [C] |
+| Shaft position, ring gear and sprocket places along it | about +-15 mm | scaled from [C] against the 76 mm bore |
+
+- **Not sourced:** which planetary member is held (a held carrier is drawn, since it turns the impeller the way the scroll is wound), the chain's lower sprocket (not
+  drawn), any relief valve (not in [K], not drawn), scroll cross-sections, wall thickness, blade angles.
+- The H2R's crank is now drawn turning forward, like its wheels: the crank gear and clutch gear are one mesh and the gearbox pair a second, so the
+  directions match. The drawn wheels are capped at 120 rpm, since a faster chain or blade row seems to run backward at 60 frames a second.
+- The intake duct from the fairing to the inlet is not drawn. The four drawn funnels are the stock model's and open inside the chamber.
+
+**Turbo layouts.**
+- Bugatti: two per side along the block, low and outboard, compressor inlets facing outboard, 7 compressor blades [B]. Which turbo is the first stage is not modelled.
+- W17: always one turbo, shaft along the crank within 25 mm of the centre plane, fed by both banks [F]. Its height and fore-and-aft place are not published; it sits
+  behind the block on top of the bellhousing. The preset is a 2016-style power unit and the article is from 2022; Mercedes' split compressor and turbine
+  layout was not confirmed from a photo and is not drawn.
+- M276: left as it was, one per bank. The sources found disagree on where the turbos sit.
+- All still show the Garrett catalogue shape at its own size (`visual_placeholder`). The exhaust pipes keep their route, since the sound uses it: on the W17 the two
+  banks still run to their own mufflers beside the feed pipes to the turbine.
+- Scrolls now wind the way their wheel turns, and wheel hubs and shrouds are curved flow paths.
+
+Tests: `tests/unit/intake/blower_test.gd`, `tests/unit/model/boost_attach_test.gd`, `tests/unit/model/boost_hardware_test.gd`.
+
+### 15.1 Why the H2R is short of Kawasaki's torque (checked 2026-12-22)
+
+Crank, full dyno pull (GDScript/native dyno, peaks near 13,830 rpm); graphs in `reports/sim_dyno/attempts/h2r_*.png`.
+
+| Attempt | Crank power | Note |
+|---|---|---|
+| Preset before | 205.7 hp | small-engine intake port defaults |
+| Port sized from the 32 mm valves (now in the preset) | 219.7 hp | peak torque 113 to 118 N·m |
+| + H2R cam timing as reported (65/75, 75/25) | 226.3 hp | **not applied**: the manual was not read |
+| + road H2 cam timing (37/47, 50/30) | 214.4 hp | diagnostic only |
+| Kawasaki | 310 PS (228 kW) | without ram air |
+
+- **The rest is not H2R-specific.** The same code gives the CBR1000RR-R 125 rear-wheel hp against a 199.8 hp reference and the R1M 106 against 178 (full pulls, this date). See section 14, "Where it probably is".
+- **Exhaust waves** (pipe solver on or off) barely change the fill at 9,000 to 13,500 rpm.
+- **The prototype 1D intake runner** (`intake_runner_gas.gd`, off in the game) adds, at a held 13,500 rpm with a shared throttle: H2R 167 to 175 kW, CBR1000RR-R 97 to 112 kW. It is GDScript only and not wired to individual throttles (with them on, the manifold starves).
+- **Cam timing source.** The H2R figures come from a search summary of a mirrored service manual (over 10 MB, not fetched). The sim also caps a duration at 300 degrees.

@@ -88,5 +88,30 @@ func _init() -> void:
 			all_zero = false
 	check(all_zero, "starter is silent when released")
 
+	starter_spec.sequential_start = true
+	starter_spec.starter_reduction = 12.0
+	starter_spec.starter_free_rpm = 500.0
+	starter.configure(starter_spec)
+	var spinning := ctx(800.0, 1.0, false)
+	spinning.starter_rpm = 500.0
+	spinning.starter_contact = true
+	var cranking := render(starter, 22050, spinning).slice(13230)
+	var band := goertzel(cranking, 1700.0)
+	check(band > 5.0 * goertzel(cranking, 1200.0), "commutation follows the rotor when the crank overruns it")
+	spinning.starter_rpm = 415.0
+	var loaded := render(starter, 13230, spinning).slice(4410)
+	check(goertzel(loaded, 1411.0) > 5.0 * goertzel(loaded, 1700.0), "starter pitch follows compression")
+	var idle := ctx(2500.0, 1.0)
+	idle.starter_rpm = 0.0
+	var caught := render(starter, 44100, idle).slice(39690)
+	check(caught.count(0.0) == caught.size(), "starter disengages while the button is still down")
+	var tap := ctx(0.0, 1.0, false)
+	tap.starter_rpm = 0.0
+	starter.reset()
+	var click := render(starter, 4410, tap)
+	check(click[0] != 0.0 and click.slice(2205).count(0.0) == 2205, "one relay click before the rotor moves")
+	starter.reset()
+	check(render(starter, 4410, tap) == click, "starter reset reproduces the same relay click")
+
 	print("starter_dynamo_layer_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(0 if _fails == 0 else 1)

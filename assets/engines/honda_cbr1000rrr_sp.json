@@ -1,6 +1,15 @@
 {
   "display_name": "Honda CBR1000RR-R Fireblade SP (2020)",
   "geometry": {
+    "final_drive_chain_size": 525,
+    "front_sprocket_teeth": 16,
+    "rear_sprocket_teeth": 40,
+    "final_drive_chain_links": 118,
+    "fork_model": "inverted_fork",
+    "fork_tube_mm": 43,
+    "rake_deg": 24.0,
+    "trail_mm": 102,
+    "clutch_release_model": "cover_push",
     "cylinders": 4,
     "displacement_cc": 999.7,
     "bore_mm": 81.0,
@@ -57,6 +66,8 @@
     "exhaust_valve": true
   },
   "drivetrain": {
+    "frame_style": "twin_spar",
+    "electrical_load_w": 220.0,
     "redline_rpm": 15000.0,
     "speed_limit_enabled": true,
     "speed_limit_kmh": 300.0,
@@ -71,7 +82,7 @@
     "drag_area_m2": 0.35,
     "has_quickshifter": true,
     "quickshifter": true,
-    "quickshifter_min_rpm": 3000.0,
+    "quickshifter_min_rpm": 1900.0,
     "quickshifter_cut_time": 0.05,
     "has_launch_control": true,
     "launch_control": false,
@@ -86,7 +97,7 @@
   },
   "ecu": {"binary_path": ""},
   "metadata": {
-    "revision": 2,
+    "revision": 3,
     "year": 2020,
     "region": "Europe",
     "port_geometry_basis": "intake_port_throat_mm2 1256 = two throats of 0.87 x 32.5 mm published intake valve head (28.3 mm dia each; standard racing-port throat ratio, Blair). intake_port_loss_k 0.7 = shaped production-port estimate. Legacy model default (981.7 mm2, K=1.5) was a small-engine estimate that choked this head at high rpm. Cam timing: HELD at the provisional street estimate - the factory-faithful HRC-2024 fit stalls closed-throttle idle in the mean-backpressure model; see estimates.G1_cam_card.",

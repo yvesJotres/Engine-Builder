@@ -53,7 +53,6 @@ func _init() -> void:
 				sim.step(sim.physics_dt, spec, 0.35 if rpm < 3000.0 else 1.0, true, false, true, false, 1.0)
 			sound.rpm = sim.rpm
 			sound.drive.update_from(sim, spec, 0.35 if rpm < 3000.0 else 1.0)
-			sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
 			sound.push_flow(sim.take_blowdown())
 			sound.push_intake_flow(sim.take_intake_flow())
 			if frame < 40:

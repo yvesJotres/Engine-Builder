@@ -13,7 +13,6 @@ const CP := G * R / (G - 1.0)
 const CV_BURNT := 960.0 # J/(kg·K), combustion products (gamma about 1.3), estimate; air's CV is 717.5
 const P0 := 101325.0 # atmosphere, Pa
 const T0 := 300.0 # intake and ambient temperature, K
-const IntakeRunnerGas := preload("res://scripts/intake/intake_runner_gas.gd")
 const CD_VALVE := 0.7 # reference discharge coefficient: valve_cd is scaled against it, so the default preset flow is unchanged
 # Discharge coefficient against lift-to-diameter ratio L/D: low at small lift, rising to the knee (SAE 820154; SAE 962527). Values from those sources, not fitted.
 const CD_CURVE_LOW := 0.30 # Cd at L/D 0
@@ -27,9 +26,10 @@ const BURN_DEG_PER_RPM := 0.002 # the flame takes about the same time in ms, so 
 const CA50_TARGET := 10.0 # deg after TDC where half the charge is burnt. Inside the researched 7-12 deg window (docs/engine_physics/07). The SAE papers put best torque at 7-8; 8 was tried and pops at idle and starves the fuel flow read, so it needs an idle/cruise split with dyno evidence, not a constant change
 const WIEBE_CA50 := 0.465 # Wiebe point where 50% is burnt, as a share of the burn duration
 const WIEBE_A := 6.908 # Wiebe efficiency factor, 99.9% burnt at the end of the burn duration
+const WIEBE_END := 0.9985 # share burnt when the flame has crossed the whole charge (the curve ends at 0.999)
 const WIEBE_M := 2.0 # Wiebe form factor, slow start, fast middle, slow end
 const STEP_DEG := 10.0 # cylinder integration step, deg, coarse enough to run at 60 fps
-const LIVE_HIGH_RPM_STEP_DEG := 20.0 # live four-cylinder fallback; offline rendering retains STEP_DEG
+const LIVE_MULTI_STEP_DEG := 3.0 # crank-angle ceiling for the live four-or-more-cylinder path
 const LARGE_RUNNER_STEP_DEG := 1.0 # large-port filling needs this resolution; see R1M convergence audit
 # Woschni (1967, SAE 670931) gas-side heat transfer, SI form as in Heywood's Internal Combustion Engine Fundamentals
 const WOSCHNI_H := 3.26 # W/(m²·K) coefficient, with B^-0.2 p^0.8 T^-0.55 w^0.8 (B m, p kPa, T K, w m/s)
@@ -55,6 +55,8 @@ const RUNNER_AREA := 6.6e-4 # m², runner cross-section, 29 mm bore, estimate
 const RUNNER_LENGTH := 0.25 # m, throttle body to valve, estimate
 const RUNNER_LOSS := 1.5 # dynamic-pressure loss coefficient of the runner, estimate
 const PORT_SOLVE_STEPS := 8 # false-position steps of the port loss and valve flow solve (port_valve_flow)
+# J/kg between the two enthalpy zeros: GasProperties counts from 300 K, the pipe's constant-gamma gas from 0 K.
+const PIPE_ENTHALPY_ZERO := (ExhaustGas.GAMMA * ExhaustGas.R / (ExhaustGas.GAMMA - 1.0) - GasProperties.R) * GasProperties.T_MIN
 const MAX_FLOW_DT := 2.5e-4 # s, longest port step, the port volume is stiff against the valve flow
 const OVERLAP_RETURN_BELOW := 0.9 # fraction of atmosphere: below this the overlap push stays in the port and is drawn back in
 const PORT_THERMAL_TAU := 3.0 # s of exhaust-flow exposure for the port/header wall to follow its gas. The valve is only
@@ -143,6 +145,11 @@ var _port_heat := T0 # K, the port/header WALL temperature: an unlit charge catc
 var backfire_j := 0.0 # J released by backfires since the engine last read it
 var unlit_charge_kg := 0.0 # unlit fresh charge (fuel and its air) the exhaust valve let into the pipe since the simulator last read it, kg
 var unlit_heat_j := 0.0 # the heat that charge releases burning (the fuel the air can burn, times the heating value and the combustion efficiency), J
+var _back_kg := 0.0 # kg of cylinder gas that overlap pushed into the intake port and that has not come back yet
+var _back_temp := T0 # K, its temperature: it returns hot, not at the manifold's temperature
+# K, the gas this cylinder last pushed into its exhaust port. Last out is first back in, so a reversed flow brings it back at this heat.
+# shortcut: no heat lost to the port wall while it waits; the pipe solver (exhaust_solver) carries that loss.
+var port_gas_temp := T0
 var _residual_kg := 0.0 # kg of burnt gas left in the cylinder when the exhaust valve closed
 var _residual_temp := T0 # K, that gas's temperature when the exhaust valve closed: it is hot, not fresh charge
 var _overlap_out := 0.0 # kg pushed back out the intake while the exhaust valve was still open; it is burnt gas, not fresh air
@@ -360,6 +367,33 @@ func exhaust_valve_area(phase_deg: float) -> float:
 
 
 # Signed mass flow, kg/s, from side 1 to side 2 through an orifice of this area.
+# Flow through the exhaust valve, solved together with the pipe behind it: what the valve blows out raises the pressure it
+# blows against, p = p_ex + z m (the outgoing wave, z = c/A). Without that a flow held over a whole step overfills the pipe's first cell.
+# p_ex is then the pressure of the arriving wave alone. The gas swells to the pipe's temperature share, so hot gas pushes harder.
+static func piped_flow(area: float, p: float, t: float, p_ex: float, t_ex: float, z: float) -> float:
+	var hi := mass_flow(area, p, t, p_ex, t_ex)
+	if z <= 0.0 or hi == 0.0:
+		return hi
+	var k := z * t / maxf(t_ex, 200.0) if hi > 0.0 else z
+	var lo := 0.0
+	var f_lo := hi # the flow the valve wants less the flow assumed; falls from hi to at most 0
+	var f_hi := mass_flow(area, p, t, maxf(p_ex + k * hi, 200.0), t_ex) - hi
+	var tolerance := 1.0e-9 * absf(hi)
+	for _i in 24:
+		if absf(f_hi) <= tolerance:
+			return hi
+		var m := hi - f_hi * (hi - lo) / (f_hi - f_lo)
+		var f := mass_flow(area, p, t, maxf(p_ex + k * m, 200.0), t_ex) - m
+		if (f > 0.0) == (f_hi > 0.0):
+			f_lo *= 0.5 # Illinois
+		else:
+			lo = hi
+			f_lo = f_hi
+		hi = m
+		f_hi = f
+	return hi
+
+
 static func mass_flow(area: float, p1: float, t1: float, p2: float, t2: float) -> float:
 	if area <= 0.0:
 		return 0.0
@@ -388,22 +422,22 @@ static func _subsonic(area: float, p_up: float, t_up: float, p_down: float) -> f
 # The root lies between zero and the smaller of the loss-free flow and the flow whose loss uses up the whole
 # pressure difference. PORT_SOLVE_STEPS = 8 leaves a residual below 1e-9 of the flow over forward, reverse,
 # near-equal and choked states (tests/unit/engine/intake_port_loss_test.gd).
-static func port_valve_flow(area: float, port_p: float, tm: float, p_cyl: float, t_cyl: float, throat: float = INTAKE_PORT_AREA, loss_k: float = RUNNER_LOSS) -> float:
-	var m0 := mass_flow(area, port_p, tm, p_cyl, t_cyl)
+static func port_valve_flow(area: float, upstream_port_pa: float, tm: float, p_cyl: float, t_cyl: float, throat: float = INTAKE_PORT_AREA, loss_k: float = RUNNER_LOSS) -> float:
+	var m0 := mass_flow(area, upstream_port_pa, tm, p_cyl, t_cyl)
 	if m0 == 0.0:
 		return 0.0
 	var s := 1.0 if m0 > 0.0 else -1.0
-	var c := s * loss_k * R * (tm if m0 > 0.0 else t_cyl) / (2.0 * port_p * throat * throat)
+	var c := s * loss_k * R * (tm if m0 > 0.0 else t_cyl) / (2.0 * upstream_port_pa * throat * throat)
 	var lo := 0.0
 	var glo := -m0 * m0
-	var hi := minf(m0 * m0, (port_p - p_cyl) / c)
-	var f := s * mass_flow(area, port_p - c * hi, tm, p_cyl, t_cyl)
+	var hi := minf(m0 * m0, (upstream_port_pa - p_cyl) / c)
+	var f := s * mass_flow(area, upstream_port_pa - c * hi, tm, p_cyl, t_cyl)
 	var ghi := hi - f * absf(f)
 	var x := hi
 	var side := 0
 	for _i in PORT_SOLVE_STEPS:
 		x = hi - ghi * (hi - lo) / (ghi - glo)
-		f = s * mass_flow(area, port_p - c * x, tm, p_cyl, t_cyl)
+		f = s * mass_flow(area, upstream_port_pa - c * x, tm, p_cyl, t_cyl)
 		var gx := x - f * absf(f)
 		if gx == 0.0:
 			break
@@ -530,7 +564,13 @@ const S_NODE_BYPASS_MASS := 149
 const S_CCV_STATE := 150 # xorshift32 PRNG state, carried as an exact double (< 2^32)
 const S_CCV_FACTOR := 151 # this cycle's multiplier on the 10-90 burn duration
 const S_CCV_SIGMA := 152 # capped dispersion used this cycle (mean-work stretch input)
-const STATE_SIZE := 153
+const S_BACK_KG := 153 # cylinder gas pushed into the intake port in overlap, not yet returned, kg
+const S_BACK_TEMP := 154 # K, its temperature
+const S_BURN_SCALE := 155 # this charge's burn length over the wide-open burn length
+const S_EXHAUST_Z := 156 # pressure the exhaust pipe answers each kg/s with, Pa s/kg
+const S_LEFT_AIR := 157 # share of the gas left in the cylinder that is unburnt air
+const S_LEFT_FUEL := 158 # share of it that is unburnt fuel
+const STATE_SIZE := 159
 # CCV model: sigma(burn duration) = gain * x_residual * (S_L_ref / S_L). Cyclic dispersion in a SI engine is
 # dominated by the early flame kernel, which is most sensitive to the residual fraction near the plug and to
 # the laminar flame speed (slow burn => more dispersion). S_L is the existing Metghalchi-Keck model; S_L_ref
@@ -572,6 +612,12 @@ var ccv_gain := CCV_GAIN_DEFAULT
 var ccv_seed := CCV_SEED_DEFAULT
 var _ccv_state := CCV_SEED_DEFAULT
 var _ccv_factor := 1.0
+var exhaust_z := 0.0 # Pa s/kg, the exhaust pipe's wave impedance c/A at the valve; 0 blows into a fixed pressure
+var _burn_scale := 1.0 # this charge's burn length over the wide-open burn length, set at intake closing
+var _left_air := 0.0 # share of the gas in the cylinder at exhaust opening that is unburnt air: a misfire leaves it for the next charge
+var _left_fuel := 0.0 # the same for unburnt fuel
+var _kept_air := 0.0 # kg of unburnt air a misfire left in this charge. Set by _trap, read by _fuel_charge
+var _kept_fuel := 0.0 # kg, the same for fuel
 var _ccv_sigma := 0.0 # capped dispersion actually used this cycle (0 when gain=0); state slot 152
 var _st := PackedFloat64Array()
 var _cfg := PackedFloat64Array()
@@ -751,6 +797,12 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_st[S_CCV_STATE] = float(_ccv_state)
 	_st[S_CCV_FACTOR] = _ccv_factor
 	_st[S_CCV_SIGMA] = _ccv_sigma
+	_st[S_BACK_KG] = _back_kg
+	_st[S_BACK_TEMP] = _back_temp
+	_st[S_BURN_SCALE] = _burn_scale
+	_st[S_LEFT_AIR] = _left_air
+	_st[S_LEFT_FUEL] = _left_fuel
+	_st[S_EXHAUST_Z] = exhaust_z
 	_st = CylinderKernel.advance(_st, _cfg, _icurve, _ecurve, dphi, dt, pm, tm, ign_phi, firing, tank.afr, tank.lhv, lambda,
 		spark, limiter_cut, p_ex, t_ex, flow_step_deg)
 	phi = _st[0]
@@ -810,6 +862,11 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_ccv_state = int(_st[S_CCV_STATE])
 	_ccv_factor = _st[S_CCV_FACTOR]
 	_ccv_sigma = _st[S_CCV_SIGMA]
+	_back_kg = _st[S_BACK_KG]
+	_back_temp = _st[S_BACK_TEMP]
+	_burn_scale = _st[S_BURN_SCALE]
+	_left_air = _st[S_LEFT_AIR]
+	_left_fuel = _st[S_LEFT_FUEL]
 	return Vector2(_st[S_OUT_TORQUE], _st[S_OUT_DRAWN])
 
 
@@ -863,12 +920,14 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 	node_bypass_mass = 0.0
 	var w := deg_to_rad(dphi) / dt if dt > 0.0 else 0.0 # crank speed, rad/s
 	var crank_r := stroke * 0.5
-	var burn_nom := burn_duration_deg(w * 60.0 / TAU)
+	var burn_nom := burn_duration_deg(w * 60.0 / TAU) * _burn_scale
 	var burn_deg := burn_nom * _ccv_factor
 	if _ccv_sigma > 0.0:
 		# Mean-work-neutral scatter: stretch the mean burn by the second-order compensation, then
 		# re-clamp the total factor so the boundedness contract holds for the final burn duration.
 		burn_deg = burn_nom * clampf(_ccv_factor * (1.0 + _ccv_mean_stretch(_ccv_sigma, burn_nom, ign_phi)), CCV_FACTOR_MIN, CCV_FACTOR_MAX)
+	# The flame has from the spark to exhaust opening. What it has not reached by then leaves unburnt.
+	var flame_deg := minf(burn_deg, fposmod(exhaust_open - ign_phi, 720.0))
 	var previous_volume := volume(phi)
 	var ex_mass := 0.0
 	var ex_energy := 0.0
@@ -896,13 +955,19 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		if intake_wave != null:
 			m_in = intake_wave.advance(sdt, pm, tm, func(pp: float, tt: float) -> float: return port_valve_flow(a_in, pp, tt, pressure, temp, port_throat_area, port_loss_k))
 		else:
-			m_in = port_valve_flow(a_in, port_p, tm, pressure, temp, port_throat_area, port_loss_k) * sdt
+			m_in = port_valve_flow(a_in, port_p, _back_temp if _back_kg > 0.0 else tm, pressure, temp, port_throat_area, port_loss_k) * sdt
 		var exhaust_lift_now := _lift(p0, exhaust_open, exhaust_close, exhaust_lift,
 				_exhaust_profile, _exhaust_lift_curve, _exhaust_flat_frac,
 				_exhaust_open_ramp, _exhaust_close_ramp, _exhaust_duration_050)
 		# overlap: gas leaving the cylinder through the intake is burnt gas from this cycle, and the intake stroke draws it back in
+		# The port's pressure follows the space its gas takes, p V = sum of m R T. Exhaust pushed in is hot, so a kilogram of it fills
+		# the port as several kilograms of intake air would, and gives that space back when it leaves. m_port is m_in in kg of intake air.
+		var m_port := m_in + minf(maxf(m_in, 0.0), _back_kg) * (_back_temp / tm - 1.0)
 		if m_in < 0.0 and exhaust_lift_now > 0.0:
+			m_port = m_in * temp / tm
 			_overlap_out -= m_in
+			_back_temp = (_back_temp * _back_kg - temp * m_in) / (_back_kg - m_in)
+			_back_kg -= m_in
 		if intake_wave != null:
 			port_p = intake_wave.valve_pressure()
 			runner_q = intake_wave.inflow_kg_s
@@ -918,7 +983,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			# else the fixed point demands fp = Q + |S_in|*pn - a spurious source that choked WOT to ~0.75 supply.
 			var pb := pm
 			if node_volume > 0.0:
-				var m_in_rate := m_in / sdt if sdt > 0.0 else 0.0
+				var m_in_rate := m_port / sdt if sdt > 0.0 else 0.0
 				var Q0 := (runner_q - air_a * (port_p + drag) + k * m_in_rate) / (1.0 + k)
 				var Qp := air_a / (1.0 + k)
 				var pn := node_p
@@ -936,10 +1001,10 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 				node_bypass_mass += (fb0 + sb * d) * sdt
 				node_p = pn_new
 				pb = pn_new
-			var dp := (port_c * sdt * runner_q + k * (pb - port_p - drag) - port_c * m_in) / (1.0 + k)
+			var dp := (port_c * sdt * runner_q + k * (pb - port_p - drag) - port_c * m_port) / (1.0 + k)
 			runner_q += air_a * (pb - port_p - drag - dp)
 			port_p = clampf(port_p + dp, 1000.0, 3.0 * P0)
-		var m_out := mass_flow(minf(2.0 * PI * exhaust_valve_d * exhaust_lift_now, 0.5 * PI * exhaust_valve_d * exhaust_valve_d) * valve_cd * discharge_cd(exhaust_lift_now, exhaust_valve_d) / (CD_VALVE * CD_VALVE), pressure, temp, p_ex, t_ex) * sdt
+		var m_out := piped_flow(minf(2.0 * PI * exhaust_valve_d * exhaust_lift_now, 0.5 * PI * exhaust_valve_d * exhaust_valve_d) * valve_cd * discharge_cd(exhaust_lift_now, exhaust_valve_d) / (CD_VALVE * CD_VALVE), pressure, temp, p_ex, t_ex, exhaust_z) * sdt
 		if sdt > 0.0 and is_finite(p0) and is_finite(p1):
 			# Boundedness (t_70e61aba), twin of cylinder_kernel.cpp: a window covering >= 720 deg writes every
 			# bin the same flow, so a single fill is the EXACT final state of the walk (>= BINS+1 consecutive
@@ -966,11 +1031,16 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 
 		# exhaust valve closes: what is left in the cylinder is burnt gas from the last cycle, not fresh air
 		if _crossed(p0, p1, exhaust_open):
+			var unburnt := _quench(tank)
+			_left_air = last_fresh_kg * unburnt / maxf(mass, 1.0e-12)
+			_left_fuel = fuel_unburnt_kg / maxf(mass, 1.0e-12)
+			var share := unburnt if unburnt > 0.0 else 1.0 # of the charge that leaves as it came in
+			var air_out := last_fresh_kg * share
 			# unlit fuel leaving into hot exhaust catches and pops
 			if fuel_unburnt_kg > 0.0:
 				# Only what the charge's air can burn pops: a rich charge passes down the pipe as hydrocarbons. Without
 				# this every hot, rich overrun popped on a metronome.
-				var burnable := minf(fuel_unburnt_kg, last_fresh_kg / tank.afr)
+				var burnable := minf(fuel_unburnt_kg, air_out / tank.afr)
 				# Gas-state ignition (t_a3336eab G4): the unlit charge lights where it meets the previous cycle's hot
 				# blowdown in the port, NOT off the port wall. The ignition site is the flammability-boundary pocket —
 				# charge fraction 0.5 (ExhaustGas.FLAMMABLE_CHARGE_FRACTION; NFPA 69 limiting-oxygen reasoning), the
@@ -980,10 +1050,11 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 				# gas-temp gate (ExhaustGas.IGNITION_K); replaces the legacy wall-temp placeholder, which watched a
 				# heavily-cooled wall (738-835 K) that never reached the gate even with a flammable charge present.
 				var t_mix := 0.5 * (temp + exhaust_temp)
-				if t_mix >= AUTO_IGNITE_K and burnable > 0.0:
+				# The last wisps of a nearly finished burn are too thin in burnt gas to light.
+				if t_mix >= AUTO_IGNITE_K and burnable > 0.0 and share >= ExhaustGas.FLAMMABLE_CHARGE_FRACTION:
 					backfire_j += burnable * tank.lhv * BACKFIRE_BURN # afterburning pulse
 				# the charge itself goes into the pipe, for the exhaust solver to carry and burn (the energy above is the older rule, used without a pipe solver)
-				unlit_charge_kg += fuel_unburnt_kg + last_fresh_kg
+				unlit_charge_kg += fuel_unburnt_kg + air_out
 				unlit_heat_j += burnable * tank.lhv * COMBUSTION_EFFICIENCY
 				fuel_unburnt_kg = 0.0
 		if _fired and _crossed(p0, p1, exhaust_open):
@@ -992,6 +1063,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			_residual_kg = mass
 			# the gas left at exhaust closing is burnt products, not air, and it is hot: carry its temperature
 			_residual_temp = temp
+			_overlap_out = _back_kg # what came back before now is inside _residual_kg already
 
 		# intake valve closes: the fresh air that came in sets how much fuel is injected and burned
 		if _crossed(p0, p1, intake_close):
@@ -999,19 +1071,21 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			_ivc_v = next_volume
 			_ivc_t = temp
 			_fired = false
+			burn_energy = 0.0
+			burn_energy_left = 0.0
+			fuel_unburnt_kg = 0.0
+			_trap(pm)
 			if firing:
-				_fuel_charge(tank, lambda, spark, limiter_cut, pm)
-			else:
-				_overlap_out = 0.0
+				_fuel_charge(tank, lambda, spark, limiter_cut)
 
 		# combustion heat, released over the burn duration starting at the spark
 		var dq := 0.0
-		if spark and burn_energy_left > 0.0 and _in_window(p0, ign_phi, burn_deg):
+		if spark and burn_energy_left > 0.0 and _in_window(p0, ign_phi, flame_deg):
 			var rel := fmod(p0 - ign_phi + 720.0, 720.0)
 			dq = minf(burn_energy_left, burn_energy * (_wiebe(rel + sd, burn_deg) - _wiebe(rel, burn_deg)))
 			burn_energy_left -= dq
 			_burnt = 1.0 - burn_energy_left / burn_energy
-		elif not spark and burn_energy_left > 0.0 and _in_window(p0, ign_phi, burn_deg):
+		elif not spark and burn_energy_left > 0.0 and _in_window(p0, ign_phi, flame_deg):
 			# the spark was cut after this charge got its fuel: the fuel never burns, and it leaves unlit into the exhaust, where it pops
 			fuel_unburnt_kg += burn_energy_left / (tank.lhv * COMBUSTION_EFFICIENCY)
 			burn_energy_left = 0.0
@@ -1028,6 +1102,10 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		# charge has burned (GasProperties), and u is the INTEGRAL of cv: a charge at 2,000 K holds more energy than
 		# cv·T with air's cold cv says, which is what the constant-cv version was missing.
 		var h_in := GasProperties.h(_burnt, tm if m_in >= 0.0 else temp) * m_in
+		if m_in > 0.0 and _back_kg > 0.0: # last out, first back in
+			var returned := minf(m_in, _back_kg)
+			h_in += (GasProperties.h(_burnt, _back_temp) - GasProperties.h(_burnt, tm)) * returned
+			_back_kg -= returned
 		enthalpy_in_j += h_in # running totals, for the energy balance check
 		var h_ex := GasProperties.h(_burnt, temp if m_out >= 0.0 else t_ex) * m_out
 		enthalpy_out_j += h_ex
@@ -1089,6 +1167,32 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 	return Vector2(work / theta if theta > 0.0 else 0.0, drawn)
 
 
+# exhaust_power on the pipe solver's enthalpy scale, W: what ExhaustGas.apply_valve expects.
+func pipe_power() -> float:
+	return exhaust_power + exhaust_mdot * PIPE_ENTHALPY_ZERO
+
+
+# The flow bank stores the last valve substep in every bin it crosses.
+# Recover a linear slope from that endpoint and the whole-step mean.
+# The means of the two halves are mdot +/- this offset. Their sum always
+# transports the original mass, even as a valve opens or closes.
+func exhaust_half_step_delta(dphi: float) -> float:
+	if exhaust_mdot == 0.0 or dphi <= 0.0 or not is_finite(dphi) or not is_finite(phi):
+		return 0.0
+	var max_deg := minf(flow_step_deg, LARGE_RUNNER_STEP_DEG) if runner_area > RUNNER_AREA else flow_step_deg
+	if max_deg <= 0.0:
+		return 0.0
+	var n := ceili(minf(absf(dphi) / max_deg, float(EXHAUST_FLOW_BINS)))
+	if n <= 1:
+		return 0.0
+	var phase := fposmod(phi, 720.0) if absf(phi) > 7.0e18 else phi
+	var bin_index := posmod(floori(phase * EXHAUST_FLOW_BINS / 720.0), EXHAUST_FLOW_BINS)
+	var last := _st[S_BINS + bin_index] if _native_bins else _exhaust_flow_cycle[bin_index]
+	var offset := (last - exhaust_mdot) * 0.5 * n / (n - 1.0)
+	# Do not extrapolate a flow reversal from a single opening edge.
+	return clampf(offset, -absf(exhaust_mdot), absf(exhaust_mdot))
+
+
 func exhaust_flow_at(phase_deg: float) -> float:
 	if _exhaust_flow_cycle.is_empty():
 		return 0.0
@@ -1099,19 +1203,35 @@ func exhaust_flow_at(phase_deg: float) -> float:
 	return lerpf(_exhaust_flow_cycle[index], _exhaust_flow_cycle[(index + 1) % EXHAUST_FLOW_BINS], position - index)
 
 
-func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool = false, pm: float = P0) -> void:
-	var trapped := mass
-	# In vacuum the overlap push sits in the port and the intake stroke draws that burnt gas back in, so it is
+# The share of the charge's fuel the flame never reached, as the exhaust valve opens. Its fuel moves to fuel_unburnt_kg.
+func _quench(tank: FuelTank) -> float:
+	if burn_energy <= 0.0:
+		return 1.0 # nothing was lit
+	if _burnt >= WIEBE_END:
+		return 0.0 # the flame got through the whole charge
+	fuel_unburnt_kg += burn_energy_left / (tank.lhv * COMBUSTION_EFFICIENCY)
+	burn_energy_left = 0.0
+	return 1.0 - _burnt
+
+
+# Splits the gas trapped at intake closing into air and burnt gas. Air and fuel a misfire left behind are not burnt gas: they
+# join this charge as _kept_air and _kept_fuel.
+func _trap(pm: float) -> void:
+	# In vacuum the overlap push sits in the port and the intake stroke draws that gas back in, so it is
 	# not air. Wide open, the runner is flushing fresh air and this trapped mass is the air the power figures use.
 	var came_back := 0.0
 	if pm < P0 * OVERLAP_RETURN_BELOW:
-		came_back = minf(_overlap_out, maxf(trapped - _residual_kg, 0.0))
+		came_back = minf(maxf(_overlap_out - _back_kg, 0.0), maxf(mass - _residual_kg, 0.0))
 	_overlap_out = 0.0
-	last_fresh_kg = maxf(trapped - _residual_kg - came_back, 0.0)
+	var old := minf(_residual_kg + came_back, mass)
+	_kept_air = old * _left_air
+	_kept_fuel = old * _left_fuel
+	last_fresh_kg = mass - old + _kept_air
 	last_ivc_temp = temp
-	last_residual_fraction = (_residual_kg + came_back) / maxf(trapped, 1.0e-12)
-	burn_energy = 0.0
-	burn_energy_left = 0.0
+	last_residual_fraction = (old - _kept_air - _kept_fuel) / maxf(mass, 1.0e-12)
+
+
+func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool = false) -> void:
 	last_lambda = 1.0 # neutral when cycle is cut or not fired
 	var fresh := last_fresh_kg # the burnt gas left from the last cycle, including what overlap pushed into the port, takes no fuel
 	var lit := spark
@@ -1122,49 +1242,41 @@ func _fuel_charge(tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool 
 	# film on the cut (the old early-return) left the port dry and made a closed-throttle lift-off silent.
 	var sprayed := 0.0
 	if not limiter_cut and lambda < MISFIRE_LAMBDA:
-		var wanted := fresh / (tank.afr * lambda)
+		var wanted := (fresh - _kept_air) / (tank.afr * lambda) # the ECU meters the air that came in, not what a misfire left
 		sprayed = minf(wanted, tank.mass_kg)
 		tank.mass_kg -= sprayed
 	# port injection: a share of the spray lands on the port wall, and that film evaporates back into the charge over a few cycles
 	var evap := film_kg / FILM_EVAP_CYCLES
 	film_kg += FILM_DEPOSIT * sprayed - evap
 	var supplied := (1.0 - FILM_DEPOSIT) * sprayed + evap
-	if supplied <= 0.0:
+	var fuel := supplied + _kept_fuel
+	if fuel <= 0.0:
 		return # cut with a dry port: nothing to burn or carry, charge stays as it was
 	mass += supplied # the fuel joins the charge, so the gas carries the mass it releases energy from
 	_u += supplied * GasProperties.u(_burnt, temp) # at the gas temperature, so the mix stays at the same temperature
-	# The residual is burnt gas at exhaust temperature, not cold air. Mixing the whole charge at one temperature charges the
-	# residual to the fresh gas temperature, so at intake closing the chamber reads far colder (and so far denser) than it
-	# really is. That error is small at a steady idle and lethal on the first cycles of a start, which then read too lean to
-	# light. Put the residual's own enthalpy back into the mixed state (air-gas mixture of the same heat capacity).
-	var mixed := mass
-	if mixed > 1.0e-12:
-		# mix the two charges by ENERGY: the residual is burnt gas at its own temperature, and the two gases do not have
-		# the same cv, so a mass-weighted mean temperature would not conserve energy
-		var air_before := maxf(mixed - _residual_kg, 0.0)
-		var held := air_before * GasProperties.u(0.0, temp) + _residual_kg * GasProperties.u(1.0, _residual_temp)
-		var u_mixed := held / mixed
-		_u += mixed * (u_mixed - GasProperties.u(_burnt, temp))
-		temp = clampf(GasProperties.temp_from_u(_burnt, u_mixed), 200.0, 4000.0)
 	if not lit:
-		fuel_unburnt_kg = supplied # injected but not lit: it stays unburnt and leaves with the exhaust
+		fuel_unburnt_kg = fuel # injected but not lit: it stays unburnt and leaves with the exhaust
 		return
-	fuel_unburnt_kg = 0.0
-	if supplied > 0.0:
-		last_lambda = fresh / (tank.afr * supplied) # the air-fuel ratio actually burned, relative to stoichiometric: what the O2 sensor sees
+	last_lambda = fresh / (tank.afr * fuel) # the air-fuel ratio actually burned, relative to stoichiometric: what the O2 sensor sees
 	# only the fuel the air can burn releases energy: in a rich mixture the excess passes through unburnt and cools the exhaust
-	var burnable := minf(supplied, fresh / tank.afr)
+	var burnable := minf(fuel, fresh / tank.afr)
+	if not limiter_cut:
+		_burn_scale = burn_scale(temp, pressure, clampf(1.0 / maxf(last_lambda, 0.2), 0.4, 1.6), last_residual_fraction)
+		if not is_finite(_burn_scale): # too diluted or too lean for a flame to travel: a misfire
+			fuel_unburnt_kg = fuel
+			_burn_scale = 1.0 # a fuel-cut cycle keeps the last length, and must not find an endless one
+			return
 	# Too rich to light: the air cannot burn all the fuel that is in the charge, and the rest leaves unburnt. This is what a
 	# wet manifold passes into the pipe on a closed-throttle overrun, and it is what lights the pipe on the way down.
-	if fresh / (tank.afr * maxf(supplied, 1.0e-12)) < RICH_MISFIRE_LAMBDA:
-		fuel_unburnt_kg = supplied - burnable
+	if last_lambda < RICH_MISFIRE_LAMBDA:
+		fuel_unburnt_kg = fuel - burnable
 	burn_energy = burnable * tank.lhv * COMBUSTION_EFFICIENCY
 	burn_energy_left = burn_energy
 	# A fuel-cut cycle burning a trace of film is not a firing event: the exhaust-temp sensor reads the bulk hot gas and is
 	# held through the cut (see the EVO update). Registering the trace burn as _fired would snap exhaust_temp to the cool
 	# pumped-gas temperature and step the temperature-scaled exhaust note into a transient. The trace energy still releases
 	# (Wiebe above), so the speed trace stays smooth; only the firing flag / exhaust-temp hold is preserved.
-	_fired = supplied > 0.0 and not limiter_cut
+	_fired = not limiter_cut
 	if _fired:
 		_ccv_draw() # per-cycle burn-duration dispersion (t_ad4aa02f); twin draw in cylinder_kernel.cpp fuel_charge
 
@@ -1189,23 +1301,43 @@ static func _wiebe(rel: float, burn_deg: float) -> float:
 # p0 = 1 atm.
 # Diluent is clamped below 1/2.1: the fit is only defined while (1 - 2.1 f) is positive, and a charge that heavily
 # diluted burns slowly rather than backwards.
-# NOTE: this is the model, validated in tests/unit/engine/flame_speed_test.gd. It does not drive burn_duration_deg yet -
-# wiring it in changes every dyno result, so that step comes with its own dyno comparison.
+# It stretches the burn through burn_scale and sets the cycle-to-cycle scatter. Tests: flame_speed_test.gd, slow_burn_test.gd.
 const FLAME_T0 := 298.0 # K
 const FLAME_P0 := 101325.0 # Pa
 const FLAME_PHI_M := 1.13 # phi of peak speed, isooctane
 const FLAME_S0 := 0.2632 # m/s, B_m = 26.32 cm/s
 const FLAME_B2 := -0.8472 # m/s, B_2 = -84.72 cm/s
 const FLAME_DILUENT := 2.1 # the (1 - 2.1 f) factor
-const FLAME_DILUENT_MAX := 0.45
+const FLAME_DILUENT_MAX := 0.475 # just under 1 / FLAME_DILUENT, where the fitted speed reaches zero
 
 
-static func flame_speed_m_s(t_k: float, p_pa: float, phi: float, diluent: float = 0.0) -> float:
-	var su0 := FLAME_S0 + FLAME_B2 * pow(phi - FLAME_PHI_M, 2.0)
-	var alpha := 2.18 - 0.8 * (phi - 1.0)
-	var beta := -0.16 + 0.22 * (phi - 1.0)
+static func flame_speed_m_s(t_k: float, p_pa: float, equivalence_ratio: float, diluent: float = 0.0) -> float:
+	var su0 := FLAME_S0 + FLAME_B2 * pow(equivalence_ratio - FLAME_PHI_M, 2.0)
+	var alpha := 2.18 - 0.8 * (equivalence_ratio - 1.0)
+	var beta := -0.16 + 0.22 * (equivalence_ratio - 1.0)
 	var dil := 1.0 - FLAME_DILUENT * clampf(diluent, 0.0, FLAME_DILUENT_MAX)
 	return su0 * pow(maxf(t_k, 200.0) / FLAME_T0, alpha) * pow(maxf(p_pa, 1.0) / FLAME_P0, beta) * dil
+
+
+# How much longer a charge burns than a wide-open one. Both burn intervals of Hires, Tabaczynski and Novak (SAE 780232) scale
+# as (piston speed x kinematic viscosity)^(1/3) x (chamber height / S_L)^(2/3). burn_duration_deg carries the speed, and one
+# engine keeps its height, so what is left is the charge: viscosity goes as T^1.7 / p. The state at intake closing stands in
+# for the state at the spark: compression multiplies T and p by the same factors in both charges, so the ratio is the same.
+# The reference is the wide-open charge burn_duration_deg describes.
+# shortcut: the flame-speed fit was measured to 20 % dilution; past that this extrapolates, and at FLAME_DILUENT_MAX the burn
+# runs past exhaust opening. That stands in for a partial burn; use a real quench model if misfire itself matters.
+const BURN_REF_T := 350.0 # K, wide-open charge at intake closing, ESTIMATE
+const BURN_REF_P := 115000.0 # Pa, the same charge, ESTIMATE
+const BURN_REF_RESIDUAL := 0.04 # the same charge, ESTIMATE
+
+
+static func burn_scale(t_k: float, p_pa: float, equivalence_ratio: float, residual: float) -> float:
+	var speed := flame_speed_m_s(t_k, p_pa, equivalence_ratio, residual)
+	if residual > FLAME_DILUENT_MAX or speed <= 0.0:
+		return INF # the flame speed has fallen to zero: nothing burns
+	var flame := flame_speed_m_s(BURN_REF_T, BURN_REF_P, equivalence_ratio, BURN_REF_RESIDUAL) / speed
+	var viscosity := pow(maxf(t_k, 200.0) / BURN_REF_T, 1.7) * BURN_REF_P / maxf(p_pa, 1.0)
+	return pow(flame, 2.0 / 3.0) * pow(viscosity, 1.0 / 3.0)
 
 
 # Stores the closed cycle. A short first pass, before the crank has been round once, is discarded.

@@ -21,18 +21,18 @@ const HUB_RADIUS_SHARE := 0.34 # of the pitch radius
 
 
 # Pitch circle radius of the sprocket, scene units.
-static func pitch_radius(teeth: int) -> float:
-	return Drivetrain.sprocket_radius(teeth)
+static func pitch_radius(teeth: int, pitch := Drivetrain.CHAIN_PITCH) -> float:
+	return Drivetrain.sprocket_radius(teeth, pitch)
 
 
 # Tip (outside) radius, scene units: outside diameter P·(0.6 + cot(180°/N)) / 2.
-static func tip_radius(teeth: int) -> float:
-	return Drivetrain.CHAIN_PITCH * (0.6 + 1.0 / tan(PI / teeth)) * 0.5
+static func tip_radius(teeth: int, pitch := Drivetrain.CHAIN_PITCH) -> float:
+	return pitch * (0.6 + 1.0 / tan(PI / teeth)) * 0.5
 
 
 # Where the teeth stop and the carrier starts.
-static func ring_inner_radius(teeth: int) -> float:
-	return pitch_radius(teeth) * 0.72
+static func ring_inner_radius(teeth: int, pitch := Drivetrain.CHAIN_PITCH) -> float:
+	return pitch_radius(teeth, pitch) * 0.72
 
 
 static func hub_radius(teeth: int) -> float:
@@ -40,10 +40,10 @@ static func hub_radius(teeth: int) -> float:
 
 
 # Outline in the XY plane, sorted by polar angle so it forms one closed star around the centre.
-static func outline(teeth: int) -> PackedVector2Array:
-	var pitch_r := pitch_radius(teeth)
-	var tip_r := tip_radius(teeth)
-	var seat_r := ROLLER_RADIUS * SEAT_SCALE
+static func outline(teeth: int, pitch := Drivetrain.CHAIN_PITCH, roller_r := ROLLER_RADIUS) -> PackedVector2Array:
+	var pitch_r := pitch_radius(teeth, pitch)
+	var tip_r := tip_radius(teeth, pitch)
+	var seat_r := roller_r * SEAT_SCALE
 	var step := TAU / teeth
 	var pts: Array = []
 	for i in teeth:
@@ -61,16 +61,16 @@ static func outline(teeth: int) -> PackedVector2Array:
 	return PackedVector2Array(pts)
 
 
-static func ring_mesh(teeth: int, thickness: float) -> ArrayMesh:
-	var points := outline(teeth)
+static func ring_mesh(teeth: int, thickness: float, pitch := Drivetrain.CHAIN_PITCH, roller_r := ROLLER_RADIUS) -> ArrayMesh:
+	var points := outline(teeth, pitch, roller_r)
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
 	for i in points.size():
 		var a := points[i]
 		var b := points[(i + 1) % points.size()]
-		var ia := a.normalized() * ring_inner_radius(teeth)
-		var ib := b.normalized() * ring_inner_radius(teeth)
+		var ia := a.normalized() * ring_inner_radius(teeth, pitch)
+		var ib := b.normalized() * ring_inner_radius(teeth, pitch)
 		var x := thickness * 0.5
 		var ap := Vector3(x, a.y, -a.x)
 		var bp := Vector3(x, b.y, -b.x)
@@ -89,7 +89,8 @@ static func ring_mesh(teeth: int, thickness: float) -> ArrayMesh:
 
 # The whole sprocket, thickness along X so it sits on the chain plane.
 #   carrier: true for a rear sprocket (ring, arms, hub, bolts), false for the plain front one
-static func build(teeth: int, thickness: float, mat: Material, carrier := true, inboard := -1.0) -> Node3D:
+static func build(teeth: int, thickness: float, mat: Material, carrier := true, inboard := -1.0,
+		pitch := Drivetrain.CHAIN_PITCH, roller_r := ROLLER_RADIUS) -> Node3D:
 	# `inboard` is the +X or -X direction that points back at the wheel: the carrier spider and the bolts that clamp it hang
 	# off the sprocket on that side. It is the side AWAY from the chain plane, so drivetrain passes -signf(_chain_x): -1 for
 	# the default rider's-left chain (a Ducati), +1 for a chain on the rider's right. The carrier never reaches through the
@@ -99,13 +100,13 @@ static func build(teeth: int, thickness: float, mat: Material, carrier := true, 
 	if carrier:
 		var ring := MeshInstance3D.new()
 		ring.name = "Teeth"
-		ring.mesh = ring_mesh(teeth, thickness)
+		ring.mesh = ring_mesh(teeth, thickness, pitch, roller_r)
 		ring.material_override = mat
 		group.add_child(ring)
 	else:
 		var csg := CSGPolygon3D.new()
 		csg.name = "Teeth"
-		csg.polygon = outline(teeth)
+		csg.polygon = outline(teeth, pitch, roller_r)
 		csg.mode = CSGPolygon3D.MODE_DEPTH
 		csg.depth = thickness
 		csg.material = mat
@@ -115,12 +116,12 @@ static func build(teeth: int, thickness: float, mat: Material, carrier := true, 
 		return group
 
 	# shortcut: hole sizes are illustrative, replace with measured sprocket dimensions when available.
-	var radius := pitch_radius(teeth)
+	var radius := pitch_radius(teeth, pitch)
 	var plate := CSGCombiner3D.new()
 	plate.name = "PerforatedPlate"
 	group.add_child(plate)
 	var disc := CSGCylinder3D.new()
-	disc.radius = ring_inner_radius(teeth) * 1.01
+	disc.radius = ring_inner_radius(teeth, pitch) * 1.01
 	disc.height = thickness * 0.98 # Keep the overlapping plate faces below the ring to avoid z-fighting.
 	disc.sides = 64
 	disc.rotation.z = PI * 0.5

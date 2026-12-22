@@ -243,8 +243,8 @@ Sources: `scripts/sim/engine_spec.gd:47–74`, `scripts/intake/engine_air.gd`,
 | electric_compressor | `:48` | toggle | — | true (V3R) | false **ESTIMATE** |
 | mechanical_blower | `:49` | toggle | — | true (H2R) | false |
 | supercharger_type | `:198` | — | — | centrifugal (H2R) | none |
-| supercharger_drive_ratio | `:199` | — | — | 8.0 | — |
-| supercharger_high_drive_ratio / shift_rpm | `:200–201` | — | — | shift 6000 | — |
+| supercharger_drive_ratio | `:199` | — | — | 9.2 (Kawasaki) | — |
+| supercharger_rated_rpm | `:200` | — | — | 128,800 (H2R: 9.2 x 14,000) | 0 = boost follows the throttle |
 | supercharger_lobes / blades / gear_teeth | `:202–204` | — | — | not in presets | — |
 | compressor_map_id | `:55` | — | — | **"" in all 5 boosted presets** | "" |
 | compressor_inertia_kgm2 | `:56` | — | — | 2e-5–8e-5 | — |
@@ -277,8 +277,8 @@ and the preset dump):
    doc 15 §6), enabled when all 7 geometry fields are given (`compressor_geometry_given`,
    `engine_spec.gd:576`). **No preset supplies them.**
 5. **Electric compressor** — V3R: battery-energy and power-limited, speed-independent
-   (`engine_air.gd:100–109`). **Mechanical blower** — H2R: centrifugal, drive ratio 8, two-speed
-   shift at 6000 rpm.
+   (`engine_air.gd:100–109`). **Mechanical blower** — H2R: centrifugal, geared 9.2 : 1 to the
+   crank; boost follows impeller speed (`EngineAir.blower_pressure_ratio`, doc 15 §15).
 
 Turbine backpressure applies to every turbo path: `engine_sim.gd:_update_turbine` computes
 turbine PR from compressor power per kg of exhaust (`Turbine.pressure_ratio`), added to exhaust
@@ -299,7 +299,6 @@ by pressure drop (`engine_air.gd:143–145`).
 | header_primary_mm | `:92` | — | — | 24–52 | 0 → generic 32 mm **ESTIMATE** |
 | muffler_style | `:93` | — | — | preset wiring | — |
 | catalytic_converter | `:94` | — | — | preset wiring | — |
-| live_exhaust_physics | `:95` | — | — | preset wiring | — |
 | exhaust_ir_path | `:98` | — | — | per-preset IR | — |
 
 - The spec comment at `:91` says "stock | 4-1 | 4-2-1" but presets also use **turbo, twin_turbo,

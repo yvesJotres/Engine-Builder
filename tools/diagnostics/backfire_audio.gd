@@ -70,7 +70,6 @@ func _frame(sim: EngineSim, spec: EngineSpec, throttle: float) -> void:
 			s.push_intake_flow(intake)
 		s.rpm = sim.rpm
 		s.drive.update_from(sim, spec, throttle)
-		s.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
 	if _pops_seen != sim.backfire_count:
 		_pops_seen = sim.backfire_count
 		_pops.backfire(sim.last_backfire_j) # one pop voice per frame, however many cylinders fired

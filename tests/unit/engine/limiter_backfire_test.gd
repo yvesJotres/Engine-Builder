@@ -28,6 +28,7 @@ func _spec() -> EngineSpec:
 func _start(spec: EngineSpec) -> EngineSim:
 	var sim := EngineSim.new()
 	sim.audio_enabled = false
+	sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
 	for i in 240:
 		sim.step(DT, spec, 0.0, true, i < 60, false, false, 1.0)
 	sim.gear.gear = 0

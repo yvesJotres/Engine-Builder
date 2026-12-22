@@ -21,8 +21,8 @@ func _init() -> void:
 	await process_frame
 
 	var spin: SpinBox = panel._controls["cr"]
-	print("control: %.1f..%.1f step %.1f, unit '%s'" % [spin.min_value, spin.max_value, spin.step, PanelSchema.get_def("cr").unit])
-	check(spin.min_value == 6.0 and spin.max_value == 15.0, "the control is a ratio, clamped 6:1 to 15:1")
+	print("control: %.1f..%.1f step %.1f allow_greater=%s, unit '%s'" % [spin.min_value, spin.max_value, spin.step, str(spin.allow_greater), PanelSchema.get_def("cr").unit])
+	check(spin.min_value > 1.0 and not spin.allow_lesser and spin.allow_greater, "the control has a math-safe floor (>1.0) and no upper hard limiter")
 	check(PanelSchema.get_def("cr").spec_field == "compression_ratio", "it drives the spec's compression_ratio")
 
 	# ---- each bike carries its own value ----
@@ -68,6 +68,19 @@ func _init() -> void:
 	panel.apply_to(spec)
 	print("after saving 13.0 and loading: %.1f" % spec.compression_ratio)
 	check(absf(spec.compression_ratio - 13.0) < 1.0e-6, "a saved build keeps the tweaked ratio (%.1f)" % spec.compression_ratio)
+
+	# ---- values beyond the old 6..15 range work without clamping ----
+	spin.value = 20.0
+	panel.apply_to(spec)
+	check(absf(spec.compression_ratio - 20.0) < 1.0e-6, "compression above 15:1 is not clamped (%.1f)" % spec.compression_ratio)
+	spin.value = 4.5
+	panel.apply_to(spec)
+	check(absf(spec.compression_ratio - 4.5) < 1.0e-6, "compression below 6:1 is not clamped (%.1f)" % spec.compression_ratio)
+
+	# ---- sound and other panel spinboxes have no upper hard limiter ----
+	var redline: SpinBox = panel._controls["redline"]
+	redline.value = 30000.0
+	check(absf(redline.value - 30000.0) < 1.0e-6, "redline allows values above 25000 rpm (%.0f)" % redline.value)
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(panel.builds_path))
 	panel.free()

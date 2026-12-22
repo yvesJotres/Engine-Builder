@@ -3,6 +3,19 @@ extends SceneTree
 
 func _init() -> void:
 	var fails := 0
+	var valve := Cylinder.new()
+	valve.setup(50.0, 31.8, 11.5)
+	valve.flow_step_deg = 3.0
+	valve.phi = 80.0
+	valve.exhaust_mdot = 1.0
+	valve._exhaust_flow_cycle[10] = 2.0
+	if not is_equal_approx(valve.exhaust_half_step_delta(12.0), 2.0 / 3.0) or valve.exhaust_half_step_delta(3.0) != 0.0:
+		print("FAIL split a resolved four-step ramp only")
+		fails += 1
+	valve._exhaust_flow_cycle[10] = 10.0
+	if valve.exhaust_half_step_delta(12.0) > valve.exhaust_mdot:
+		print("FAIL reconstructed a false flow reversal")
+		fails += 1
 	for count in [1, 2, 4, 8, 16]:
 		var spec := EngineSpec.new()
 		spec.cylinders = count
@@ -16,14 +29,35 @@ func _init() -> void:
 		sim._build_cylinders(spec)
 		for c in sim.cylinders:
 			c.exhaust_mdot = 0.0
-		sim.cylinders[0].exhaust_mdot = 1.0
-		var delay: int = sim._runner_delays[0]
-		for i in delay + 2:
-			var value: float = sim._route_exhaust_flow()
-			if (i == delay and value <= 0.0) or (i != delay and absf(value) > 0.00001):
-				print("FAIL pulse timing ", count, " at ", i)
+		# A fractional delay spreads one pulse over up to four gas steps.
+		# Check area and time centroid independently against the geometry.
+		for ci in count:
+			var travel := 0.0
+			var loss := 0.0
+			var previous := -1
+			for index in layout.pipes.size():
+				var pipe := layout.pipes[index]
+				if (pipe.kind == "primary" and pipe.cyl == ci) or previous in pipe.feeders:
+					travel += pipe.length_m() / ExhaustIr.sound_speed(pipe.kind)
+					if pipe.kind != "muffler" and pipe.kind != "catalyst":
+						loss += pipe.length_m() * maxf(pipe.loss, 0.0)
+					previous = index
+			var expected := travel / sim._runner_dt
+			var first := maxi(0, floori(expected) - 1)
+			var area := 0.0
+			var moment := 0.0
+			sim.cylinders[ci].exhaust_mdot = 1.0
+			for i in sim._runner_stride + 1:
+				var value := sim._route_exhaust_flow()
+				sim.cylinders[ci].exhaust_mdot = 0.0
+				if (i < first or i > first + 3) and absf(value) > 0.00001:
+					print("FAIL stray pulse ", count, " at ", i)
+					fails += 1
+				area += value
+				moment += i * value
+			if absf(area - exp(-0.2 * loss)) > 0.00001 or absf(moment - expected * area) > 0.00001:
+				print("FAIL pulse gain or delay ", count, " cylinder ", ci)
 				fails += 1
-			sim.cylinders[0].exhaust_mdot = 0.0
 		sim.cylinders[0].exhaust_mdot = 1.0
 		sim._route_exhaust_flow()
 		sim.set_audio_layout(layout, count)
@@ -44,6 +78,32 @@ func _init() -> void:
 	if sim._runner_delays[0] <= original:
 		print("FAIL longer runner does not delay pulse")
 		fails += 1
+	# For a physical IR the runner stage supplies volume flow with the
+	# common transit time removed. Keep the path difference and use the
+	# flowing gas temperature even while the instrument is holding hot EGT.
+	sim._build_cylinders(spec)
+	sim._configure_runner_delays(sim._runner_dt, 2, true)
+	var times := []
+	for ci in [0, 1]:
+		var c: Cylinder = sim.cylinders[ci]
+		c.exhaust_temp = 1200.0
+		c.temp = 600.0 if ci == 0 else 300.0
+		c.exhaust_mdot = 1.0
+		var area := 0.0
+		var moment := 0.0
+		for i in sim._runner_stride:
+			var q := sim._route_exhaust_flow()
+			c.exhaust_mdot = 0.0
+			area += q
+			moment += i * q
+		if absf(area - sim._runner_gain[ci] * Cylinder.R * c.temp / Cylinder.P0) > 0.00001:
+			print("FAIL runner volume flow ", ci)
+			fails += 1
+		times.append(moment / maxf(area, 0.00001))
+	var difference := (primary.length_m() - layout.pipes[1].length_m()) / ExhaustIr.sound_speed("primary")
+	if minf(times[0], times[1]) >= 2.0 or absf(times[0] - times[1] - difference / sim._runner_dt) > 0.00001:
+		print("FAIL physical IR path difference ", times)
+		fails += 1
 	sim.set_audio_layout(ExhaustLayout.new(), 2)
 	if not sim._runner_delays.is_empty():
 		print("FAIL invalid layout fallback")
@@ -60,6 +120,7 @@ func _init() -> void:
 		# (tests/unit/exhaust/backpressure_test.gd), which pins what it costs.
 		routed.backpressure_enabled = false
 		baseline.backpressure_enabled = false
+		routed.exhaust_solver = false # sound only: the pipes' waves do move the engine, and that is tested elsewhere
 		routed.set_audio_layout(ExhaustLayout.build(sp), sp.cylinders)
 		for frame in 12:
 			var throttle: float = [0.0, 0.6, 1.0, 0.0][int(frame / 3)]

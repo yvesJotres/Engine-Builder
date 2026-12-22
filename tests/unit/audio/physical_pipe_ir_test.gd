@@ -51,6 +51,13 @@ func _init() -> void:
 	var long_f := _lowest(_layout({"muffler_length_mm": 760.0}))
 	check(short_f > stock_f and stock_f > long_f, "a longer muffler rings lower: %.0f > %.0f > %.0f Hz" % [short_f, stock_f, long_f])
 	check(stock_f > 100.0 and stock_f < 400.0, "the stock Ninja's lowest resonance is a plausible exhaust note (%.0f Hz)" % stock_f)
-	check(not EngineSpec.new().sound_physical_pipe, "the physical pipe body is opt-in: nothing changes for a spec that does not ask for it")
+	var spec := EngineSpec.new()
+	spec.sound_physical_pipe = true
+	var sound := EngineSound.new()
+	sound.setup(spec, layout)
+	check(sound.exh.outlet_area_m2 > 0.0, "outlet uses the layout area")
+	spec.exhaust_ir_path = "res://assets/ir/mild_exhaust.wav"
+	sound.apply_levels(spec)
+	sound.free()
 	print("RESULT: ", "PASS" if _fails == 0 else "FAIL")
 	quit(1 if _fails > 0 else 0)

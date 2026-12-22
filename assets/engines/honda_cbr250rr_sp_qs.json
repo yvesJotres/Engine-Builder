@@ -1,6 +1,16 @@
 {
   "display_name": "Honda CBR250RR SP QS (2023)",
   "geometry": {
+    "final_drive_chain_size": 520,
+    "front_sprocket_teeth": 14,
+    "rear_sprocket_teeth": 41,
+    "fork_model": "inverted_fork",
+    "fork_tube_mm": 37,
+    "rake_deg": 24.5,
+    "trail_mm": 92,
+    "clutch_release_model": "shaft_arm",
+    "clutch_spring_count": 3,
+    "block_model": "bank_casting",
     "wheelbase_mm": 1385,
     "front_tire_width_mm": 110,
     "front_tire_aspect": 0.7,
@@ -8,6 +18,7 @@
     "rear_tire_width_mm": 140,
     "rear_tire_aspect": 0.7,
     "rear_rim_in": 17,
+    "exhaust_drop_mm": 10.0,
     "cylinders": 2,
     "displacement_cc": 249.3,
     "bore_mm": 62,
@@ -48,6 +59,7 @@
     "exhaust_valve_mm": 21
   },
   "drivetrain": {
+    "frame_style": "truss",
     "redline_rpm": 14000,
     "primary_ratio": 2.781,
     "final_drive": 2.928,
@@ -61,6 +73,7 @@
     ],
     "header": "stock",
     "fuel": "ron95",
+    "electrical_load_w": 125.0,
     "idle_target_rpm": 1400,
     "ve_scale": 1,
     "ignition_offset_deg": 0,
@@ -69,12 +82,13 @@
     "has_quickshifter": true,
     "quickshifter": true,
     "quickshifter_cut_time": 0.05,
-    "quickshifter_min_rpm": 3000
+    "quickshifter_min_rpm": 1500.0
   },
   "ecu": {
     "binary_path": "res://ecu_bins/CBR250RR-38770-K64-N04_BIN.bin"
   },
   "metadata": {
+    "revision": 1,
     "source": "2023 Honda CBR250RR SP launch (Indonesia): compression 12.5:1, 42 hp at 13,000 rpm, 25 Nm at 11,000 rpm, quickshifter standard (bikesrepublic.com, rideapart.com). Other values copied from the MC51 preset; ECU binary is the MC51 one (unverified for the SP).",
     "year": 2023,
     "region": "ID",

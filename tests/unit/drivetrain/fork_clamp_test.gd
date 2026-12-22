@@ -53,14 +53,13 @@ func _init() -> void:
 				check(d < 0.03, "%s%s: the clamp centre is %.3f off the leg axis" % [yoke, tag, d])
 				check(absf(clamp_node.global_transform.basis.y.normalized().dot(axis)) > 0.99,
 					"%s%s: the clamp is not bored along the leg" % [yoke, tag])
-				check(shape.top_radius < 0.10, "%s%s: the leg is %.2f across, so it is the tube being clamped" % [yoke, tag, shape.top_radius])
+				var boss_mesh := (clamp_node.get_node("Boss") as MeshInstance3D).mesh as CylinderMesh
+				check(boss_mesh.top_radius >= shape.top_radius + 0.05, "%s%s: the boss (%.2f) does not reach round the tube (%.2f)" % [yoke, tag, boss_mesh.top_radius, shape.top_radius])
 
 			var boss := clamp_node.get_node_or_null("Boss") as MeshInstance3D
 			check(boss != null, "%s%s: the clamp has a boss" % [yoke, tag])
 			if boss != null:
 				var boss_shape := boss.mesh as CylinderMesh
-				check(boss_shape.top_radius > 0.09 + 0.05,
-					"%s%s: the boss (%.2f) does not reach round the tube (0.09)" % [yoke, tag, boss_shape.top_radius])
 				check(boss_shape.height >= 0.24, "%s%s: the boss is only %.2f tall" % [yoke, tag, boss_shape.height])
 
 			for bolt_index in 2:

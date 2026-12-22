@@ -39,7 +39,7 @@ const PAIR_ARM_SCALE := Vector2(1.35, 1.3)
 const SINGLE_ARM_SCALE := Vector2(2.0, 1.55)
 const HOUSING_THICK := 1.04 # the axle block's width across the bike, as a share of the axle-end section width
 const PIVOT_CAP := 1.25 # the pivot station is not scaled by the whole arm scale: it has to fit through the frame
-const FRAME_RAIL_R := 0.13 # the frame rail's tube radius, from BikeChassis.build_chassis
+const FRAME_RAIL_R := 0.13 # the pivot plate's thickness (RearSuspension.PLATE_T): the arm's front fits inside the two
 # How far outboard of the tyre's half width the rear disc's outboard face sits. The rear disc is on the rider's RIGHT
 # (world -X; Drivetrain._rear_brake_side), its plane at rear_half + 0.06 (Drivetrain.build), and the rotor is
 # BikeMeshes.ROTOR_THICKNESS (5 mm) thick, plus a 5 mm air gap - a running disc wobbles and the casting must not rub it.
@@ -80,48 +80,52 @@ static func block_outer(rear_half: float, clear_x: float, side: float, single_si
 	return centre + signf(centre) * housing_half_thick(single_sided)
 
 
+# `frame_half_width` is the frame's outer half width AT THE PIVOT; `tyre_front` is the rear tyre's forward-most z.
 static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float, frame_half_width: float,
-		steel: Material, dark: Material, clear_x := 0.0, single_sided := false) -> void:
+		steel: Material, dark: Material, clear_x := 0.0, single_sided := false, box_section := false,
+		slider_on_drive_side := false, tyre_front := -INF) -> void:
 	# `clear_x` is how far out the drive-side arm has to sit so that it passes *outside* the chain and the rear sprocket,
 	# which is how a real swingarm is laid out: the chain runs in the gap between the arm and the wheel, not through the arm.
 	# `single_sided`: one arm only, on the chain side (the sign of clear_x, so world +X = the rider's left by default).
 	# The other side of the wheel is an open hub.
 	var arm_side: float = signf(clear_x) if clear_x != 0.0 else -1.0
 	var arm_scale := arm_scale_of(single_sided)
-	var pivot_w := PIVOT_W * minf(arm_scale.x, PIVOT_CAP)
-	# A pair arm's blades sit BETWEEN the frame rails, so the pivot-end centreline is pulled inboard until the casting is
-	# clear of the rail's inner face: out there is where the rearset plate and the rear brake reservoir live. A
-	# single-sided arm is one cantilever bolted to the outside of one rail, where it has always started.
-	var pivot_at: float = frame_half_width - 0.06 if single_sided else minf(frame_half_width - 0.06,
-		frame_half_width - FRAME_RAIL_R - pivot_w * 0.5)
-	var slider_side := arm_side if single_sided else -1.0 # a pair keeps the chain slider on the world -X arm (the rider's right), as before
+	# a single arm is slimmer across at the very front, to pass outboard of a V engine's rear header
+	var pivot_w := PIVOT_W if single_sided else PIVOT_W * minf(arm_scale.x, PIVOT_CAP)
+	# The front of the arm fits between the two pivot plates. A single-sided arm does too: its wide front grips the pivot
+	# on both sides (the yoke below) and only the blade behind it is one-sided.
+	var pivot_at: float = frame_half_width - FRAME_RAIL_R - pivot_w * 0.5
+	var slider_side := arm_side if single_sided or slider_on_drive_side else -1.0
 	var paths := {} # each arm's swept centreline and sections, so the bolt-on parts can be placed off the casting itself
+	# a wide tyre reaches further forward: the blades have to be past its width before it starts
+	var tyre_at := inverse_lerp(pivot.z, rear.z, tyre_front) if is_finite(tyre_front) else 1.0
+	var elbow_at := clampf(tyre_at - 0.04, 0.2, ELBOW_AT)
+	var knee_at := minf(KNEE_AT, elbow_at * 0.55)
 	for side in ([arm_side] if single_sided else [-1.0, 1.0]):
 		var tag := str(int(side))
 		var start := Vector3(side * pivot_at, pivot.y, pivot.z)
 		var axle_x: float = axle_centre(rear_half, clear_x, side, single_sided)
-		# the knee: the blade keeps its inboard line until it is past the rearset, then splays out to the axle block. A
-		# single-sided arm starts on the outside of one rail and has no rearset to duck behind, so its knee sits on the
-		# pivot and the centreline runs straight from there to the elbow, as it did before.
-		var knee := start if single_sided else Vector3(start.x, pivot.y - 0.03, lerpf(pivot.z, rear.z, KNEE_AT))
-		var elbow := Vector3(axle_x, pivot.y - 0.06, lerpf(pivot.z, rear.z, ELBOW_AT))
+		# the knee: the blade keeps its inboard line until it is past the plates and rearset, then splays out to the axle
+		var knee := Vector3(start.x, pivot.y - 0.03, lerpf(pivot.z, rear.z, knee_at))
+		var elbow := Vector3(axle_x, pivot.y - 0.06, lerpf(pivot.z, rear.z, elbow_at))
 		var end := Vector3(axle_x, rear.y, rear.z)
 
 		var arm := MeshInstance3D.new()
 		arm.name = "Swingarm%s" % tag
-		var banana := _banana(start, knee, elbow, end, arm_scale)
-		arm.mesh = _swept_arm(banana[0], banana[1])
+		var stations := _arm_stations(start, knee, elbow, end, Vector2(knee_at, elbow_at), pivot_w, arm_scale, box_section)
+		arm.mesh = _swept_arm(stations[0], stations[1])
 		arm.material_override = dark
+		arm.set_meta("path", stations[0]) # the linkage finds the casting by this
 		host.add_child(arm)
-		paths[tag] = banana
+		paths[tag] = stations
 
 		# the pivot boss: the arm is a casting round a bearing, not a cut-off box
 		var boss := MeshInstance3D.new()
 		boss.name = "SwingarmBoss%s" % tag
 		var boss_mesh := CylinderMesh.new()
-		boss_mesh.top_radius = PIVOT_H * 0.42 * arm_scale.y
-		boss_mesh.bottom_radius = PIVOT_H * 0.42 * arm_scale.y
-		boss_mesh.height = PIVOT_W * 1.08 * arm_scale.x
+		boss_mesh.top_radius = PIVOT_H * 0.42 * minf(arm_scale.y, PIVOT_CAP)
+		boss_mesh.bottom_radius = PIVOT_H * 0.42 * minf(arm_scale.y, PIVOT_CAP)
+		boss_mesh.height = pivot_w
 		boss_mesh.radial_segments = 20
 		boss.mesh = boss_mesh
 		boss.position = start
@@ -161,9 +165,8 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		adjuster.material_override = steel
 		host.add_child(adjuster)
 
-	# the chain slider goes over the elbow of one arm: for a pair, the world -X arm (the rider's right), even though the
-	# default chain plane is +X (the rider's left); a single-sided arm carries it on the chain-side arm instead. It is
-	# bolted to the casting, so it is placed off the arm's own swept centreline where it sits.
+	# Place the chain slider on the measured arm surface. Stock profiles use the
+	# chain side, and the generic chassis keeps its original mounting position.
 	var slider := MeshInstance3D.new()
 	slider.name = "ChainSlider"
 	var slider_mesh := BoxMesh.new()
@@ -175,13 +178,18 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 	slider.material_override = steel
 	host.add_child(slider)
 
-	# pivot tube through the frame
+	# the arm's front cross tube, filling the gap between the plates, and the bolt that goes through all of it
+	BikeChassis.add_member(host, "SwingarmYoke", pivot - Vector3(frame_half_width - FRAME_RAIL_R, 0, 0),
+		pivot + Vector3(frame_half_width - FRAME_RAIL_R, 0, 0), 0.2, dark)
+	for side in [-1.0, 1.0]:
+		BikeChassis.add_member(host, "PivotNut%d" % int(side), pivot + Vector3(side * frame_half_width, 0, 0),
+			pivot + Vector3(side * (frame_half_width + 0.07), 0, 0), 0.14, steel)
 	var pivot_tube := MeshInstance3D.new()
 	pivot_tube.name = "SwingarmPivot"
 	var tube_mesh := CylinderMesh.new()
-	tube_mesh.top_radius = PIVOT_H * 0.34
-	tube_mesh.bottom_radius = PIVOT_H * 0.34
-	tube_mesh.height = (frame_half_width - 0.06) * 2.0
+	tube_mesh.top_radius = 0.085
+	tube_mesh.bottom_radius = 0.085
+	tube_mesh.height = (frame_half_width + 0.04) * 2.0
 	tube_mesh.radial_segments = 18
 	pivot_tube.mesh = tube_mesh
 	pivot_tube.position = pivot
@@ -193,29 +201,39 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		return # one cast arm carries the wheel: there is no second arm to tie it to, so no torsion box across the bike
 	# the torsion box behind the shock: a box section, not a rod, because that is what resists the twist. It has to reach
 	# into both blades to tie them, so its span comes off the arms' own centreline at that station.
-	var brace_i := clampi(int(round(BRACE_AT * float(BANANA_STEPS - 1))), 0, BANANA_STEPS - 1)
-	var brace_at := pivot.lerp(rear, BRACE_AT)
+	var box_z := brace_z(pivot, rear, tyre_front)
+	var at := clampf(inverse_lerp(pivot.z, rear.z, box_z), 0.0, 1.0) * float(BANANA_STEPS - 1)
+	var i0 := clampi(int(at), 0, BANANA_STEPS - 2)
 	var brace := MeshInstance3D.new()
 	brace.name = "SwingarmBrace"
 	var brace_mesh := BoxMesh.new()
 	var box_reach := 0.0
 	for tag in paths:
-		box_reach = maxf(box_reach, absf((paths[tag][0][brace_i] as Vector3).x))
+		box_reach = maxf(box_reach, absf((paths[tag][0][i0] as Vector3).lerp(paths[tag][0][i0 + 1], at - i0).x))
+	var centre_y: float = (paths.values()[0][0][i0] as Vector3).lerp(paths.values()[0][0][i0 + 1], at - i0).y
 	brace_mesh.size = Vector3(box_reach * 2.0, BRACE_H, BRACE_W)
 	brace.mesh = brace_mesh
-	brace.position = Vector3(0.0, brace_at.y - ELBOW_H * 0.1, brace_at.z)
+	brace.position = Vector3(0.0, centre_y - ELBOW_H * 0.1, box_z)
 	brace.material_override = dark
 	host.add_child(brace)
 
 
+# Where the torsion box (and the rear suspension's bolt on the arm) goes: never so far back that it meets the tyre's front.
+static func brace_z(pivot: Vector3, rear: Vector3, tyre_front: float) -> float:
+	return maxf(lerpf(pivot.z, rear.z, BRACE_AT), tyre_front + BRACE_W * 0.5 + 0.25)
+
+
 # The banana arm: BANANA_STEPS stations along pivot -> knee -> elbow -> axle, each lifted by BOW_Y * sin(pi t) so the
 # centreline arcs, with the section interpolated between the station sizes. Returns [path, sections] for _swept_arm.
-static func _banana(start: Vector3, knee: Vector3, elbow: Vector3, end: Vector3, arm_scale: Vector2) -> Array:
+static func _arm_stations(start: Vector3, knee: Vector3, elbow: Vector3, end: Vector3, bends: Vector2, pivot_w: float,
+		arm_scale: Vector2, box_section: bool) -> Array:
 	# The pivot end sits inside the frame, so its width is capped: a full-width casting there would run through the subframe
 	# rail. Between the pivot and the knee the blade holds its inboard line, so the section does not change there.
-	var pivot_section := Vector2(PIVOT_W * minf(arm_scale.x, PIVOT_CAP), PIVOT_H * arm_scale.y)
-	var legs := [[0.0, start, pivot_section], [KNEE_AT, knee, pivot_section],
-		[ELBOW_AT, elbow, Vector2(ELBOW_W, ELBOW_H) * arm_scale], [1.0, end, Vector2(AXLE_W, AXLE_H) * arm_scale]]
+	var pivot_section := Vector2(pivot_w, PIVOT_H * arm_scale.y)
+	var axle_section := Vector2(AXLE_W, AXLE_H) * arm_scale
+	var elbow_section := axle_section if box_section else Vector2(ELBOW_W, ELBOW_H) * arm_scale
+	var legs := [[0.0, start, pivot_section], [bends.x, knee, pivot_section],
+		[bends.y, elbow, elbow_section], [1.0, end, axle_section]]
 	var path := []
 	var sections := []
 	for i in BANANA_STEPS:
@@ -229,7 +247,8 @@ static func _banana(start: Vector3, knee: Vector3, elbow: Vector3, end: Vector3,
 		var u := 0.0 if span <= 0.0001 else clampf((t - float(a[0])) / span, 0.0, 1.0)
 		var p: Vector3 = (a[1] as Vector3).lerp(b[1] as Vector3, u)
 		var s: Vector2 = (a[2] as Vector2).lerp(b[2] as Vector2, u)
-		p.y += BOW_Y * pow(sin(PI * t), 2.0) # squared: flat at the pivot, peak mid-arm, so the bow never lifts the arm into the frame
+		if not box_section:
+			p.y += BOW_Y * pow(sin(PI * t), 2.0)
 		path.append(p)
 		sections.append(s)
 	return [path, sections]
@@ -286,9 +305,7 @@ static func _swept_arm(path: Array, sections: Array) -> ArrayMesh:
 static func _add_quad(verts: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array,
 		p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
 	var n := (p1 - p0).cross(p2 - p0).normalized()
-	var base := verts.size()
 	for p in [p0, p1, p2, p0, p2, p3]:
 		verts.append(p)
 		normals.append(n)
 		indices.append(verts.size() - 1)
-	base += 0

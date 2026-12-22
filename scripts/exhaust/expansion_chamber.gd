@@ -14,6 +14,7 @@ const SIDE_X := -1.4 # scene units, where the chamber runs back alongside the bi
 # How far below the port the chamber runs back, scene units. The diffuser swells to 0.8 beside the clutch cover (up to y 0.41 on the
 # RD350), so its axis sits low enough for the belly to pass under the cover; the path length is refitted, so the physics is unchanged.
 const DROP := 2.1
+const MOUNTED_DROP := 2.22
 const FIT_STEPS := 40 # bisection steps when fitting the path to the length
 
 
@@ -34,20 +35,32 @@ static func section_layout(total_len: float) -> Array:
 
 # Adds one cylinder's chamber to layout, fed from the exhaust port (scene units, model space). Its first section is the
 # cylinder's own pipe; each later section feeds the next; the last is the open end.
-static func add_to(layout: ExhaustLayout, port: Vector3, cyl: int, length_m: float) -> void:
+static func add_to(layout: ExhaustLayout, port: Vector3, cyl: int, length_m: float, direction := Vector3.ZERO) -> void:
 	var target := maxf(length_m, 0.05) * Units.M_TO_SCENE
 	# each chamber runs back in its own lane, on the side of its cylinder: one shared lane drew every chamber of a twin
 	# through the others. A port on the centreline alternates sides by cylinder number.
 	var lane := (-1.0 if port.x < 0.0 or (is_zero_approx(port.x) and cyl % 2 == 0) else 1.0) * absf(SIDE_X)
+	var drop := MOUNTED_DROP if direction.length_squared() > 0.5 else DROP
+	var entry := [port]
+	var mid_x := lerpf(port.x, lane, 0.5)
+	if direction.length_squared() > 0.5:
+		# Start the lateral turn before the diffuser widens alongside the
+		# rotating balancer, especially when the port is on the centreline.
+		entry.append(port + direction.normalized() * 0.4)
+		entry.append(port + Vector3((lane - port.x) * 0.65, -0.60, 1.45))
+		entry.append(Vector3(lane, port.y - 1.97, port.z + 1.24))
+		mid_x = signf(lane) * maxf(absf(mid_x), absf(lane) * 0.95)
+	else:
+		entry.append(port + Vector3(0.0, -0.5, 0.35))
 	var path_of := func(e: float) -> PackedVector3Array:
-		var mid_x := lerpf(port.x, lane, 0.5)
-		return ExhaustLayout._spline([
-			port,
-			port + Vector3(0.0, -0.5, 0.35),
-			Vector3(mid_x, port.y - DROP, port.z - 0.3),
-			Vector3(lane, port.y - DROP, port.z - e * 0.5),
-			Vector3(lane, port.y - DROP, port.z - e),
+		var path := ExhaustLayout._spline(entry + [
+			Vector3(mid_x, port.y - drop, port.z - 0.3),
+			Vector3(lane, port.y - drop, port.z - e * 0.5),
+			Vector3(lane, port.y - drop, port.z - e),
 		])
+		if direction.length_squared() > 0.5:
+			path[1] = port + direction.normalized() * path[1].distance_to(port)
+		return path
 	var lo := 0.0
 	var hi := 200.0
 	for _i in FIT_STEPS:

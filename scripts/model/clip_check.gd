@@ -2,8 +2,8 @@ class_name ClipCheck
 extends RefCounted
 
 # Does any part of the model sit inside any other part? This is the whole-bike version of ExhaustClearance: every mesh is
-# sampled at its vertices, every other mesh is reduced to the solid it is drawn with (cylinder -> capsule, box -> AABB,
-# torus -> disc, anything else -> AABB), and a vertex that lands inside another solid is a clip unless the pair is on the
+# sampled at its vertices, every other mesh is reduced to the solid it is drawn with (cylinder -> capsule, box -> oriented
+# box, torus -> disc), and a vertex that lands inside another solid is a clip unless the pair is on the
 # allow-list as a joint.
 #
 # The allow-list is the design: a nut grips a stud, a brake hose banjo sits in its master cylinder, a header starts inside
@@ -141,8 +141,14 @@ static func _solid_of(mi: MeshInstance3D) -> Dictionary:
 		return {"kind": "disc", "path": path, "centre": mi.global_position, "outer": torus.outer_radius,
 			"half_width": half_width, "box": box}
 	if mi.mesh is BoxMesh:
-		var world: AABB = mi.global_transform * mi.mesh.get_aabb()
-		return {"kind": "box", "path": path, "box": world}
+		# Index by world bounds, but test against the actual rotated box. The
+		# corners of the world AABB can hang well below a tilted oil pan.
+		var xf := mi.global_transform
+		var local := mi.mesh.get_aabb()
+		var scale := xf.basis.get_scale().abs()
+		return {"kind": "box", "path": path, "box": xf * local,
+			"rotation": xf.basis.orthonormalized().transposed(), "centre": xf * local.get_center(),
+			"bounds": AABB(-local.size * scale * 0.5, local.size * scale)}
 	# Anything else is a surface - a tread ring, a swept arm, a rotor - and its bounding box is not its shape. Treating
 	# the tread's AABB as solid made every part near the wheel look like it was inside the tyre, so those meshes are only
 	# tested as samplers, never as containers.
@@ -205,6 +211,8 @@ static func _inside(solid: Dictionary, point: Vector3) -> float:
 			var out: float = maxf(0.0, radial - float(solid["outer"]))
 			var side: float = maxf(0.0, dx - float(solid["half_width"]))
 			return -Vector2(out, side).length()
+		"box":
+			return -_box_signed_distance(solid.rotation * (point - solid.centre), solid.bounds)
 		_:
 			return -_box_signed_distance(point, box)
 

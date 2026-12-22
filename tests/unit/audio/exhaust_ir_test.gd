@@ -3,6 +3,7 @@ extends SceneTree
 # Per-engine exhaust bodies: finite, deterministic, distinct for the three example engines, cacheable, and
 # bypassed by an explicit measured IR. Exits 1 on failure.
 
+const LegacyIr := preload("res://tools/diagnostics/audio_lab/legacy_ir.gd")
 const PRESETS := ["honda_cbr150r", "kawasaki_zx25r", "yamaha_yzf_r1m"]
 const RATE := 44100.0
 const BANDS := [80.0, 160.0, 320.0, 640.0, 1280.0, 2560.0, 5120.0]
@@ -27,7 +28,7 @@ func spec_of(id: String) -> EngineSpec:
 func build(id: String) -> PackedFloat32Array:
 	var spec := spec_of(id)
 	var layout := ExhaustLayout.build(spec)
-	return EngineSound._load_ir(spec, layout)
+	return LegacyIr._load_ir(spec, layout)
 
 
 func goertzel(x: PackedFloat32Array, hz: float) -> float:
@@ -67,13 +68,13 @@ func difference(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
 
 
 func _init() -> void:
-	EngineSound.clear_generated_irs()
+	LegacyIr.clear_generated_irs()
 	var irs := {}
 	for id in PRESETS:
 		var ir := build(id)
 		irs[id] = ir
 		check(ir.size() > 1000, "%s body is too short (%d taps)" % [id, ir.size()])
-		check(ir.size() <= EngineSound.MAX_TAPS, "%s body exceeds MAX_TAPS (%d)" % [id, ir.size()])
+		check(ir.size() <= LegacyIr.MAX_TAPS, "%s body exceeds MAX_TAPS (%d)" % [id, ir.size()])
 		var peak := 0.0
 		var weight := 0.0
 		var finite := true
@@ -87,7 +88,7 @@ func _init() -> void:
 		check(absf(weight - 1.0) <= 1e-4, "%s body sum-abs is %f, not 1" % [id, weight])
 
 	# Determinism: same spec/layout, same body, before and after a cache clear.
-	var base := EngineSound._kernel(EngineSound.IR_MUFFLER)
+	var base := LegacyIr._kernel(LegacyIr.IR_MUFFLER)
 	var spec := spec_of("kawasaki_zx25r")
 	var layout := ExhaustLayout.build(spec)
 	var a := ExhaustIr.modify(base, spec, layout)
@@ -97,26 +98,15 @@ func _init() -> void:
 	# A measured override must be returned unchanged.
 	var override := spec_of("kawasaki_zx25r")
 	override.exhaust_ir_path = "res://assets/ir/sharp_01.wav"
-	var measured := EngineSound._load_ir(override, ExhaustLayout.build(override))
-	check(measured == EngineSound._kernel(override.exhaust_ir_path), "exhaust_ir_path override was modified")
-
-	# A measured IR is the whole exhaust body: with exhaust_ir_path set nothing bypasses it; without, the recorded base keeps its direct edge.
-	var measured_sound := EngineSound.new()
-	measured_sound.setup(override, ExhaustLayout.build(override))
-	check(measured_sound._ir_measured, "a spec with exhaust_ir_path plays its IR wet only")
-	var stock_sound := EngineSound.new()
-	var stock_spec := spec_of("kawasaki_zx25r")
-	stock_sound.setup(stock_spec, ExhaustLayout.build(stock_spec))
-	check(not stock_sound._ir_measured, "a spec without exhaust_ir_path keeps the direct edge")
-	measured_sound.free()
-	stock_sound.free()
+	var measured := LegacyIr._load_ir(override, ExhaustLayout.build(override))
+	check(measured == LegacyIr._kernel(override.exhaust_ir_path), "exhaust_ir_path override was modified")
 
 	# Cache: building the same engine twice must not add a second entry.
-	EngineSound.clear_generated_irs()
+	LegacyIr.clear_generated_irs()
 	build("honda_cbr150r")
-	var after_first := EngineSound.generated_ir_count()
+	var after_first := LegacyIr.generated_ir_count()
 	build("honda_cbr150r")
-	check(EngineSound.generated_ir_count() == after_first, "repeated setup rebuilt the same body")
+	check(LegacyIr.generated_ir_count() == after_first, "repeated setup rebuilt the same body")
 
 	# Distinctness: the three example engines must not share the same effective body.
 	var reference := mean_abs(irs["honda_cbr150r"])

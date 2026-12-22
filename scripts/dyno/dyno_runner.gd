@@ -27,6 +27,8 @@ static func display_name_for(preset_id: String) -> String:
 static func run(spec: EngineSpec, reference_id: String) -> Dictionary:
 	var sim := EngineSim.new()
 	sim.fuel.set_kind(spec.fuel)
+	sim.audio_enabled = false
+	sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
 	var dyno := DynoTest.new()
 	dyno.reference_id = reference_id
 	dyno.start(spec, sim)

@@ -93,6 +93,19 @@ func _init() -> void:
 	check(loud > soft, "a full twist is louder than a 20%% blip (%.1f vs %.1f dB)" % [loud, soft])
 	check(loud - soft < 20.0, "the level difference is musical, not a mute (%.1f dB)" % (loud - soft))
 
+	# ---- a bike on the real pressure scale: the clank must sit under its own idle (ZX-25R SE, 65 dB at 1.8 m) ----
+	var peak_window_db := -14.5 # the sample's loudest 50 ms, dBFS
+	var clank_spl: float = main.clank_gain_db() + peak_window_db + 20.0 * log(EngineSound.FULL_SCALE_PA / 2.0e-5) / log(10.0)
+	check(clank_spl > 45.0 and clank_spl < 65.0, "the clank is quieter than the idling engine (%.1f dB SPL)" % clank_spl)
+	# The engine volume moves the clank and the gear clash with the engine, and is remembered.
+	main._pause.settings_path = "user://volume_test.cfg"
+	main._pause._volume.value = 12.0
+	check(is_equal_approx(main._sound.master_gain, db_to_linear(12.0)), "the volume slider reaches the engine")
+	check(is_equal_approx(main._dog.get_child(0).volume_db, main.DOG_GAIN_DB + 12.0), "and the gear clash")
+	var saved := ConfigFile.new()
+	saved.load("user://volume_test.cfg")
+	check(is_equal_approx(float(saved.get_value("options", "volume_db", 0.0)), 12.0), "and is saved")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://volume_test.cfg"))
 	if _fails == 0:
 		print("throttle_clank_test: PASS (clank at the stop, gated on opening and return speed)")
 	quit(0 if _fails == 0 else 1)

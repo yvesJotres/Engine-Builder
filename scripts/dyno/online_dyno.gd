@@ -31,9 +31,9 @@ static func _load_reference(id: String, basis: String) -> Dictionary:
 	return data
 
 
-static func reference_curve(reference: Dictionary) -> Array:
+static func reference_curve(reference_data: Dictionary) -> Array:
 	var result := []
-	for sample in reference.get("power_samples", []):
+	for sample in reference_data.get("power_samples", []):
 		var rpm := float(sample[0])
 		var hp := float(sample[1])
 		if rpm > 0.0:
@@ -45,8 +45,8 @@ static func reference_curve(reference: Dictionary) -> Array:
 # Dynojet's DIN reference: 1013 mbar, 20 C, dry air. The live cylinder model
 # currently uses fixed P0/T0; editable weather metadata does not change its air.
 # https://docs.dynojet.com/Support/SoftwareHelpFiles/PowerCoreHelp/en-US/2.1.0/DataCenter/DataCenter/DataCenter/To_Apply_Correction_Factors.htm
-static func comparison_factor(reference: Dictionary) -> float:
-	return (101300.0 / Cylinder.P0) * sqrt(Cylinder.T0 / 293.15) if str(reference.get("correction", "")).begins_with("DIN") else 1.0
+static func comparison_factor(reference_data: Dictionary) -> float:
+	return (101300.0 / Cylinder.P0) * sqrt(Cylinder.T0 / 293.15) if str(reference_data.get("correction", "")).begins_with("DIN") else 1.0
 
 
 static func wheel_estimate(crank_curve: Array, normalization := 1.0) -> Array:
@@ -58,15 +58,15 @@ static func wheel_estimate(crank_curve: Array, normalization := 1.0) -> Array:
 	return result
 
 
-static func reference_peak_torque_nm(reference: Dictionary) -> float:
-	if reference.has("peak_torque_nm"):
-		return float(reference.peak_torque_nm)
-	return float(reference.peak_torque_lb_ft) * NM_PER_LB_FT
+static func reference_peak_torque_nm(reference_data: Dictionary) -> float:
+	if reference_data.has("peak_torque_nm"):
+		return float(reference_data.peak_torque_nm)
+	return float(reference_data.peak_torque_lb_ft) * NM_PER_LB_FT
 
 
 # tol gives the allowed error for each check; DEFAULT_TOL keeps the dyno screen's historical limits.
-static func compare(wheel_curve: Array, reference: Dictionary, tol: Dictionary = DEFAULT_TOL) -> Dictionary:
-	if wheel_curve.is_empty() or reference.is_empty():
+static func compare(wheel_curve: Array, reference_data: Dictionary, tol: Dictionary = DEFAULT_TOL) -> Dictionary:
+	if wheel_curve.is_empty() or reference_data.is_empty():
 		return {}
 	var peak_hp := {"hp": -INF, "rpm": 0.0}
 	var peak_torque := {"torque": -INF, "rpm": 0.0}
@@ -75,39 +75,44 @@ static func compare(wheel_curve: Array, reference: Dictionary, tol: Dictionary =
 			peak_hp = point
 		if float(point.torque) > float(peak_torque.torque):
 			peak_torque = point
-	var torque_ref := reference_peak_torque_nm(reference)
-	var power_error := float(peak_hp.hp) / float(reference.peak_power_hp) - 1.0
+	var torque_ref := reference_peak_torque_nm(reference_data)
+	var power_error := float(peak_hp.hp) / float(reference_data.peak_power_hp) - 1.0
 	var torque_error := float(peak_torque.torque) / torque_ref - 1.0
 	var squared_error := 0.0
 	var max_error := 0.0
 	var compared := 0
-	for sample in reference.get("power_samples", []):
+	for sample in reference_data.get("power_samples", []):
 		var rpm := float(sample[0])
 		for i in range(1, wheel_curve.size()):
 			var a: Dictionary = wheel_curve[i - 1]
 			var b: Dictionary = wheel_curve[i]
 			if float(a.rpm) <= rpm and float(b.rpm) >= rpm and float(b.rpm) > float(a.rpm):
 				var hp := lerpf(float(a.hp), float(b.hp), (rpm - float(a.rpm)) / (float(b.rpm) - float(a.rpm)))
-				var error := (hp - float(sample[1])) / float(reference.peak_power_hp)
+				var error := (hp - float(sample[1])) / float(reference_data.peak_power_hp)
 				squared_error += error * error
 				max_error = maxf(max_error, absf(error))
 				compared += 1
 				break
-	var basis := "crankshaft, manufacturer figure; no drivetrain estimate" if reference.get("basis", "") == "crank" else "estimated rear wheel; existing 93% drivetrain efficiency; comparison uses reference correction basis"
+	var basis := "crankshaft, manufacturer figure; no drivetrain estimate" if reference_data.get("basis", "") == "crank" else "estimated rear wheel; existing 93% drivetrain efficiency; comparison uses reference correction basis"
+	var curve_rmse: Variant = null
+	var curve_max_error: Variant = null
+	if compared > 0:
+		curve_rmse = sqrt(squared_error / compared)
+		curve_max_error = max_error
 	return {"power_hp": peak_hp.hp, "power_rpm": peak_hp.rpm, "torque_nm": peak_torque.torque, "torque_rpm": peak_torque.rpm,
 		"power_error": power_error, "torque_error": torque_error,
 		"power_pass": absf(power_error) <= tol.power, "torque_pass": absf(torque_error) <= tol.torque,
-		"peak_rpm_pass": absf(float(peak_hp.rpm) - float(reference.peak_power_rpm)) <= tol.peak_rpm,
-		"curve_points_compared": compared, "curve_power_rmse_fraction": sqrt(squared_error / compared) if compared > 0 else null,
-		"curve_power_max_error_fraction": max_error if compared > 0 else null,
-		"curve_pass": compared == reference.get("power_samples", []).size() and compared > 0 and max_error <= tol.curve,
+		"peak_rpm_pass": absf(float(peak_hp.rpm) - float(reference_data.peak_power_rpm)) <= tol.peak_rpm,
+		"curve_points_compared": compared, "curve_power_rmse_fraction": curve_rmse,
+		"curve_power_max_error_fraction": curve_max_error,
+		"curve_pass": compared == reference_data.get("power_samples", []).size() and compared > 0 and max_error <= tol.curve,
 		"basis": basis}
 
 
 # Per-gear top speed against the reference's gears. A gear the run never reached, or one without a reference, is not matched.
-static func compare_gears(gears: Array, reference: Dictionary, tol: Dictionary = DEFAULT_TOL) -> Array:
+static func compare_gears(gears: Array, reference_data: Dictionary, tol: Dictionary = DEFAULT_TOL) -> Array:
 	var out := []
-	var refs: Dictionary = reference.get("per_gear_top_speed_kmh", {})
+	var refs: Dictionary = reference_data.get("per_gear_top_speed_kmh", {})
 	for key in refs.keys():
 		var gear_number := int(key)
 		var ref: Dictionary = refs[key]

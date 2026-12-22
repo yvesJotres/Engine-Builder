@@ -8,7 +8,7 @@ Sources: ATG engine-sim at `D:\Projects\ATG Source\engine-sim` (C++), read by th
 |---|---|---|---|
 | Language | C++ | GDScript, with a native C++ cylinder kernel (`cylinder_kernel.cpp`) |
 | Physics step | 10 kHz default (scripts override to 15 to 20 kHz), with 8 fluid sub-steps | 1/1200 s (sim), with adaptive sub-steps inside the cylinder |
-| Exhaust | Lumped gas volumes, no wave model | 1D Euler solver with HLLE fluxes, 0.24 m cells |
+| Exhaust | Lumped gas volumes, no wave model | 1D Euler solver, second order (MUSCL-Hancock), cells of about 60 mm |
 | Audio | Synthesis at 10 kHz, convolved with a recorded impulse response | Procedural layers plus a convolution, with exhaust pulse shaping (in `ExhaustSound`) |
 | Audio rate | 44.1 kHz output, 1.9 kHz antialias before convolution | 44.1 kHz, convolution at the output rate over the whole recorded impulse response (219–266 ms), native (`AudioConvolver`). Before this change it was 16 kHz with 128 taps, i.e. the first 8 ms only |
 | Platform | Windows-only build | Godot, runs on desktop and mobile |
@@ -45,7 +45,7 @@ Sources: ATG engine-sim at `D:\Projects\ATG Source\engine-sim` (C++), read by th
 ## 4. Where ours is weaker
 
 1. ~~**The impulse response plays back about four times too fast.**~~ **Fixed, and then the truncation was fixed too.** `engine_sound.gd` now convolves at the output rate over the whole recording (up to `MAX_TAPS` 16,384 = 372 ms): every sample of the 219 ms muffler IR is a tap, so neither the rate nor the tail is squeezed. The convolution moved to `gdextension/src/audio_convolver.cpp`, because a full-length FIR is not affordable in GDScript. Measured on the CBR250RR rev render: RMS −13.7 → −13.1 dBFS, 200–500 Hz share +0.6 points (fuller body), no other band moved by more than 0.02 points, and the 8 kHz ceiling is gone.
-2. **The exhaust solver is too coarse.** 0.24 m cells smear the blowdown kick. Finer cells sharpen it but cost too much for four cylinders (1.72× real time at 0.05 m).
+2. **The exhaust solver was too coarse** (0.24 m cells, first order). Now second order at about 60 mm; see `exhaust_wave_validation.md`.
 3. **Backpressure is off in the default live path.** Four-stroke engines use a delay-line approximation unless a preset enables the pipe solver, so the live sound has no backpressure.
 4. **Pipe padding and tailpipe lengths disagree with the delay-line lengths** (from the sim agent's report). Needs checking.
 5. **The leveler couples layers to exhaust loudness.** Layers are summed before the leveler, so a knock or a clunk pulls the exhaust level down for about 50 ms.

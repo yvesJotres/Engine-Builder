@@ -22,6 +22,7 @@ func check(ok: bool, msg: String) -> void:
 func _start(spec: EngineSpec) -> EngineSim:
 	var sim := EngineSim.new()
 	sim.audio_enabled = false
+	sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
 	for i in 180:
 		sim.step(DT, spec, 0.0, true, true, false, false, 1.0)
 	sim.gear.gear = 0
@@ -44,10 +45,13 @@ func _init() -> void:
 
 	# steady idle, no cut: no pops
 	var steady := _start(spec)
+	for i in 120: # the closing throttle on a red-hot pipe may pop; that is overrun, not idle
+		steady.step(DT, spec, 0.0, true, false, false, false, 1.0)
+	var overrun := steady.backfire_count
 	for i in 300:
 		steady.step(DT, spec, 0.0, true, false, false, false, 1.0)
 	check(steady.rpm > 800.0 and steady.rpm < 3000.0, "the steady run idles, got %.0f rpm" % steady.rpm)
-	check(steady.backfire_count == 0, "steady idle does not pop, got %d" % steady.backfire_count)
+	check(steady.backfire_count == overrun, "steady idle does not pop, got %d" % (steady.backfire_count - overrun))
 
 	# high rpm, then a quickshifter upshift: the cut pops. Roll off first so the shift lands below the limiter: a limiter cut
 	# takes the fuel as well, so its cycles have nothing to leave unlit.

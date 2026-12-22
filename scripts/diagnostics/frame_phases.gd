@@ -76,8 +76,7 @@ func _measure_cranking(main) -> void:
 			sim.step(d, spec, 0.0, true, true, false, false, main._panel.lambda()))
 		_time("sound push (cranking)", func() -> void:
 			main._sound.drive.update_from(sim, spec, 0.0)
-			main._sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
-			main._sound.push_flow(sim.exhaust.take_flow() if sim.uses_pipe_sound() else sim.take_blowdown())
+			main._sound.push_flow(sim.take_blowdown())
 			main._sound.push_intake_flow(sim.take_intake_flow()))
 	var total := (Time.get_ticks_usec() - t0) / 1000.0 / float(ROUNDS)
 	for label in _acc:
@@ -116,8 +115,7 @@ func _measure(main) -> void:
 		_time("sound push (flow/conditions)", func() -> void:
 			main._sound.rpm = sim.rpm
 			main._sound.drive.update_from(sim, spec, main._throttle)
-			main._sound.set_conditions(sim.o2_lambda(), sim.exhaust_temp_c(), sim.backpressure_pa())
-			main._sound.push_flow(sim.exhaust.take_flow() if sim.uses_pipe_sound() else sim.take_blowdown())
+			main._sound.push_flow(sim.take_blowdown())
 			main._sound.push_intake_flow(sim.take_intake_flow()))
 		_time("exhaust heat + plume", func() -> void:
 			main._exhaust.update_heat(sim.exhaust_temp_c(), 1.0 / 60.0)
@@ -132,23 +130,12 @@ func _measure(main) -> void:
 	if main._panel._preset_button.selected >= 0 and main._panel._preset_button.selected < main._panel._preset_ids.size():
 		bike = str(main._panel._preset_ids[main._panel._preset_button.selected])
 	_log("probe on %s, %.0f Hz physics, %d cylinders" % [OS.get_processor_name(), 1.0 / sim.physics_dt, spec.cylinders])
-	# The two native classes the audio and the clock path use, and what a block of sound costs here.
-	# Without the native convolver the fallback FIR runs 64 taps per sample in GDScript, which is the
-	# difference between a phone holding 60 fps with sound and one sitting at 10.
-	_log("  native clock: %s   native convolver: %s" % [
-		ClassDB.class_exists("EngineSimClock"), ClassDB.class_exists("AudioConvolver")])
+	_log("  native clock: %s" % ClassDB.class_exists("EngineSimClock"))
 	var sound: Node = main._sound
 	var t_block := Time.get_ticks_usec()
 	for i in 5:
 		sound.render(735) # one 60 Hz frame of audio at 44.1 kHz
 	_log("  sound.render(735) x5                 %6.2f ms per block" % ((Time.get_ticks_usec() - t_block) / 1000.0 / 5.0))
-	var quiet := PackedFloat32Array()
-	quiet.resize(735)
-	t_block = Time.get_ticks_usec()
-	for i in 20:
-		sound._convolve(quiet) # the native convolution on its own
-	_log("  sound._convolve(735) x20             %6.2f ms per block (taps %d)" % [
-		(Time.get_ticks_usec() - t_block) / 1000.0 / 20.0, sound._ir.size()])
 	var p0 := Time.get_ticks_usec()
 	for i in 10:
 		sound._process(1.0 / 60.0) # the real per-frame audio call, including push_buffer into the generator

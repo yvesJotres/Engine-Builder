@@ -1,6 +1,17 @@
 {
   "display_name": "Honda CBR150R K45R (2021)",
   "geometry": {
+    "final_drive_chain_size": 428,
+    "front_sprocket_teeth": 15,
+    "rear_sprocket_teeth": 45,
+    "final_drive_chain_links": 120,
+    "fork_model": "inverted_fork",
+    "fork_tube_mm": 37,
+    "fork_travel_mm": 120,
+    "rake_deg": 25.0,
+    "trail_mm": 91,
+    "clutch_release_model": "cover_push",
+    "clutch_spring_count": 3,
     "vehicle_mass_includes_rider": false,
     "wheelbase_mm": 1310,
     "vehicle_length_mm": 1983,
@@ -17,6 +28,7 @@
     "bore_mm": 57.3,
     "stroke_mm": 57.8,
     "rod_ratio": 1.6,
+    "rod_model": "pressed_roller",
     "layout": "inline",
     "compression_ratio": 11.3,
     "twin_pin_deg": 360,
@@ -56,6 +68,7 @@
     "exhaust_close_ramp_deg": 15.0
   },
   "drivetrain": {
+    "frame_style": "truss",
     "redline_rpm": 10600.0,
     "primary_ratio": 3.26,
     "final_drive": 3.0,
@@ -69,6 +82,7 @@
     ],
     "header": "stock",
     "fuel": "ron95",
+    "electrical_load_w": 100.0,
     "idle_target_rpm": 1640.0,
     "exhaust_ir_path": "res://assets/ir/honda_cbr150r_k45r_stock_ir.wav",
     "ve_scale": 1.0,

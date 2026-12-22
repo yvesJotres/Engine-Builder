@@ -4,15 +4,9 @@ extends SceneTree
 # the solid each other assembly's parts are drawn with; parts inside one assembly are skipped, because a piston sits in
 # its bore and a flame fills its chamber by design.
 #
-# The check runs as a ratchet against tests/fixtures/clip_baseline.json: a clip that is in the baseline is a known debt, a
-# clip that is NOT in it fails the build, and a baseline entry that no longer reproduces is reported so the file can shrink.
-# Regenerate the baseline only after fixing clips, never to make a new one pass:
-#   godot --headless --path . -s res://tools/diagnostics/clip_scan.gd -- --write-baseline
-#
+# Scan the actual preset-specific engine, including the exhaust flanges and fasteners.
+# Each preset must clear the other assemblies without an exception list.
 # Run: godot --headless --path . -s tests/unit/drivetrain/clip_test.gd
-
-const BASELINE := "res://tests/fixtures/clip_baseline.json"
-const PRESET := "honda_cbr1000rrr_sp"
 
 var _fails := 0
 
@@ -25,25 +19,41 @@ func check(ok: bool, msg: String) -> void:
 
 func _init() -> void:
 	await process_frame
-	var spec := EngineSpec.new()
-	for key in Presets.PRESETS[PRESET].keys():
-		spec.set(key, Presets.PRESETS[PRESET][key])
+	var tested := 0
+	for id in Presets.PRESETS:
+		var spec := EngineSpec.new()
+		for key in Presets.PRESETS[id]:
+			spec.set(key, Presets.PRESETS[id][key])
+		if spec.vehicle_type == "car" or spec.gear_ratios.is_empty():
+			continue
+		await _check_preset(spec, id)
+		tested += 1
+	check(tested > 0, "no motorcycle presets scanned")
+	print("RESULT: %s (%d presets)" % ["PASS" if _fails == 0 else "FAIL", tested])
+	quit(0 if _fails == 0 else 1)
 
+
+func _check_preset(spec: EngineSpec, id: String) -> void:
 	var model := EngineModel.new()
 	model.name = "Engine"
 	root.add_child(model)
-	model.build(spec)
+	model.build(spec, id)
 	var tank := FuelTankModel.new()
 	tank.name = "Tank"
 	root.add_child(tank)
 	tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5)
+	tank.fit_zx25r(model.intake_envelope()) # as main does after placing it
 	var bounds: AABB = model.chassis_envelope()
 	var half_width := maxf(0.85, maxf(absf(bounds.position.x), absf(bounds.end.x)) + 0.25)
 	var dt := Drivetrain.new()
 	dt.name = "Bike"
 	root.add_child(dt)
+	dt.airbox = model.intake_envelope()
+	dt.tank_box = preload("res://scripts/model/bike/seat.gd").tank_box(tank)
+	dt.tank_paint = preload("res://scripts/model/bike/seat.gd").tank_paint(tank)
+	dt.engine_boxes = preload("res://scripts/model/bike/frames.gd").engine_boxes(model)
 	dt.build(Ground.Y, GearboxModel.countershaft_position(model.crank_position(), spec), tank.outlet_position(),
-		half_width, spec.abs_hardware(), bounds, spec, PRESET)
+		half_width, spec.abs_hardware(), bounds, spec, id)
 	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle, model.exhaust_port_directions(), dt._rear_axle_span)
 	var exhaust := Exhaust.new()
 	exhaust.name = "Exhaust"
@@ -53,33 +63,11 @@ func _init() -> void:
 
 	var result := ClipCheck.scan([model, dt, exhaust, tank])
 	var pairs: Array = result["pairs"]
-	var known := {}
-	var file := FileAccess.get_file_as_string(BASELINE)
-	var data: Dictionary = JSON.parse_string(file) if file != "" else {}
-	for key in data.get("pairs", []):
-		known[str(key)] = true
-
-	var fresh := []
-	var fixed := 0
-	var seen := {}
 	for pair in pairs:
-		var key := "%s|%s" % [pair["a"], pair["b"]]
-		seen[key] = true
-		if not known.has(key):
-			fresh.append(pair)
-	for key in known.keys():
-		if not seen.has(key):
-			fixed += 1
-
-	for pair in fresh:
-		print("FAIL new clip %.0f mm: %s inside %s (%d vertices)" % [float(pair["worst"]) * 100.0,
-			str(pair["a"]).replace("/root/", ""), str(pair["b"]).replace("/root/", ""), int(pair["count"])])
-	check(fresh.is_empty(), "%d clips that are not in the baseline" % fresh.size())
-	check(int(result["checked"]) > 50000, "the scan should sample the whole bike (only %d samples)" % int(result["checked"]))
-
-	print("%d samples, %d clipped pairs (%d known, %d new, %d now fixed)" % [int(result["checked"]), pairs.size(),
-		known.size(), fresh.size(), fixed])
-	if fixed > 0:
-		print("  %d baseline entries no longer reproduce: prune them by regenerating the baseline" % fixed)
-	print("RESULT: " + ("PASS" if _fails == 0 else "%d failed" % _fails))
-	quit(0 if _fails == 0 else 1)
+		print("FAIL %s: %.2f mm: %s inside %s (%d vertices)" % [id, float(pair.worst) * 100.0,
+			pair.a, pair.b, int(pair.count)])
+	check(pairs.is_empty(), "%s: unexpected contact between assemblies" % id)
+	check(int(result.checked) > 50000, "%s: insufficient mesh samples" % id)
+	print("%s: %d samples, %d clipped pairs" % [id, int(result.checked), pairs.size()])
+	for node in [model, dt, exhaust, tank]:
+		node.free()

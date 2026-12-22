@@ -13,7 +13,30 @@ extends Resource
 @export var transmission_type := "manual"
 @export var stroke_type := "four_stroke" # "four_stroke" | "two_stroke"
 @export var final_drive_style := "chain" # visual option: chain or belt
-@export var swingarm_style := "double_sided" # visual option: double_sided, or single_sided (one cast arm on the chain side, open hub on the other)
+@export var swingarm_style := "double_sided"
+@export var frame_style := "standard" # model only: "standard" or a key of TYPES in scripts/model/bike/frames.gd
+@export var frame_color := "" # model only: html colour, empty for the frame type's own
+@export var rear_suspension := "link" # model only: "link", "frame_rocker", "horizontal_back_link" or "twin_shock"
+@export var fork_model := "standard_fork"
+# Front fork, model only; 0 where the bike's figure is not known. Sources: docs/front_suspension_references.md
+@export var fork_tube_mm := 0.0 # stanchion diameter
+@export var fork_travel_mm := 0.0
+@export var rake_deg := 0.0 # from vertical
+@export var trail_mm := 0.0
+@export var front_brake_model := "twin_330"
+@export var rear_brake_model := "standard_220"
+@export var wheel_model := "five_spoke"
+@export var final_drive_chain_links := 102 # Visual chain length in links.
+@export var final_drive_chain_size := 520 # 428, 520, 525 or 530
+@export var front_sprocket_teeth := 0 # 0: estimated from final_drive; else used with rear_sprocket_teeth
+@export var block_model := "separate_jackets"
+@export var cylinder_pitch_factor := CYLINDER_PITCH_FACTOR
+@export var casting_profile := "standard"
+@export var rod_model := "auto" # visual option: auto | split_shell | pressed_roller
+@export var throttle_link_model := "pull_cable"
+@export var clutch_link_model := "clutch_cable"
+@export var clutch_release_model := "cover_pull" # drawing only: how the cable moves the pressure plate, see clutch_release.gd; "automatic" has no hand lever
+@export var clutch_spring_count := 6 # drawing only
 @export var chain_side := "left" # visual option: RIDER's side the chain, the swingarm and (single-sided) the rear brake sit on. "left" is world +X (the bike faces +Z) and is what the model has always drawn; "right" mirrors the plane. The engine's own crank stubs do not move.
 @export var cam_drive_style := "chain" # visual option for four-stroke engines
 @export var cam_layout := "dohc" # visual/mechanical option for four-stroke engines: dohc | sohc | ohv (pushrods). Valve timing and lift are unchanged.
@@ -93,7 +116,16 @@ extends Resource
 @export var rod_ratio := 1.6 # rod length / stroke: the cylinder model's rod/crank-radius ratio is twice this
 @export var header := "4-2-1" # stock | 4-1 | 4-2-1
 @export var header_primary_mm := 0.0 # primary pipe diameter. 0 uses the generic 32 mm tube; per-bike values are sourced or similar-bike estimates
-@export var muffler_style := "stock" # stock | sport | short; approximate dimensions, four-stroke only
+@export var muffler_style := "stock" # ExhaustLayout.CANS: stock | sport | short | chambered | straight | megaphone | none; approximate dimensions, four-stroke only
+@export var exhaust_route := "side" # side | underbody
+@export var exhaust_outlets := "by_count" # by_count (two for a six) | single | twin (inline bikes): ExhaustLayout.twin_outlets
+@export var collector_mm := 0.0 # collector and mid-pipe diameter, 0: scaled from the primary
+@export var collector_back_mm := 0.0 # moves the merge rearward, lengthening the headers
+@export var exhaust_tail_mm := 0.0 # outlet diameter, 0: 56 mm
+@export var underbody_joint := "separate" # separate | integrated
+@export var underbody_volume_l := 0.0 # zero sizes the chamber from the available space
+@export var header_balance_pipe := false # external crossover hardware
+@export var exhaust_drop_mm := 0.0 # lowers the under-engine run clear of the clutch cover (measured by clutch_fit_test.gd)
 @export var catalytic_converter := true # false: an aftermarket full system with the catalyst left out (a straight pipe, no canister loss); four-stroke bikes
 # ESTIMATE override axes (t_09aa4923, Fireblade SC82). 0/false keeps the generic behaviour, so every other bike is untouched.
 @export var catalyst_length_mm := 0.0 # 0: generic 155 mm canister. >0: axial length; SC82 = generic SC77-class 155 + 10 mm documented delta (Honda 2019-10-16 press, E10), ESTIMATE +-15 mm
@@ -108,11 +140,15 @@ extends Resource
 # ExhaustLayout.anchor_report (per-leg bend/ground/tyre checks); a failed leg is reported, never silently rerouted.
 @export var exhaust_anchors: Dictionary = {}
 @export var exhaust_valve := false # true: rpm+load-gated end-can butterfly (ExhaustValve) in the mean backpressure path; SC82 stopper-valve patent JP7644841B2 + press
-@export var live_exhaust_physics := false # experimental 1D pipe solver; higher CPU cost
+@export var exhaust_reversion_wave := false # one-way acoustic correction for unresolved valve reversion
+@export var sound_pressure_playback := false # the intake noise comes from the airbox model, drawn for the ZX-25R's 250 four. Every engine plays at the same fixed level, with or without it
 @export var fuel := "ron95" # a FuelTank.KINDS entry: ron90, ron92, ron95, ron98 or e85
 @export var ecu_binary := "" # optional verified ECU flash; unsupported layouts are ignored safely
-@export var sound_physical_pipe := false # true: the exhaust body is PhysicalPipeIr, the impulse response computed from the pipe layout (length, diameter, catalyst, muffler), and the source is the port flow itself; exhaust_ir_path is ignored. Feed it EngineSim.take_blowdown (solver off): the live solver's tail flow has already been through the pipes.
-@export var exhaust_ir_path := "" # custom muffler IR WAV (res://assets/ir/...); empty = auto by layout
+@export var sound_physical_pipe := false # Legacy preset field, ignored by playback.
+@export var slip_on_outlet_mm := 0.0 # Acoustic bore of the insert. Zero selects the standard gas path.
+@export var slip_on_insert_length_mm := 0.0 # Length of the narrow insert. Zero uses the layout's exposed tip length.
+@export var slip_on_sleeve_mm := 0.0 # Perforated core length between end caps.
+@export var exhaust_ir_path := "" # Legacy preset field, ignored by playback.
 
 # Cam lobe. 0 = half sine. 1 = a cam card: raised cosine between the 0.050 inch points, straight ramps to the seat
 # (mgispeedware.com/camshaft-calculator). 2 = a lift table in crank degrees and millimetres.
@@ -137,6 +173,7 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 
 @export var redline_rpm := 10600.0 # fuel cut-off, per engine: limiter from a press dyno test, not Honda
 @export var idle_target_rpm := 1200.0 # rpm the ECU holds at idle
+@export var electrical_load_w := 100.0 # W the running engine and its lamps use, ESTIMATE for the CBR150R. Large bikes carry 220: pump 60, coils 50, ECU 25, headlamp 55, tail and plate lamps 26 (Powerlet's typical figures, fan left out)
 @export var crank_friction_nm := 0.0 # N·m, constant crankshaft friction from the engine-sim reference; 0 leaves it out
 @export var flywheel_kg := 2.5 # estimate for the CBR150R, replace with the service manual figure
 @export var flywheel_width_mm := 35.0
@@ -145,6 +182,8 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var flywheel_hole_percent := 24.0
 @export var flywheel_bore_percent := 16.0
 @export var primary_ratio := 3.26 # crank to mainshaft, K45R (BikesWiki, 2017+ engine, not confirmed for K45R)
+@export var gearbox_setback_mm := 0.0 # additional clearance for a rear cylinder bank
+@export var reed_rise_mm := 0.0 # raise the two-stroke intake as one assembly above the gearbox
 @export var gearbox_input_inertia_kgm2 := 0.002 # estimate: input shaft and its rotating gears in neutral
 @export var gearbox_input_drag_nm := 0.02 # estimate: neutral shaft bearing and oil drag
 @export var final_drive := 3.0 # countershaft to wheel, K45R 45/15 sprockets
@@ -167,10 +206,10 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var decel_cut := true # ECU cuts fuel and spark on overrun (closed throttle, high rpm). Off: the charge keeps burning, as on an ECU without decel cut
 @export var quickshifter := false # rider switch, only valid when has_quickshifter
 @export var limiter_spark_cut := false # true: the rev limiter cuts the SPARK and keeps the fuel, so it bangs (a rev bomb)
-@export var overrun_pop := false # true: the decel cut takes the spark and leaves the fuel, so a hot pipe bangs on the overrun
 @export var quickshifter_cut_time := 0.05 # s, ignition+fuel cut duration during upshift
 @export var quickshifter_cut_profile: Array = [] # per-gear cut time profile: [ [ [rpm, cut_ms], ... ], ... ] for gears 1-6
 @export var quickshifter_min_rpm := 3000.0 # rpm above which quickshifter activates
+@export var quickshifter_down := true # false: upshifts only, no auto-blip (the 2015 YZF-R1M)
 # Downshift blip
 @export var quickshifter_blip_time := 0.08 # s, throttle blip duration for clutchless downshift
 @export var quickshifter_blip_throttle := 0.3 # throttle fraction during downshift blip
@@ -188,20 +227,17 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var speed_limit_enabled := false # fit the limiter
 @export var speed_limit_kmh := 300.0 # the limit, km/h
 # Sound levels from the panel: multipliers on the tuned sound, 1.0 leaves it as it was
-@export_range(0.0, 2.0) var sound_valvetrain := 1.0 # valve ticks and cam chain
-@export_range(0.0, 2.0) var sound_mechanical := 1.0 # bearing rumble
-@export_range(0.0, 2.0) var sound_gear_whine := 1.0 # primary gear mesh whine
-@export_range(0.0, 2.0) var sound_driveline := 1.0 # gear whine, clutch rattle, clunk, chain
-@export_range(0.0, 2.0) var sound_turbo := 1.0 # whistle, wastegate, blow-off
-@export_range(0.0, 2.0) var sound_knock := 1.0 # detonation pings
-@export_range(0.0, 2.0) var sound_structure := 1.0 # structure-borne combustion noise (block radiation, doc 25)
-@export_range(0.0, 2.0) var sound_rasp := 1.0 # rasp noise on the exhaust pulses
-@export_range(0.0, 2.0) var sound_intake := 1.0 # intake noise level
-@export_range(0.0, 3.0) var sound_mic_exhaust_m := 0.0 # microphone distance from the tailpipe mouth, m; 0 keeps the normal listener (EngineSound.MIC_REFERENCE_M)
-@export_range(0.0, 3.0) var sound_mic_engine_m := 0.0 # microphone distance from the engine (intake, valvetrain, mechanical, driveline), m; 0 keeps the normal listener
-@export_range(0.0, 1.0) var sound_ir_amount := 1.0 # a measured exhaust response (exhaust_ir_path): 1 plays it, 0 the plain pulse
-@export_range(-12.0, 12.0) var sound_tone_low_db := 0.0 # low shelf below 200 Hz, dB
-@export_range(-12.0, 12.0) var sound_tone_high_db := 0.0 # high shelf above 2 kHz, dB
+@export var sound_valvetrain := 1.0 # valve ticks and cam chain
+@export var sound_mechanical := 1.0 # bearing rumble
+@export var sound_gear_whine := 1.0 # primary gear mesh whine
+@export var sound_driveline := 1.0 # gear whine, clutch rattle, clunk, chain
+@export var sound_turbo := 1.0 # whistle, wastegate, blow-off
+@export var sound_knock := 1.0 # detonation pings
+@export var sound_structure := 1.0 # structure-borne combustion noise (block radiation, doc 25)
+@export var sound_intake := 1.0 # intake noise level
+@export var sound_mic_exhaust_m := 0.0 # microphone distance from the tailpipe mouth, m; 0 keeps the normal listener (EngineSound.MIC_REFERENCE_M)
+@export var sound_mic_engine_m := 0.0 # microphone distance from the engine (intake, valvetrain, mechanical, driveline), m; 0 keeps the normal listener
+@export var sound_ir_amount := 1.0 # Legacy preset field, ignored by playback.
 # Acoustic hardware data. These only drive the procedural sound layers; they do not change the torque model.
 # Defaults are documented estimates. A preset overrides them where a service manual or measured part gives the value.
 @export var primary_crank_teeth := 23 # crankshaft pinion teeth at the primary gear mesh
@@ -210,13 +246,14 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var alternator_drive_ratio := 1.0 # alternator turns per crank turn; 1.0 is a crank-mounted rotor
 @export var alternator_poles := 12 # rotor poles/slots, sets the alternator whine order
 @export var starter_reduction := 4.4 # starter armature turns per crank turn
+@export var starter_free_rpm := 900.0 # unloaded motor speed reflected to the crank, rpm
+@export var sequential_start := true # four-strokes: find the cam phase before firing, meter the cranking air, and lead the idle air by the speed trend
 @export var starter_segments := 17 # starter commutator segments
 @export var turbo_blade_count := 9 # compressor wheel blades, sets blade-pass frequency
 @export var compressor_blade_count := 9 # electric compressor wheel blades
 @export var supercharger_type := "none" # "none" | "roots" | "centrifugal"
-@export var supercharger_drive_ratio := 1.0 # impeller/rotor turns per crank turn, low stage
-@export var supercharger_high_drive_ratio := 0.0 # second-stage ratio, 0 disables the shift
-@export var supercharger_shift_rpm := 0.0 # rpm where the two-speed drive changes ratio
+@export var supercharger_drive_ratio := 1.0 # impeller/rotor turns per crank turn
+@export var supercharger_rated_rpm := 0.0 # impeller rpm at which a centrifugal blower makes max_boost_ratio; 0 = not given (boost then follows the throttle)
 @export var supercharger_lobes := 3 # roots blower lobes per rotor
 @export var supercharger_blades := 9 # centrifugal impeller blades
 @export var supercharger_gear_teeth := 0 # drive gear teeth, 0 disables the gear-mesh tone
@@ -262,7 +299,7 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export_range(0.05, 2.0) var idle_air_scale := 1.0
 # The ECU's idle-air valve integral gain (log units of air per unit of relative rpm error per second). The ECU is general; this is the bike's calibration of it.
 # An engine whose idle torque is very sensitive to air (light flywheel, little friction) needs a slower valve than the default or the idle hunts.
-@export_range(0.1, 5.0) var idle_air_ki := 1.2
+@export_range(0.1, 5.0) var idle_air_ki := 0.6
 # Carburettor (induction == "carburettor"): how far the float-bowl level sits below the jet exit, and the accelerator pump's stroke volume per carburettor at full
 # throttle travel. The jets are sized from the bore and the lambda map (scripts/fuel/carburettor.gd). Estimates unless a preset says otherwise.
 @export var carb_float_level_mm := 0.0 # 0: the bowl level at the jet exit. A level below it starves the main jet at low flow (set per preset when known)
@@ -436,7 +473,7 @@ func main_journal_width_m() -> float:
 
 # Centre distance between cylinders, m.
 func cylinder_pitch_m() -> float:
-	return bore_mm * 0.001 * CYLINDER_PITCH_FACTOR
+	return bore_mm * 0.001 * cylinder_pitch_factor
 
 
 # Whether the bike carries ABS hardware (tone ring, pickups, module). The parts are metal, so a factory ABS bike has them

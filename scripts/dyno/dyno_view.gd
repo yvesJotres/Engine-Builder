@@ -340,9 +340,9 @@ func _display(r: Dictionary) -> void:
 func _save_graph() -> void:
 	var viewport := get_viewport()
 	var image := viewport.get_texture().get_image()
-	var scale := Vector2(image.get_width(), image.get_height()) / viewport.get_visible_rect().size
+	var pixel_scale := Vector2(image.get_width(), image.get_height()) / viewport.get_visible_rect().size
 	var rect: Rect2 = _graph.get_global_rect()
-	var region := Rect2i(Vector2i((rect.position * scale).round()), Vector2i((rect.size * scale).round()))
+	var region := Rect2i(Vector2i((rect.position * pixel_scale).round()), Vector2i((rect.size * pixel_scale).round()))
 	var cropped := image.get_region(region)
 	DirAccess.make_dir_recursive_absolute(GRAPH_FOLDER)
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")

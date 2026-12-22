@@ -150,7 +150,7 @@ static func focus_box() -> StyleBoxFlat:
 # One button's states for a fill: normal, hover, pressed, hover over pressed, keyboard focus, disabled.
 # A neutral fill (dark) gets the EDGE boundary so an enabled control reads as a control, never as a disabled block.
 # A coloured fill (HOT, the kill green/red) already clears 3:1 on its own and needs no border.
-static func button_states(fill := INK_3, hover := INK_4, text_ink := TEXT, outline := Color.TRANSPARENT) -> Dictionary:
+static func button_states(fill := INK_3, hover := INK_4, _text_ink := TEXT, outline := Color.TRANSPARENT) -> Dictionary:
 	var neutral := fill.get_luminance() < 0.06 and outline.a == 0.0 and fill != HOT
 	var edge := outline if outline.a > 0.0 else (EDGE if neutral else Color.TRANSPARENT)
 	var hover_edge := EDGE_HI if neutral and outline.a == 0.0 else outline

@@ -46,6 +46,7 @@
     "exhaust_valve_mm": 30
   },
   "drivetrain": {
+    "electrical_load_w": 220.0,
     "redline_rpm": 6800,
     "primary_ratio": 1,
     "final_drive": 3,
@@ -61,7 +62,7 @@
     "header": "twin_turbo",
     "fuel": "ron98",
     "idle_target_rpm": 700,
-    "idle_air_scale": 0.3,
+    "idle_air_scale": 1.0,
     "ve_scale": 1.25,
     "lambda_target": null,
     "ignition_offset_deg": 0,

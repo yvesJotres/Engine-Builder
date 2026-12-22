@@ -86,7 +86,7 @@ static func modify(base: PackedFloat32Array, spec: EngineSpec, layout: ExhaustLa
 		var amp := exp(-float(kinds[kind]["loss"])) * area_ratio * MOD_GAIN
 		_add_tap(out, base, delay, amp)
 		_add_tap(out, base, delay * 2, -amp * 0.6)
-		if kind == "muffler":
+		if kind == "muffler" and float(kinds[kind]["loss"]) > ExhaustLayout.BARE_LOSS: # an open cone or bare pipe is no box
 			_add_tap(out, base, delay * 3, amp * 0.35)
 
 	# Quarter-wave resonances of the primary and of the whole path, with their odd harmonics at 1/n strength. The frequencies are

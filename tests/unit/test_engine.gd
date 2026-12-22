@@ -367,7 +367,7 @@ func _coupled_torque(spec: EngineSpec, length_m: float) -> float:
 	var steps := int(720.0 * 12.0 / dphi)
 	for i in steps:
 		var res := cyl.advance(dphi, dt, Cylinder.P0, Cylinder.T0, ign, true, tank, 1.0, true, false, gas.port_pressure(0), gas.port_temperature(0))
-		gas.apply_valve(0, cyl.exhaust_mdot, cyl.exhaust_power)
+		gas.apply_valve(0, cyl.exhaust_mdot, cyl.pipe_power())
 		gas.advance(dt)
 		if i > steps / 2:
 			sum += res.x
@@ -399,7 +399,7 @@ func _test_exhaust(cbr: EngineSpec) -> void:
 		check(primaries == cfg[0], "one primary per cylinder")
 		check(lay.pipes[-1].kind == "tail", "the last pipe is the tailpipe")
 		var muffler: ExhaustLayout.Pipe = lay.pipes[-2]
-		check(muffler.area_m2() > 4.0 * lay.pipes[-3].area_m2(), "the muffler is much wider than the pipe feeding it")
+		check(muffler.area_m2(muffler.outer_radii()) > 4.0 * lay.pipes[-3].area_m2(), "the muffler is much wider than the pipe feeding it")
 		tails[cfg[1] + str(cfg[0])] = lay.total_length_m()
 		# what the eye checks: nothing inside the rear tyre or the ground, and the muffler does not stick out behind the tyre
 		var tyre_r := Drivetrain.tire_outer_radius()
@@ -409,10 +409,10 @@ func _test_exhaust(cbr: EngineSpec) -> void:
 		for pipe in lay.pipes:
 			for k in pipe.pts.size():
 				var q: Vector3 = pipe.pts[k]
-				clearance = minf(clearance, q.y - pipe.radii[k] - Ground.Y)
+				clearance = minf(clearance, q.y - pipe.outer_radii()[k] - Ground.Y)
 				var rad := Vector2(q.y - axle.y, q.z - axle.z).length()
-				if absf(q.x) < ExhaustLayout.TYRE_HALF_WIDTH + pipe.radii[k]:
-					intrusion = maxf(intrusion, tyre_r + pipe.radii[k] - rad)
+				if absf(q.x) < ExhaustLayout.TYRE_HALF_WIDTH + pipe.outer_radii()[k]:
+					intrusion = maxf(intrusion, tyre_r + pipe.outer_radii()[k] - rad)
 		check(clearance > 0.1, "%d cyl %s exhaust clears the ground, got %.2f units" % [cfg[0], cfg[1], clearance])
 		check(intrusion <= 0.0, "%d cyl %s exhaust stays out of the rear tyre, got %.2f units inside" % [cfg[0], cfg[1], intrusion])
 		check(lay.pipes[-1].pts[-1].z > axle.z - tyre_r - 0.35, "%d cyl %s muffler ends within the tyre's rear edge, at z %.2f" % [cfg[0], cfg[1], lay.pipes[-1].pts[-1].z])
@@ -489,6 +489,7 @@ func _test_exhaust(cbr: EngineSpec) -> void:
 		sp.header = header
 		var flow_sim := EngineSim.new()
 		flow_sim.exhaust_solver = true
+		flow_sim.set_audio_layout(ExhaustLayout.build(sp), sp.cylinders)
 		var snd := EngineSound.new()
 		snd.setup(sp)
 		var dt := 1.0 / 400.0

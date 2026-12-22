@@ -1,6 +1,11 @@
 {
   "display_name": "Yamaha RD350 (1983)",
   "geometry": {
+    "fork_tube_mm": 32,
+    "fork_travel_mm": 140,
+    "rake_deg": 26.0,
+    "trail_mm": 96.5,
+    "clutch_release_model": "shaft_screw",
     "wheelbase_mm": 1385,
     "front_tire_width_mm": 90,
     "front_tire_aspect": 0.9,
@@ -65,8 +70,13 @@
     "exhaust_lift_mm": 0.0
   },
   "drivetrain": {
+    "frame_style": "double_cradle",
+    "frame_color": "#b3161c",
+    "rear_suspension": "frame_rocker",
+    "electrical_load_w": 220.0,
     "redline_rpm": 9500.0,
     "primary_ratio": 2.571,
+    "reed_rise_mm": 22.0,
     "final_drive": 2.812,
     "gear_ratios": [
       2.714,

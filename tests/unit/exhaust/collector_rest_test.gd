@@ -11,9 +11,9 @@ func _init() -> void:
 			gas.record_audio = false
 			for i in 100:
 				gas.advance(0.001)
-			for i in gas._n:
-				if absf(gas._pressure(i) - ExhaustGas.P0) > 10.0 or absf(gas._velocity(i)) > 0.01:
-					push_error("collector rest drift: %d cylinders %s cell %d pressure %.1f velocity %.3f" % [cylinders, header, i, gas._pressure(i), gas._velocity(i)])
+			for i in ExhaustLayout.build(spec).pipes.size():
+				if absf(gas.station_pressure(i) - ExhaustGas.P0) > 10.0 or absf(gas.tail_volume_flow()) > 2.5e-5:
+					push_error("collector rest drift: %d cylinders %s pipe %d pressure %.1f outflow %s" % [cylinders, header, i, gas.station_pressure(i), gas.tail_volume_flow()])
 					quit(1)
 					return
 	print("collector_rest_test: PASS")

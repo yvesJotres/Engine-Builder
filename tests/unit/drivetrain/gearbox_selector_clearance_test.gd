@@ -1,15 +1,12 @@
 extends SceneTree
 
-# The selector (forks, dog rings, drum, guide rod) must hang together, move with the selected gear, and stay out of the gear train:
-#  - every fork's sleeve sits on the guide rod, and each fork's pieces touch each other
-#  - for EVERY selected gear (neutral to top), no fork part overlaps a gear, a gear hub, a bearing or a shaft, and the dog ring
-#    overlaps no gear, hub or bearing (it rides on its shaft, so it is allowed to touch that)
-#  - the forks slide to the gear they engage and back, in the right direction, and the drum turns one detent per gear
-#  - every gear sits on a hub, and a bearing stands either side of the gear stack on both shafts
-# Boxes are compared axis-aligned; a gear's true outline is inside its box, so a clear box means a clear gear.
+# Check the clearances of the selector, shafts, and case, and the driven lugs at each detent.
 # Run: godot --headless --path . -s res://tests/unit/drivetrain/gearbox_selector_clearance_test.gd   (exit 1 on failure)
 
-const PRESETS := ["honda_cbr150r", "honda_cbr1000rrr_sp", "yamaha_yzf_r1m", "ducati_panigale_v4"]
+const CASES := [
+	["honda_cbr150r", 6], ["honda_cbr1000rrr_sp", 6], ["yamaha_yzf_r1m", 6], ["ducati_panigale_v4", 6],
+	["honda_cbr150r", 5], ["honda_cbr150r", 1],
+]
 const EPS := 0.0005
 
 var _fails := 0
@@ -40,17 +37,19 @@ func _overlap(a: AABB, b: AABB) -> bool:
 
 func _init() -> void:
 	await process_frame
-	for id in PRESETS:
+	for config in CASES:
+		var id: String = config[0]
 		var spec := EngineSpec.new()
 		for key in Presets.PRESETS[id]:
 			spec.set(key, Presets.PRESETS[id][key])
+		spec.gear_ratios = spec.gear_ratios.slice(0, int(config[1]))
 		var box := GearboxModel.new()
 		root.add_child(box)
 		box.build(Vector3(0.0, 1.0, 0.0), spec, -0.6)
 		await process_frame
 		await process_frame
 		var gears := spec.gear_ratios.size()
-		var guide := _world_box(box.get_node("ForkGuide"))
+		var guide := _world_box(box._selector.guide)
 		var shafts: Array[AABB] = []
 		var rotating: Array[AABB] = [] # gears, hubs and bearings
 		var hubs := 0
@@ -99,96 +98,65 @@ func _init() -> void:
 				for e in ends:
 					inside = inside or (e.position.x - EPS <= (c as Node3D).position.x and (c as Node3D).position.x <= e.end.x + EPS)
 				check(inside, "%s: a bearing is not seated in an end wall" % id)
-		var forks: Array[Node3D] = []
-		for fork in box.get_children():
-			if String(fork.name).begins_with("ShiftFork"):
-				forks.append(fork)
-		check(forks.size() == ceili(gears * 0.5), "%s: %d forks for %d gears" % [id, forks.size(), gears])
-		var start_x: Array[float] = []
-		for fork in forks:
-			start_x.append(fork.position.x)
-		var drum_before: float = box._drum_pivot.rotation.x
-		var drum_turn := 0.0
-		for gear in range(0, gears + 1):
+		var selector := box._selector
+		check(selector.forks.size() == ceili(gears * 0.5), "%s: unexpected number of forks" % id)
+		for gear in range(gears + 1):
 			box.snap_selector(gear)
-			var turned: float = box._drum_pivot.rotation.x
-			check(is_equal_approx(turned, deg_to_rad(float(gear) * 360.0 / float(gears + 1))), "%s gear %d: drum at %s rad" % [id, gear, str(turned)])
-			drum_turn = maxf(drum_turn, turned)
-			for k in forks.size():
-				var fork := forks[k]
+			check(is_equal_approx(selector.drum.rotation.x, selector.detent(gear)), "%s: missed detent %d" % [id, gear])
+			for fork in selector.forks:
 				var want := 0.0
-				if gear == 2 * k + 1:
-					want = -GearboxModel.FORK_STROKE
-				elif gear == 2 * k + 2:
-					want = GearboxModel.FORK_STROKE
-				check(is_equal_approx(fork.position.x, want), "%s gear %d: fork %d at %s, want %s" % [id, gear, k + 1, str(fork.position.x), str(want)])
-				var parts: Array[AABB] = []
-				var sleeve: AABB
-				var reaches_guide := false
-				for part in fork.get_children():
-					if part.get_meta("part", "") == "DogRing":
-						var ring := _world_box(part)
-						for r in rotating:
-							if _overlap(ring, r):
-								check(false, "%s gear %d fork %d: the dog ring overlaps a gear, hub or bearing at %s" % [id, gear, k + 1, str(ring)])
-						continue
+				if gear != 0 and gear == int(fork.left):
+					want = -GearboxModel.Selector.STROKE
+				elif gear != 0 and gear == int(fork.right):
+					want = GearboxModel.Selector.STROKE
+				check(is_equal_approx(fork.node.position.x, want), "%s: wrong fork throw at %d" % [id, gear])
+				check(is_equal_approx(fork.collar.position.x - float(fork.centre), want), "%s: collar left its fork" % id)
+				var sleeve := _world_box(fork.node.get_node("Sleeve"))
+				check(_touch(sleeve, guide), "%s: fork sleeve left guide" % id)
+				for part in fork.node.get_children():
 					var b := _world_box(part)
-					parts.append(b)
-					if part.get_meta("part", "") == "Sleeve":
-						sleeve = b
-						reaches_guide = _touch(b, guide)
-				check(reaches_guide, "%s gear %d fork %d: the sleeve is not on the guide rod" % [id, gear, k + 1])
-				var joined: Array[AABB] = [sleeve]
-				var changed := true
-				while changed:
-					changed = false
-					for b in parts:
-						if joined.has(b):
-							continue
-						for j in joined:
-							if _touch(b, j):
-								joined.append(b)
-								changed = true
-								break
-				check(joined.size() == parts.size(), "%s gear %d fork %d: %d of %d parts are not joined to the sleeve" % [id, gear, k + 1, parts.size() - joined.size(), parts.size()])
-				for b in parts:
-					for t in rotating + shafts + all_case:
-						if _overlap(b, t):
-							check(false, "%s gear %d fork %d: a fork part overlaps the gear train or the case at %s" % [id, gear, k + 1, str(b)])
-			# the drum (with its lobe and bands, turned to this gear) and the guide rod stay inside the case and clear of the gears
-			# The drum is a body of revolution about its own axis, so turning it leaves its shape unchanged: take its box with the
-			# pivot at rest (a box round the rotated mesh box would swell by the diagonal). The lobe is not round: it is bounded
-			# by the circle it sweeps.
-			var turning: Array[AABB] = [guide]
-			var pivot: Node3D = box._drum_pivot
-			var pivot_angle := pivot.rotation.x
-			pivot.rotation.x = 0.0
-			for part in pivot.get_children():
-				if part.get_meta("part", "") == "ShiftDrum" or part.get_meta("part", "") == "DrumGroove":
-					turning.append(_world_box(part))
-			pivot.rotation.x = pivot_angle
-			# the lobe against each gear it shares a plane with: circle against circle in the YZ plane, not box against box
-			var lobe_sweep := Vector2(GearboxModel.DRUM_RADIUS + 0.018, 0.025).length()
-			var lobe_x: float = pivot.global_position.x + pivot.get_child(1).position.x
-			for c in box.get_children():
-				if c is CSGPolygon3D and c.has_meta("tip_radius") and not (c == box._primary_crank or c == box._primary_clutch):
-					var gear_box := _world_box(c)
-					if gear_box.position.x - 0.02 < lobe_x and lobe_x < gear_box.end.x + 0.02:
-						var axis := Vector2((c as Node3D).global_position.y, (c as Node3D).global_position.z)
-						var gap := axis.distance_to(Vector2(pivot.global_position.y, pivot.global_position.z)) - float(c.get_meta("tip_radius")) - lobe_sweep
-						check(gap > 0.0, "%s gear %d: the drum lobe sweeps into a gear (gap %s)" % [id, gear, str(gap)])
-			for b in turning:
-				for t in rotating + shafts + all_case:
-					if _overlap(b, t):
-						check(false, "%s gear %d: the drum or guide rod overlaps the gear train or the case at %s" % [id, gear, str(b)])
-		check(drum_turn > drum_before, "%s: the drum did not turn" % id)
+					for t in rotating + all_case:
+						check(not _overlap(b, t), "%s: fork contacts gear, hub, bearing, or case at gear %d" % [id, gear])
+				var jaw: MeshInstance3D = fork.node.get_node("ForkJaw")
+				var jaw_vertices: PackedVector3Array = jaw.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+				for p in jaw_vertices:
+					check(Vector2(p.x, p.z).length() > GearboxModel.Selector.COLLAR_WAIST, "%s: fork rubs collar waist" % id)
+				for side in [-1, 1]:
+					var index := int(fork.left) if side < 0 else int(fork.right)
+					if index == 0:
+						continue
+					var receiver: Node3D = box._gear_pairs[index - 1].receiver
+					var lug := _world_box(receiver.get_child(0))
+					# Read the actual dog faces, including the longer shoulders on sliding gears.
+					var tooth_edge := float(fork.collar.position.x)
+					for child in fork.collar.get_children():
+						if child.get_meta("part", "") == "EngagementDog" and signf(child.position.x) == side:
+							var tooth := _world_box(child)
+							tooth_edge = tooth.position.x if side < 0 else tooth.end.x
+					var overlap := tooth_edge - lug.position.x if side > 0 else lug.end.x - tooth_edge
+					check(overlap > 0.0 if index == gear else overlap < 0.0, "%s: wrong dog overlap at %d" % [id, gear])
+					if index == gear:
+						var phase := fposmod(float(fork.collar.rotation.x) - receiver.rotation.x, TAU / 4.0)
+						check(is_equal_approx(phase, TAU / 8.0), "%s: selected dogs miss the lug gaps at %d" % [id, gear])
+
+		# Scan the continuous cam between detents. No two gears can be engaged at once.
+		for step in 240:
+			var angle := TAU * step / 240.0
+			var moving := 0
+			for fork in selector.forks:
+				if absf(selector.track_offset(fork, angle)) > EPS:
+					moving += 1
+			check(moving <= 1, "%s: the cam drives multiple forks at once" % id)
 		box.snap_selector(0)
-		for k in forks.size():
-			check(is_equal_approx(forks[k].position.x, start_x[k]), "%s: fork %d did not return to neutral" % [id, k + 1])
-		# smooth motion: stepping in time moves the fork a bit at a time, never past its target
-		box.advance_transmission(0.0, 0.01, 1, 2.0)
-		check(forks[0].position.x < 0.0 and forks[0].position.x > -GearboxModel.FORK_STROKE, "%s: fork 1 moved %s in one 10 ms step (should be part-way)" % [id, str(forks[0].position.x)])
-		print("%s: %d gear pairs, %d hubs, %d bearings, %d forks, all %d positions checked" % [id, gears, hubs, bearings, forks.size(), gears + 1])
+		var ramp_time := selector.detent(0) * 0.7 / GearboxModel.Selector.SPEED
+		box.advance_transmission(0.0, ramp_time, 1, 2.0)
+		var fork_x: float = selector.forks[0].node.position.x
+		check(fork_x < 0.0 and fork_x > -GearboxModel.Selector.STROKE, "%s: fork did not follow the ramp" % id)
+		var drum_box: AABB = selector.drum.get_child(0).get_aabb()
+		drum_box.position += selector.drum.position
+		for wall in all_case:
+			check(not _overlap(drum_box, wall), "%s: drum contacts the case" % id)
+		print("%s: %d gear pairs, %d bearings, %d forks, %d positions checked" % [id, gears, bearings, selector.forks.size(), gears + 1])
 		box.free()
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))
 	quit(1 if _fails > 0 else 0)

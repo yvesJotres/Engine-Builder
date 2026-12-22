@@ -95,6 +95,12 @@ func _init() -> void:
 	var pul_w := (crank.pulley.mesh as CylinderMesh).height
 	parts.append(["pulley", crank.pulley.position.x - pul_w * 0.5, crank.pulley.position.x + pul_w * 0.5])
 	var fl_w := (crank.flywheel_flange.mesh as CylinderMesh).height
+	var nose := crank.get_node("DriveNose") as MeshInstance3D
+	var width := (nose.mesh as CylinderMesh).height
+	var last := crank.journals[-1] as MeshInstance3D
+	check(is_equal_approx(last.position.x + (last.mesh as CylinderMesh).height * 0.5, nose.position.x - width * 0.5), "drive nose meets end journal")
+	check(is_equal_approx(nose.position.x + width * 0.5, crank.flywheel_flange.position.x - fl_w * 0.5), "drive nose meets flange")
+	parts.append(["drive nose", nose.position.x - width * 0.5, nose.position.x + width * 0.5])
 	parts.append(["flange", crank.flywheel_flange.position.x - fl_w * 0.5, crank.flywheel_flange.position.x + fl_w * 0.5])
 	for part in parts:
 		var touches := false

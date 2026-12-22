@@ -24,8 +24,33 @@ func _rms(a: PackedFloat32Array) -> float:
 	return sqrt(s / maxf(a.size(), 1))
 
 
+# Drive the mouth directly, without an exhaust or any RPM-driven layers.
+func _mouth_pressure(hz: float, cylinders: int, scale: float) -> float:
+	var spec := EngineSpec.new()
+	spec.cylinders = cylinders
+	spec.sound_intake = scale
+	var sound := EngineSound.new()
+	sound.setup(spec)
+	sound._layers.enabled = false
+	var flow := PackedFloat32Array()
+	for i in 4410:
+		flow.append(0.001 + 0.0002 * sin(TAU * hz * i / EngineSound.RATE))
+	sound.push_intake_flow(flow)
+	sound.render(2205)
+	sound.render(2205)
+	var pressure := sound.output_rms
+	sound.free()
+	return pressure
+
+
 func _init() -> void:
 	await process_frame
+	var low := _mouth_pressure(200.0, 1, 1.0)
+	var high := _mouth_pressure(400.0, 1, 1.0)
+	check(_mouth_pressure(0.0, 4, 1.0) < 1e-8, "steady air draw does not make a tone")
+	check(low > 0.0 and high > 1.7 * low and high < 2.1 * low, "mouth pressure follows flow acceleration")
+	check(is_equal_approx(_mouth_pressure(200.0, 4, 1.0), 4.0 * low), "sum the cylinders before radiation")
+	check(_mouth_pressure(400.0, 4, 0.0) == 0.0, "intake slider mutes the mouth")
 	var spec := EngineSpec.new()
 	spec.throttle_bore_mm = 45.0
 	spec.throttle_count = 4

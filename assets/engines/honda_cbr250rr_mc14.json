@@ -1,6 +1,10 @@
 {
   "display_name": "Honda CBR250RR (MC14)",
   "geometry": {
+    "rake_deg": 26.0,
+    "trail_mm": 97,
+    "clutch_release_model": "cover_push",
+    "clutch_spring_count": 4,
     "wheelbase_mm": 1370,
     "front_tire_width_mm": 100,
     "front_tire_aspect": 0.8,
@@ -53,6 +57,7 @@
     "exhaust_valve_mm": 17.0
   },
   "drivetrain": {
+    "frame_style": "beam",
     "redline_rpm": 15000.0,
     "primary_ratio": 2.966,
     "final_drive": 3.071,
@@ -66,6 +71,7 @@
     ],
     "header": "stock",
     "fuel": "ron95",
+    "electrical_load_w": 125.0,
     "idle_target_rpm": 1500.0,
     "ve_scale": 1.0,
     "lambda_target": null,

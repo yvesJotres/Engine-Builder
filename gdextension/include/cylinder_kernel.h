@@ -43,7 +43,11 @@ public:
 		// current cycle's burn-duration factor, and the capped sigma used for the mean-work stretch (round 2).
 		// Trailing so older kernels stop before them.
 		S_CCV_STATE = 150, S_CCV_FACTOR = 151, S_CCV_SIGMA = 152,
-		S_SIZE = 153
+		S_BACK_KG = 153, S_BACK_TEMP = 154, // cylinder gas pushed into the intake port in overlap, and its temperature
+		S_BURN_SCALE = 155, // this charge's burn length over the wide-open burn length
+		S_EXHAUST_Z = 156, // the exhaust pipe's wave impedance at the valve, Pa s/kg (in)
+		S_LEFT_AIR = 157, S_LEFT_FUEL = 158, // share of the gas at exhaust opening that is unburnt air and unburnt fuel
+		S_SIZE = 159
 	};
 
 	// Config array layout (doubles), fixed for the life of a cylinder.

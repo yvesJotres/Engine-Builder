@@ -1,8 +1,8 @@
 extends SceneTree
 
-# Ring-down of one straight exhaust pipe (valve end closed, tail open) in the GDScript ExhaustGas, loss 0: a short blowdown pulse, then the
+# Ring-down of one straight exhaust pipe (valve end closed, tail open) in ExhaustGas, loss 0: a short blowdown pulse, then the
 # pressure at the valve end is followed. Prints the ring frequency, the quarter-wave a/(4L) it should have, and the cycles for the amplitude to fall to 1/e.
-# The cell size is ExhaustGas.CELL_M; change it and run again to see the resolution dependence.
+# The cell size is CELL_M in exhaust_gas.h.
 # Run: godot --headless --path . -s tools/diagnostics/exhaust_ringdown.gd -- 1.3
 
 
@@ -61,5 +61,5 @@ func _init() -> void:
 			if amps[k] < amps[0] / exp(1.0):
 				cycles_e = float(k)
 				break
-	print("cells %.2f m (%d per pipe)  ring %.1f Hz  quarter-wave %.1f Hz  cycles to 1/e %s  amps %s" % [ExhaustGas.CELL_M, maxi(1, roundi(length / ExhaustGas.CELL_M)), f, expect, str(cycles_e), str(amps.slice(0, 6))])
+	print("cells %.2f m (%d per pipe)  ring %.1f Hz  quarter-wave %.1f Hz  cycles to 1/e %s  amps %s" % [ExhaustGas.CELL_M, maxi(1, int(length / ExhaustGas.CELL_M)), f, expect, str(cycles_e), str(amps.slice(0, 6))])
 	quit(0)

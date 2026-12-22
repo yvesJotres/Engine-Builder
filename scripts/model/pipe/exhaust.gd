@@ -31,6 +31,20 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 	var muffler := _metal(Materials.colour_of("canister"), 0.4, 0.3)
 	var chrome := _metal(Materials.colour_of("chrome"), 0.25, 0.4)
 	var clamp_mat := _metal(Materials.colour_of("clamp"), 0.45, 0.3)
+	var outlet_rings := {}
+	var low_chamber := false
+	var welded := false
+	if layout.balance_pipe.size() >= 2:
+		# The physical crossover is shown between runners. The gas solver
+		# currently supports merges only, so it has no cross-flow junction.
+		var balance := MeshInstance3D.new()
+		balance.name = "HeaderBalancePipe"
+		var sizes := PackedFloat32Array()
+		sizes.resize(layout.balance_pipe.size())
+		sizes.fill(layout.pipes[0].radii[0] * 0.55)
+		balance.mesh = _tube(layout.balance_pipe, sizes, false, WALL)
+		balance.material_override = header
+		add_child(balance)
 	for pipe in layout.pipes:
 		var mat: Material = header
 		match pipe.kind:
@@ -47,8 +61,16 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 		_heat.append(ExhaustHeat.new(PART_MATERIAL.get(pipe.kind, "steel")))
 		_heat_mats.append(mat)
 		_heat_parts.append(pipe.kind)
+		if pipe.socket_radius > 0.0:
+			welded = true
+			_add_pipe_mesh(pipe, _pressed_collector(pipe, false), mat)
+			_add_pipe_mesh(pipe, _pressed_collector(pipe, true), _bore_material(), "_Bore")
+			_weld(pipe.pts[-1], pipe.radii[-1], clamp_mat, "CollectorWeld")
+			for index in pipe.feeders:
+				_weld(layout.pipes[index].pts[-1], pipe.socket_radius, clamp_mat, "SocketWeld%d" % index)
+			continue
 		var used_asset := false
-		if pipe.kind == "muffler" and muffler_scene != null:
+		if pipe.kind == "muffler" and pipe.oval == 1.0 and muffler_scene != null:
 			var authored := muffler_scene.instantiate()
 			if authored is Node3D:
 				authored.name = "AuthoredMuffler"
@@ -60,15 +82,56 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 				authored.free()
 				push_warning("Muffler scene must have a Node3D root")
 		if not used_asset:
-			_add_pipe_mesh(pipe, _tube(pipe.pts, pipe.radii, pipe.kind == "muffler", WALL), mat)
+			var shell := _tube(pipe.pts, pipe.outer_radii(), pipe.kind == "muffler", WALL, false, pipe.oval)
+			_add_pipe_mesh(pipe, shell, mat)
+			if pipe.kind in ["primary", "secondary", "collector", "chamber", "catalyst"]:
+				# The first rings of the shell are the actual outer wall vertices.
+				var skin: PackedVector3Array = shell.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+				var end := pipe.pts.size() * SEGMENTS
+				outlet_rings[pipe] = skin.slice(end - SEGMENTS, end)
+				for index in pipe.feeders:
+					var inlet: ExhaustLayout.Pipe = layout.pipes[index]
+					if outlet_rings.has(inlet) and inlet.pts[-1].is_equal_approx(pipe.pts[0]):
+						_join_rims(inlet, pipe, outlet_rings[inlet], skin.slice(0, SEGMENTS), mat)
 			if WALL > 0.0:
 				# the bore as its own unshaded mesh: vertex colours still catch the sun in a bright scene, and a bore
 				# that lights up reads as a plate across the pipe
-				_add_pipe_mesh(pipe, _tube(pipe.pts, pipe.radii, false, WALL, true), _bore_material(), "_Bore")
+				_add_pipe_mesh(pipe, _tube(pipe.pts, pipe.outer_radii(), false, WALL, true, pipe.oval), _bore_material(), "_Bore")
+		if pipe.oval != 1.0:
+			low_chamber = true
+			if layout.pipes[pipe.feeders[0]].kind == "catalyst":
+				_weld(pipe.pts[0], pipe.radii[0], clamp_mat, "ChamberWeld")
+			# Welded underbody shell, with a split seam around its waist.
+			var seam := MeshInstance3D.new()
+			seam.name = "ChamberSeam"
+			var centre := pipe.pts[0].lerp(pipe.pts[-1], 0.5)
+			var ring := TorusMesh.new()
+			ring.inner_radius = pipe.outer_radii()[2] - 0.012
+			ring.outer_radius = pipe.outer_radii()[2] + 0.024
+			ring.rings = SEGMENTS
+			ring.ring_segments = 6
+			seam.mesh = ring
+			seam.position = centre
+			seam.rotation.x = PI * 0.5
+			seam.scale = Vector3(pipe.oval, 1.0, 1.0 / pipe.oval)
+			seam.material_override = mat
+			add_child(seam)
+			continue
+		if pipe.kind == "tail" and low_chamber:
+			# The short outlet carries a second concentric lip over the core.
+			var lip := MeshInstance3D.new()
+			lip.name = "OutletShroud"
+			var end := pipe.pts[-1]
+			var axis := pipe.pts[-2].direction_to(end)
+			var r := pipe.radii[-1]
+			lip.mesh = _tube(PackedVector3Array([end - axis * 0.42, end - axis * 0.32, end, end + axis * 0.035]),
+				PackedFloat32Array([r, r * 1.32, r * 1.34, r * 1.27]), false, WALL * 1.6)
+			lip.material_override = chrome
+			add_child(lip)
 		# the hardware the assembly is bolted together with
-		if pipe.kind == "primary" and pipe.pts.size() >= 2:
+		if pipe.cyl >= 0 and pipe.kind in ["primary", "chamber"] and pipe.pts.size() >= 2:
 			var out_dir: Vector3 = (pipe.pts[1] - pipe.pts[0]).normalized()
-			_flange(pipe.pts[0], out_dir, pipe.radii[0], "Flange_%s" % pipe.name.trim_prefix("primary "), header, clamp_mat)
+			_flange(pipe.pts[0], out_dir, pipe.radii[0], "Flange_%d" % (pipe.cyl + 1), header, clamp_mat)
 		if pipe.kind in ["collector", "muffler"] and pipe.pts.size() >= 2:
 			var joint_axis: Vector3 = (pipe.pts[1] - pipe.pts[0]).normalized()
 			var joint_tangent := joint_axis.cross(Vector3.UP).normalized()
@@ -79,15 +142,15 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 				_spring(pipe.pts[0] + joint_tangent * joint_side * pipe.radii[0] * 1.3, joint_axis,
 					pipe.radii[0] * 0.22, "%sSpring%d" % [pipe.kind.capitalize(), s], clamp_mat)
 		# band clamps where one part meets the next, and two straps round the canister
-		if pipe.kind in ["catalyst", "mid", "muffler"]:
+		if pipe.kind in ["catalyst", "mid", "muffler"] and not (welded and pipe.kind == "catalyst"):
 			_clamp(pipe.pts[0], pipe.pts[1], pipe.radii[0], clamp_mat, 0.1,
 				"%sClamp" % str(pipe.kind).capitalize())
-		if pipe.kind == "muffler":
+		if pipe.kind == "muffler" and pipe.style not in ExhaustLayout.CANLESS:
 			var axis: Vector3 = (pipe.pts[-1] - pipe.pts[0]).normalized()
 			var straps := [0.3, 0.72]
 			for i in straps.size():
 				var s: float = straps[i]
-				_clamp(pipe.pts[0].lerp(pipe.pts[-1], s), pipe.pts[0].lerp(pipe.pts[-1], s) + axis, pipe.radii[2] * 1.04,
+				_clamp(pipe.pts[0].lerp(pipe.pts[-1], s), pipe.pts[0].lerp(pipe.pts[-1], s) + axis, pipe.outer_radii()[2] * 1.04,
 					clamp_mat, 0.14, "MufflerStrap%d" % i)
 			# the hanger: a stay from the top of the canister up to a bracket on the frame, with a rubber bobbin so the
 			# exhaust can move without cracking. The anchor is ESTIMATE - inboard and above the canister, where a
@@ -97,7 +160,7 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			# straight line between its ends
 			var station := 0.55
 			var seg := mini(int(station * float(pipe.pts.size() - 1)), pipe.pts.size() - 1)
-			var local_r: float = pipe.radii[mini(seg, pipe.radii.size() - 1)]
+			var local_r: float = pipe.outer_radii()[mini(seg, pipe.radii.size() - 1)]
 			var middle: Vector3 = pipe.pts[seg]
 			var top: Vector3 = middle + Vector3(0.0, local_r, 0.0)
 			var upward := Vector3(0.0, 0.45, 0.0)
@@ -140,7 +203,10 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 				n_out = n_axis.cross(Vector3.UP).normalized()
 			var boss := Node3D.new()
 			boss.name = "LambdaBoss"
-			boss.position = pipe.pts[1] + n_out * pipe.radii[1] * 0.9
+			if welded:
+				n_out = Vector3.LEFT
+			var station := pipe.pts[0].lerp(pipe.pts[1], 0.55) if welded else pipe.pts[1]
+			boss.position = station + n_out * pipe.radii[1] * 0.9
 			boss.quaternion = Quaternion(Vector3.UP, n_out)
 			add_child(boss)
 			var collar := MeshInstance3D.new()
@@ -167,9 +233,9 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			var wire := MeshInstance3D.new()
 			wire.name = "Wire"
 			wire.mesh = _tube(PackedVector3Array([
-				pipe.pts[1] + n_out * 0.30,
-				pipe.pts[1] + n_out * 0.36 + n_axis * 0.25,
-				pipe.pts[1] + n_out * 0.20 + n_axis * 0.55]), PackedFloat32Array([0.014, 0.014, 0.014]), false)
+				boss.position + n_out * 0.30,
+				boss.position + n_out * 0.36 + n_axis * 0.25,
+				boss.position + n_out * 0.20 + n_axis * 0.55]), PackedFloat32Array([0.014, 0.014, 0.014]), false)
 			wire.material_override = clamp_mat
 			add_child(wire)
 			break
@@ -177,14 +243,14 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 	# a muffler is a chambered can, not a straight-through tube, and a catalyst is packed with matrix: both stop the eye
 	# at a dark surface instead of letting it run out of the far end of the exhaust
 	for pipe in layout.pipes:
-		if pipe.kind == "muffler" and pipe.pts.size() >= 2:
+		if pipe.kind == "muffler" and pipe.style not in ExhaustLayout.CANLESS and pipe.pts.size() >= 2:
 			var baffle_at: Vector3 = pipe.pts[0].lerp(pipe.pts[-1], 0.45)
 			var baffle_axis: Vector3 = (pipe.pts[-1] - pipe.pts[0]).normalized()
-			_disc(baffle_at, baffle_axis, pipe.radii[2] * 0.94, 0.10, _metal(SOOT, 0.9, 0.0), "MufflerBaffle")
+			_disc(baffle_at, baffle_axis, pipe.outer_radii()[2] * 0.94 / pipe.oval, 0.10, _metal(SOOT, 0.9, 0.0), "MufflerBaffle")
 			# the perforated core the outlet feeds into: without it the eye runs the length of the canister and out of
 			# the far end of the exhaust, so the bore shows the sky instead of a dark cavity
 			var core_end: Vector3 = pipe.pts[-1]
-			var core_back: Vector3 = core_end - baffle_axis * 1.4
+			var core_back: Vector3 = core_end - baffle_axis * minf(1.4, pipe.pts[0].distance_to(core_end) * 0.7)
 			var core := MeshInstance3D.new()
 			core.name = "MufflerCore"
 			core.mesh = _tube(PackedVector3Array([core_back, core_end]), PackedFloat32Array([0.26, 0.26]), false, WALL)
@@ -233,6 +299,98 @@ func part_count() -> int:
 	return _heat.size()
 
 
+func _weld(at: Vector3, radius: float, steel: Material, label: String) -> void:
+	var bead := TorusMesh.new()
+	bead.inner_radius = radius - WALL * 0.65
+	bead.outer_radius = radius + WALL * 1.25
+	bead.rings = SEGMENTS * 2
+	bead.ring_segments = 8
+	var seam := MeshInstance3D.new()
+	seam.name = label
+	seam.mesh = bead
+	seam.material_override = steel
+	seam.position = at
+	seam.rotation.x = PI * 0.5
+	add_child(seam)
+
+
+# Each inlet ring opens into one half of the common outlet. The two
+# contoured halves share longitudinal edges above and below the throat.
+static func _pressed_collector(pipe: ExhaustLayout.Pipe, inside: bool) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wall := WALL if inside else 0.0
+	var r := pipe.socket_radius - wall
+	var outlet := pipe.radii[-1] - wall
+	for side in [-1.0, 1.0]:
+		var previous := PackedVector3Array()
+		for j in 13:
+			var t := j / 12.0
+			var centre := pipe.pts[0].lerp(pipe.pts[-1], t)
+			var ring := PackedVector3Array()
+			for i in SEGMENTS + 1:
+				var angle := PI * i / SEGMENTS
+				var inlet := Vector3(side * (r - r * cos(2.0 * angle)), r * sin(2.0 * angle), 0.0)
+				# Keep both bore centres aligned with the tubes, then close the divider.
+				inlet.x += side * wall * (1.0 - smoothstep(0.0, 0.25, t))
+				var end := Vector3(side * sin(angle), cos(angle), 0.0) * outlet
+				var offset := inlet.lerp(end, smoothstep(0.0, 0.86, t))
+				offset.y = lerpf(inlet.y, end.y, smoothstep(0.0, 0.53, t))
+				ring.append(centre + offset)
+			if inside and j > 0 and j <= 3:
+				for point in [previous[0], previous[-1], ring[0], previous[-1], ring[-1], ring[0]]:
+					surface.add_vertex(point)
+			if j > 0:
+				for i in SEGMENTS:
+					var quad := [previous[i], previous[i + 1], ring[i], ring[i + 1]]
+					for k in ([0, 1, 2, 1, 3, 2] if (side > 0.0) == inside else [0, 2, 1, 1, 2, 3]):
+						surface.add_vertex(quad[k])
+			previous = ring
+	surface.index()
+	surface.generate_normals()
+	return surface.commit()
+
+
+# At a bend the two end rings share a centre but lie in different planes.
+# Rotate the incoming ring onto the outlet to match vertex order, then sweep
+# across the angle. Leave the centre open and keep both gas paths unchanged.
+func _join_rims(inlet: ExhaustLayout.Pipe, outlet: ExhaustLayout.Pipe,
+		from: PackedVector3Array, to: PackedVector3Array, mat: Material) -> void:
+	var centre := outlet.pts[0]
+	var incoming := inlet.pts[-2].direction_to(centre)
+	var outgoing := centre.direction_to(outlet.pts[1])
+	var angle := incoming.angle_to(outgoing)
+	if angle < 0.001 and is_equal_approx(inlet.radii[-1], outlet.radii[0]):
+		return
+	var target := centre + Quaternion(incoming, outgoing) * (from[0] - centre)
+	var offset := 0
+	for k in SEGMENTS:
+		if to[k].distance_squared_to(target) < to[offset].distance_squared_to(target):
+			offset = k
+	var steps := maxi(1, ceili(angle / (TAU / SEGMENTS)))
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colours := PackedColorArray()
+	var indices := PackedInt32Array()
+	for row in steps + 1:
+		for k in SEGMENTS:
+			var a := from[k] - centre
+			var b := to[(k + offset) % SEGMENTS] - centre
+			var radial := a.slerp(b, float(row) / steps)
+			verts.append(centre + radial)
+			normals.append(radial.normalized())
+			colours.append(Color.WHITE)
+			if row > 0:
+				var u := (row - 1) * SEGMENTS + k
+				var v := (row - 1) * SEGMENTS + (k + 1) % SEGMENTS
+				indices.append_array([u, v, u + SEGMENTS, v, v + SEGMENTS, u + SEGMENTS])
+	var fitting := MeshInstance3D.new()
+	fitting.name = "Joint_" + inlet.name.replace(" ", "")
+	fitting.mesh = _commit(verts, normals, indices, colours)
+	fitting.material_override = mat
+	add_child(fitting)
+
+
 # Pipes used to be added unnamed, so the tree and every report showed @MeshInstance3D@16. A pipe is addressed by its name.
 func _add_pipe_mesh(pipe: ExhaustLayout.Pipe, mesh: Mesh, mat: Material, suffix := "") -> void:
 	var mi := MeshInstance3D.new()
@@ -250,7 +408,8 @@ func _flange(port: Vector3, dir: Vector3, radius: float, plate_name: String, ste
 	var node := Node3D.new()
 	node.name = plate_name
 	# seated on the port face, not straddling it: a flat plate centred on a round head has half of itself in the casting
-	node.position = port + dir * 0.05
+	var gasket_thickness := 0.025
+	node.position = port + dir * gasket_thickness
 	add_child(node)
 	# A washer, not a disc. A solid plate across the port caps the pipe, and the header then reads as a blank rod: the
 	# bore has to be the pipe's own, so the eye goes through the flange and down the primary.
@@ -265,21 +424,27 @@ func _flange(port: Vector3, dir: Vector3, radius: float, plate_name: String, ste
 	var gasket := MeshInstance3D.new()
 	gasket.name = "Gasket"
 	var ring := TorusMesh.new()
-	ring.inner_radius = radius * 1.05
-	ring.outer_radius = radius * 1.7
+	ring.inner_radius = radius + 0.002
+	ring.outer_radius = ring.inner_radius + gasket_thickness
 	ring.rings = SEGMENTS
 	ring.ring_segments = 8
 	gasket.mesh = ring
 	gasket.material_override = _metal(Color(0.72, 0.45, 0.25), 0.5, 0.6)
 	gasket.quaternion = Quaternion(Vector3.UP, dir)
-	gasket.position = -dir * 0.06
+	gasket.position = -dir * (gasket_thickness * 0.5)
 	node.add_child(gasket)
 	# two studs either side of the tube, each with its nut
-	var tangent := dir.cross(Vector3.UP).normalized()
-	if tangent.length() < 0.1:
-		tangent = dir.cross(Vector3.RIGHT).normalized()
+	var tangent := dir.cross(Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT).normalized()
 	for i in 2:
 		var side := 1.0 if i == 0 else -1.0
+		var offset := tangent * side * (radius + 0.075)
+		# Each lug overlaps the plate and leaves a through-hole for its stud.
+		var lug := MeshInstance3D.new()
+		lug.name = "Lug%d" % i
+		lug.mesh = _tube(PackedVector3Array([offset, offset + dir * 0.10]),
+			PackedFloat32Array([0.072, 0.072]), false, 0.035)
+		lug.material_override = steel
+		node.add_child(lug)
 		var stud := MeshInstance3D.new()
 		stud.name = "Stud%d" % i
 		var rod := CylinderMesh.new()
@@ -289,7 +454,7 @@ func _flange(port: Vector3, dir: Vector3, radius: float, plate_name: String, ste
 		rod.radial_segments = 8
 		stud.mesh = rod
 		stud.material_override = steel
-		stud.position = tangent * side * radius * 1.55 + dir * 0.10
+		stud.position = offset + dir * 0.06
 		stud.quaternion = Quaternion(Vector3.UP, dir)
 		node.add_child(stud)
 		var nut := MeshInstance3D.new()
@@ -301,7 +466,7 @@ func _flange(port: Vector3, dir: Vector3, radius: float, plate_name: String, ste
 		hex.radial_segments = 6 # a hex nut, not a round one
 		nut.mesh = hex
 		nut.material_override = dark
-		nut.position = dir * 0.14
+		nut.position = Vector3.UP * 0.075
 		stud.add_child(nut)
 
 
@@ -409,8 +574,8 @@ func _clamp(at: Vector3, toward: Vector3, radius: float, mat: Material, width :=
 # Sweeps a circle along the path with the given radius at each point, with flat caps when asked. An uncapped tube is
 # hollow: the last segment gets an inner liner a wall thick and the mouth gets a rim, so the outlet reads as pipe, not
 # as a paper edge.
-static func _tube(pts: PackedVector3Array, radii: PackedFloat32Array, capped: bool, wall := 0.0,
-		liner_only := false) -> ArrayMesh:
+static func _tube(pts: PackedVector3Array, radii: PackedFloat32Array, _capped: bool, wall := 0.0,
+		liner_only := false, oval := 1.0) -> ArrayMesh:
 	# A pipe is a shell, not a surface: an outer skin, an inner skin offset by `wall` running its whole length, and a rim
 	# annulus at every open end. Without the inner skin you can see through the pipe's own wall from the mouth, which is
 	# what made these read as a drawn plan rather than tube.
@@ -429,7 +594,8 @@ static func _tube(pts: PackedVector3Array, radii: PackedFloat32Array, capped: bo
 			normal = t.cross(Vector3.UP if absf(t.y) < 0.9 else Vector3.RIGHT).normalized()
 		else:
 			normal = (normal - t * normal.dot(t)).normalized() # carried along the path without twisting
-		frames.append(Basis(normal, t.cross(normal), t))
+		var stretch := oval if i > 0 and i < n - 1 else 1.0
+		frames.append(Basis(normal * stretch, t.cross(normal) / stretch, t))
 	var inner_r := PackedFloat32Array()
 	inner_r.resize(n)
 	for i in n:
@@ -446,7 +612,7 @@ static func _tube(pts: PackedVector3Array, radii: PackedFloat32Array, capped: bo
 				var ang := TAU * k / SEGMENTS
 				var out := f.x * cos(ang) + f.y * sin(ang)
 				verts.append(pts[i] + out * inner_r[i])
-				normals.append(-out)
+				normals.append(-_oval_normal(f, ang) if oval != 1.0 else -out)
 				colours.append(SOOT)
 		for i in n - 1:
 			for k in SEGMENTS:
@@ -463,7 +629,7 @@ static func _tube(pts: PackedVector3Array, radii: PackedFloat32Array, capped: bo
 			var ang := TAU * k / SEGMENTS
 			var out := f.x * cos(ang) + f.y * sin(ang)
 			verts.append(pts[i] + out * radii[i])
-			normals.append(out)
+			normals.append(_oval_normal(f, ang) if oval != 1.0 else out)
 			colours.append(Color.WHITE)
 	for i in n - 1:
 		for k in SEGMENTS:
@@ -550,11 +716,15 @@ static func _commit(verts: PackedVector3Array, normals: PackedVector3Array, indi
 
 
 # Unlit near-black for the inside of a pipe: no light reaches it, and pretending otherwise makes the bore read as a face.
+static func _oval_normal(frame: Basis, angle: float) -> Vector3:
+	return (frame.x * cos(angle) / frame.x.length_squared() + frame.y * sin(angle) / frame.y.length_squared()).normalized()
+
+
 static func _bore_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = SOOT
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.cull_mode = BaseMaterial3D.CULL_BACK
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
 

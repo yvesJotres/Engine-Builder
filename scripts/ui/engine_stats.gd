@@ -125,7 +125,7 @@ func _toggle_stats() -> void:
 	_scroll.visible = expand
 	_toggle.text = "ENGINE STATS  ▾" if expand else "ENGINE STATS  ▸"
 	_panel.anchor_bottom = 1.0 if expand else 0.0
-	_panel.offset_bottom = -bottom_reserve if expand else 118
+	_panel.offset_bottom = -bottom_reserve if expand else 118.0
 	if expand:
 		_fit.call_deferred() # t_4d731989: fold again at once if this card height wants the folded look
 

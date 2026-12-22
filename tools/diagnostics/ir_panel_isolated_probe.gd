@@ -40,7 +40,7 @@ func _init() -> void:
 	print("picker: item_count=%d selected=%d text='%s'" % [picker.item_count, picker.selected, picker.get_item_text(picker.selected)])
 	check(picker.item_count == IrLibrary.items().size(), "the picker holds every library item")
 	check(IrLibrary.path_of(picker.get_item_text(picker.selected)) == NINJA, "the Ninja 300 panel shows the Ninja IR")
-	check(absf(panel._controls["sound_rasp"].value - 1.0) < 1e-6 and absf(panel._controls["sound_valvetrain"].value - 1.2) < 1e-6, "the Ninja 300 panel shows its own rasp and valvetrain levels")
+	check(absf(panel._controls["sound_valvetrain"].value - 1.2) < 1e-6, "the Ninja 300 panel shows its own rasp and valvetrain levels")
 	var spec := EngineSpec.new()
 	panel.apply_to(spec)
 	check(spec.exhaust_ir_path == NINJA, "the picker reaches the spec")

@@ -33,6 +33,7 @@
     "exhaust_lift_mm": 12
   },
   "drivetrain": {
+    "electrical_load_w": 220.0,
     "redline_rpm": 9000,
     "vehicle_type": "car",
     "engine_position": "front",

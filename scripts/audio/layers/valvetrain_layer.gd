@@ -5,18 +5,18 @@ extends SoundLayer
 #
 # A valve event is an impact: an impulse into a fixed structure, which rings its own modes. So each event is fed as an impulse
 # into a few damped resonators, and what comes out is linear in the events (two events together sound as the two sounded alone).
-# The size of the impulse follows the valve's speed through the cam card's 0.050 inch checking lift, where the cam ramp hands the
-# valve to its seat: speed in metres per crank degree from the engine's own lift curve, times the crank's degrees per second,
-# which is proportional to rpm. Impact momentum, so the amplitude, goes with that speed, up to the engine's redline.
+# Estimate each impulse from the moving valve heads' momentum. The ideal cam curve itself comes to rest at the seat.
+# In the absence of lash and contact dynamics, speed at checking lift is a proxy for how fast the flank loads the head.
 
 const SEED := 4417 # fixed seed, so the same engine state always renders the same sound
 const RING_TAU_S := 0.001 # how long a click rings, an estimate. Short enough that each mode is wider than the gap between the firing-order lines at any rpm, so the level follows rpm smoothly instead of jumping as a line crosses a mode (a real head has many overlapping modes)
 const RING_HZ := [1500.0, 2450.0, 4000.0] # the head's ringing modes: not measured, three modes across the 1.5-4 kHz band the click always used
-const ANCHOR := 0.30 # impulse size of one event on a four-valve engine at its redline. The one free constant: set so the layer's rms at
-# 12000 rpm on the ZX-25R equals what the previous model gave there (-20.3 dBFS), anchoring the level where that model had not yet
-# hit its ceiling. Not derived from physics: the sources fix the rise with rpm and the linearity, not the absolute level.
+const ANCHOR := 0.30 # existing acoustic scale, not a measured transfer from valve momentum to sound pressure
+# The old anchor's four-valve reference has ~20 mm heads and ~48 micrometres/degree at 17000 rpm (~5 m/s).
+# Use that same physical reference for all engines, independent of each engine's configured limiter.
+const REFERENCE_DIAMETER_MM := 20.0
+const REFERENCE_SPEED_M_S := 5.0
 const FALLBACK_REDLINE_RPM := 12000.0 # a bare SoundContext, with no spec, has no redline
-const FALLBACK_REL := [0.55, 0.95, 0.45, 1.20] # relative size of the four events without a spec, the earlier estimates
 const CHAIN_GAIN := 0.08
 const JITTER := 0.15 # click timing jitter, as a share of the event interval (the fallback grid only)
 const LIMIT := 0.2 # soft ceiling, so overlapping clicks never pass the nominal peak
@@ -49,24 +49,16 @@ var _chain_lp := 0.0
 var _chain_am := 0.5 # slowly wandering chain level
 var _chain_target := 0.5
 var _chain_next := 0.0 # clock value at which the chain picks a new target
-var _configured := false
-var _redline := FALLBACK_REDLINE_RPM
-var _intake_open := 0.0
-var _intake_close := 0.0
-var _exhaust_open := 0.0
-var _exhaust_close := 0.0
 var _clicks := PackedFloat32Array() # this block's impulses, by sample, from the valve events found in it
 var _noise := PackedFloat32Array() # a fixed table of white noise for the chain: the fixed seed makes a render repeatable, the table makes it cheap
 var _noise_at := 0
 var _event_deg := PackedFloat32Array() # the four valve events, crank degrees
-var _event_rel := PackedFloat32Array() # how big each event's impulse is, relative to the redline anchor
-var _phases := PackedFloat64Array() # kept for the silent branch
+var _event_rel := PackedFloat32Array() # configured impulse relative to the anchor per crank degree/second
 
 
 func _init() -> void:
 	_rng.seed = SEED
 	_fill_noise()
-	_set_events(0.0, 0.0, 0.0, 0.0, FALLBACK_REL)
 	var r := exp(-1.0 / (RING_TAU_S * SoundLayer.RATE))
 	for k in 3:
 		var theta := TAU * float(RING_HZ[k]) / SoundLayer.RATE
@@ -80,36 +72,34 @@ func _init() -> void:
 
 
 func configure(spec: EngineSpec) -> void:
-	_intake_open = spec.intake_open_deg()
-	_intake_close = spec.intake_close_deg()
-	_exhaust_open = spec.exhaust_open_deg()
-	_exhaust_close = spec.exhaust_close_deg()
-	_redline = maxf(spec.redline_rpm, 1000.0)
-	_configured = true
-	# the valve's speed at the checking lift on each of the four events, from the engine's own lift curve
-	var speeds: Array[float] = [
-		_flank_speed(spec, true, true), _flank_speed(spec, true, false),
-		_flank_speed(spec, false, true), _flank_speed(spec, false, false),
-	]
-	var mean: float = (speeds[0] + speeds[1] + speeds[2] + speeds[3]) * 0.25
-	var rel: Array = FALLBACK_REL
-	if mean > 0.0:
-		# the valves of one kind seat together, so their impacts add: a four-valve engine (two of each kind) is the reference
-		var together := maxf(float(spec.valves_per_cylinder) * 0.5, 1.0) * 0.5
-		rel = [speeds[0] / mean * together, speeds[1] / mean * together, speeds[2] / mean * together, speeds[3] / mean * together]
-	_set_events(_intake_open, _intake_close, _exhaust_open, _exhaust_close, rel)
+	_event_deg = PackedFloat32Array([spec.intake_open_deg(), spec.intake_close_deg(),
+			spec.exhaust_open_deg(), spec.exhaust_close_deg()])
+	_event_rel.clear()
+	# As in EngineModel._build_valves, the faces have constant thickness, so equal-density head masses scale
+	# with area. Neglect the stems and followers. Each pair acts together, with the extra valve on the intake.
+	var count := maxi(spec.valves_per_cylinder, 2)
+	var intakes := ceili(count * 0.5)
+	for intake: bool in [true, false]:
+		var diameter := spec.intake_valve_mm if intake else spec.exhaust_valve_mm
+		var together := intakes if intake else count - intakes
+		var mass_ratio := 0.5 * together * pow(maxf(diameter, 0.0) / REFERENCE_DIAMETER_MM, 2.0)
+		for opening: bool in [true, false]:
+			_event_rel.append(mass_ratio * _flank_speed(spec, intake, opening) / REFERENCE_SPEED_M_S)
 	reset()
 
 
-# Valve speed, metres per crank degree, where the lift crosses the 0.050 inch checking height: on the opening flank, or on the
-# closing one. Zero if the lobe never reaches it.
+# Metres per crank degree at checking lift on each flank. For small lifts, use the cam card's half-lift limit.
 func _flank_speed(spec: EngineSpec, intake: bool, opening: bool) -> float:
 	var open_deg := spec.intake_open_deg() if intake else spec.exhaust_open_deg()
 	var close_deg := spec.intake_close_deg() if intake else spec.exhaust_close_deg()
+	var peak_mm := spec.intake_lift_mm if intake else spec.exhaust_lift_mm
+	var check_m := minf(Cylinder.CHECK_LIFT_M, 0.0005 * peak_mm)
+	if check_m <= 0.0:
+		return 0.0
 	var phi := open_deg
 	var at := NAN
 	while phi <= close_deg:
-		if Cylinder.valve_lift(spec, intake, phi) >= Cylinder.CHECK_LIFT_M:
+		if Cylinder.valve_lift(spec, intake, phi) >= check_m:
 			if is_nan(at) or not opening:
 				at = phi # first crossing going up, or the last one going down
 			if opening:
@@ -126,11 +116,6 @@ func _fill_noise() -> void:
 	for i in NOISE_SIZE:
 		_noise[i] = _rng.randf_range(-1.0, 1.0)
 	_rng.seed = SEED + 1 # the chain target draws from its own stream
-
-
-func _set_events(intake_open: float, intake_close: float, exhaust_open: float, exhaust_close: float, rel: Array) -> void:
-	_event_deg = PackedFloat32Array([intake_open, intake_close, exhaust_open, exhaust_close])
-	_event_rel = PackedFloat32Array([rel[0], rel[1], rel[2], rel[3]])
 
 
 func _pole(hz: float) -> float:
@@ -156,7 +141,6 @@ func reset() -> void:
 	_chain_am = 0.5
 	_chain_target = 0.5
 	_chain_next = 0.0
-	_phases = PackedFloat64Array()
 
 
 func render(frames: int, c: SoundContext) -> PackedFloat32Array:
@@ -173,20 +157,19 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 		_y1b = 0.0
 		_y2a = 0.0
 		_y2b = 0.0
-		_phases = PackedFloat64Array()
 		return out
 
 	# Each valve opens and closes once per two crank turns, so events per second = cylinders * valves * rpm / 60.
 	var interval := SoundLayer.RATE * 60.0 / (float(maxi(c.cylinders, 1) * maxi(c.valves_per_cylinder, 1)) * c.rpm)
 	interval = maxf(interval, 2.0)
-	# impulse size: the valve's speed through the checking lift goes with rpm, so the impulse is the redline anchor times rpm / redline
-	var scale := ANCHOR * c.rpm / _redline
+	# Crank degrees per second convert the configured lift slopes to m/s.
+	var scale := ANCHOR * c.rpm * 6.0
 	# The chain rattle is the idle sound and fades out as the engine speeds up.
 	var chain_gain := clampf(1.0 - c.rpm / 5000.0, 0.0, 1.0) * CHAIN_GAIN
 
 	# With live cylinder phases, put the click on the real valve event. Otherwise keep the uniform grid
 	# fallback, which is still useful for a bare SoundContext in tests.
-	var use_phases := _configured and c.cylinder_phase_deg.size() > 0
+	var use_phases := not _event_deg.is_empty() and not c.cylinder_phase_deg.is_empty()
 	var step_deg := c.rpm * 6.0 / SoundLayer.RATE # crank degrees per sample
 	if use_phases:
 		# The valve events of this block, found once: for each cylinder and valve event, how many crank degrees until it
@@ -196,7 +179,7 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 		_clicks.fill(0.0)
 		var span := step_deg * float(frames)
 		for ci in c.cylinder_phase_deg.size():
-			var phase := fposmod(c.cylinder_phase_deg[ci], 720.0)
+			var phase := fposmod(c.cylinder_phase_deg[ci] + c.phase_offset_deg, 720.0)
 			for ev in 4:
 				var rel := fposmod(_event_deg[ev] - phase, 720.0)
 				while rel <= span:
@@ -206,7 +189,7 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 					rel += 720.0
 
 	var chain_on := chain_gain > 0.0
-	var fallback_scale := scale * 0.79 # the mean of the fallback event sizes
+	var fallback_scale := ANCHOR * c.rpm / FALLBACK_REDLINE_RPM * 0.79 # mean event size without a cam or phases
 	for i in frames:
 		var x := 0.0
 		if use_phases:
@@ -242,5 +225,5 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 
 		out[i] = LIMIT * tanh(v / LIMIT)
 		_clock += 1.0
-	_noise_at = (_noise_at + frames * 7 + 1) & NOISE_MASK
+	_noise_at = (_noise_at + frames * 7) & NOISE_MASK
 	return out

@@ -80,6 +80,8 @@ func _init() -> void:
 		for entry in others:
 			if wrapped and str(entry.name).ends_with("CrankcaseCover"):
 				continue
+			if str(entry.name).ends_with("ReleaseRod/PushRod"):
+				continue # the clutch's long rod runs through the hollow mainshaft, so it goes through the walls with it
 			var faces: PackedVector3Array = entry.faces
 			var xf: Transform3D = entry.xf
 			for i in range(0, faces.size() - 2, 3):

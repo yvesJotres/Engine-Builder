@@ -18,7 +18,6 @@ extends RefCounted
 # Everything here is in scene units (1 unit = 100 mm). The node carries meta("tyre_radius") and meta("tyre_width"), which is
 # how the clearance checks find a tyre now that it is not a TorusMesh.
 
-const STEPS_AROUND := 96
 const CROWN_SHARE := 0.64 # how far out from the centre line the crown arc runs, as a share of the half width
 const CROWN_RADIUS_SHARE := 1.27 # crown radius of curvature, as a multiple of the section width
 const CROWN_SAMPLES := 9
@@ -32,14 +31,15 @@ const CROWN_SAMPLES := 9
 # went wrong when the pads were tilted individually.
 const TREAD_DEPTH := 0.035 # estimated 3.5 mm groove depth
 const TREAD_PANELS := 13 # grooves per side, round the circumference
-const TREAD_GROOVE := 0.016 # estimated groove width, in radians
+const TREAD_GROOVE := 0.025 # angular opening before allowing for the sweep
 const TREAD_END := 0.62 # how far out the grooves reach, as a share of the half width
 const TREAD_KNEE := 0.36 # where the kink is, as a share of the half width
 # The sweep has to stay inside the panel pitch (2*PI/13 = 0.48 rad), or each groove crosses its neighbour and the pattern
 # interleaves into noise - which is exactly what the first attempt looked like.
 const TREAD_LEAN_KNEE := 0.15 # radians of sweep from the centre line to the kink
 const TREAD_LEAN_END := 0.21 # radians of sweep from the kink to the shoulder
-const TREAD_INNER_SHARE := 0.020 # the groove floor starts just off the centre line
+const TREAD_STEPS := 8
+const STEPS_AROUND := TREAD_PANELS * (TREAD_STEPS + 1)
 
 # Rim widths from the fitment charts, in scene units, keyed by section width (mm).
 const RIM_WIDTHS := {
@@ -116,21 +116,20 @@ static func build(outer_r: float, width: float, rim_r: float, mat: Material, arc
 	# the carcass stops short of the quoted diameter by the tread depth, so the blocks' crowns land on it and the tyre is
 	# as big as its sidewall says rather than 8 mm bigger
 	instance.mesh = _revolve(outer_r, width, rim_r, arc_degrees, rim_w, TREAD_END)
-	# One material for the whole tyre, matte. The palette rubber is roughness 0.80, and on a surface as curved as a crown
-	# that produces a broad specular sheen: the crown caught the light and read as pale grey while the sidewall stayed
-	# black, which looks like two materials. Matte rubber and almost no specular fixes it at the source.
+	# A soft highlight across the crown separates tread edges from the groove floor.
 	var base_colour := Color(0.14, 0.14, 0.15)
 	if mat is StandardMaterial3D:
 		base_colour = (mat as StandardMaterial3D).albedo_color
 	var carcass_mat := StandardMaterial3D.new()
-	carcass_mat.albedo_color = base_colour
-	carcass_mat.roughness = 0.96
-	carcass_mat.metallic_specular = 0.0 # no sheen at all: any specular on a crown this curved reads as a paler band
+	carcass_mat.albedo_color = base_colour.lerp(Color(0.17, 0.17, 0.18), 0.42)
+	carcass_mat.roughness = 0.88
+	carcass_mat.metallic_specular = 0.13
 	carcass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED # a tyre is a thin shell, seen from inside the arch as well
 	instance.material_override = carcass_mat
 	# the groove floor is the same rubber, a shade darker, so it can only differ by albedo and shadow
 	var groove_mat := carcass_mat.duplicate() as StandardMaterial3D
-	groove_mat.albedo_color = base_colour * 0.55
+	groove_mat.albedo_color = base_colour.darkened(0.65)
+	groove_mat.metallic_specular = 0.0
 	instance.set_meta("tyre_radius", outer_r)
 	instance.set_meta("tyre_width", width)
 	# the tread belongs to the tyre: an isolated render without it shows a smooth balloon, and a painted pattern on a
@@ -154,44 +153,71 @@ static func _revolve(outer_r: float, width: float, rim_r: float, arc_degrees := 
 	var half := width * 0.5
 	var bead_w := (rim_width(int(round(width * 100.0))) if rim_w < 0.0 else rim_w)
 	var contour := section(width, outer_r - rim_r, bead_w, cut_share)
+	# Two moulded circumferential lines. Interpolate along the sidewall
+	# and keep their crests inside the nominal section width.
+	for index in [4, 1]:
+		var start := contour[index]
+		var end := contour[index + 1]
+		for t in [0.60, 0.50, 0.40]:
+			var p := start.lerp(end, t)
+			if t == 0.50:
+				p.y = minf(half, p.y + 0.009)
+			contour.insert(index + 1, p)
 	# mirror about the centre line: bead, over the crown, back down to the other bead. Without the mirror this is half a
 	# tyre with a flat open side.
 	var rows: Array = []
 	for p in contour:
 		rows.append(Vector2(p.x, p.y / half)) # (height, width fraction)
 	var mirrored := []
-	for i in range(contour.size() - 2, -1, -1):
+	var split := rows.size() - 1
+	for i in range(split if cut_share > 0.0 else split - 1, -1, -1):
 		mirrored.append(Vector2(contour[i].x, -contour[i].y / half))
 	rows.append_array(mirrored)
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var steps := maxi(6, int(round(STEPS_AROUND * clampf(arc_degrees, 30.0, 360.0) / 360.0)))
+	# Match every shoulder vertex to the last tread row, including the
+	# narrower groove interval. Equal angular steps left pinholes at the join.
+	var angles := PackedFloat32Array()
+	var pitch := TAU / TREAD_PANELS
+	for s in steps:
+		var angle := TAU * s / STEPS_AROUND
+		if cut_share == TREAD_END and arc_degrees >= 360.0:
+			var panel := floori(float(s) / (TREAD_STEPS + 1))
+			var subdivision := s % (TREAD_STEPS + 1)
+			angle = pitch * (panel + 0.5) + TREAD_LEAN_KNEE + TREAD_LEAN_END
+			angle += (pitch - TREAD_GROOVE) * subdivision / TREAD_STEPS
+		angles.append(angle)
 	for i in rows.size():
 		var radial: float = rim_r + rows[i].x
 		var across: float = rows[i].y * half
 		for s in steps:
-			var ang := TAU * float(s) / float(STEPS_AROUND)
+			var ang := angles[s]
 			verts.append(Vector3(cos(ang) * radial, across, sin(ang) * radial))
 	for i in rows.size():
 		var prev: Vector2 = rows[maxi(i - 1, 0)]
 		var next: Vector2 = rows[mini(i + 1, rows.size() - 1)]
-		var tangent := Vector2(next.y - prev.y, -(next.x - prev.x))
+		if cut_share > 0.0 and i == split:
+			next = rows[i]
+		if cut_share > 0.0 and i == split + 1:
+			prev = rows[i]
+		var tangent := Vector2((prev.y - next.y) * half, next.x - prev.x)
 		var section_normal := tangent.normalized() if tangent.length() > 1e-6 else Vector2(0.0, 1.0)
 		for s in steps:
-			var ang := TAU * float(s) / float(STEPS_AROUND)
+			var ang := angles[s]
 			normals.append(Vector3(cos(ang) * section_normal.x, section_normal.y, sin(ang) * section_normal.x))
 	var closed := arc_degrees >= 359.9
 	for i in rows.size() - 1:
+		if cut_share > 0.0 and i == split:
+			continue # Only the tread and its recessed floor span the crown.
 		for s in steps:
 			var s2 := (s + 1) % steps if closed else mini(s + 1, steps - 1)
 			var a := i * steps + s
 			var b := i * steps + s2
 			var c := (i + 1) * steps + s
 			var d := (i + 1) * steps + s2
-			# wound so the faces point out of the tyre. Verified on the crown alone (a sidewall's normal is axial, so a
-			# whole-mesh radial test cannot judge it): this order gives 448 crown triangles facing out, 0 facing in.
-			indices.append_array([a, b, c, b, d, c])
+			indices.append_array([a, c, b, b, c, d])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -201,46 +227,10 @@ static func _revolve(outer_r: float, width: float, rim_r: float, arc_degrees := 
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
-# The floor of the tread: the band that closes the crown hole the carcass leaves, sunk by the tread depth and tapering back
-# up to the carcass at the tread edge. Dark, because it is what you see at the bottom of a groove.
-static func tread_floor(outer_r: float, width: float, rim_r: float, steps := 48) -> ArrayMesh:
-	var half := width * 0.5
-	var crown_r := width * CROWN_RADIUS_SHARE
-	var y_end: float = half * TREAD_END
-	var crown_at := func(y: float) -> float: return outer_r - (crown_r - sqrt(maxf(crown_r * crown_r - y * y, 0.0)))
-	var rows := 8
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
-	for side in [1.0, -1.0]:
-		for j in rows + 1:
-			var v := float(j) / float(rows)
-			var y: float = y_end * v * side
-			var depth: float = TREAD_DEPTH * (1.0 - smoothstep(0.70, 1.0, v))
-			var radius: float = float(crown_at.call(absf(y))) - depth + 0.001
-			for s in steps:
-				var a := TAU * float(s) / float(steps)
-				verts.append(Vector3(cos(a) * radius, y, sin(a) * radius))
-				normals.append(Vector3(cos(a), 0.3 * side, sin(a)).normalized())
-	var per_side := (rows + 1) * steps
-	for side_index in 2:
-		var offset := side_index * per_side
-		for j in rows:
-			for s in steps:
-				var s2 := (s + 1) % steps
-				var a: int = offset + j * steps + s
-				var b: int = offset + j * steps + s2
-				var c: int = offset + (j + 1) * steps + s
-				var d: int = offset + (j + 1) * steps + s2
-				indices.append_array([a, b, c, b, d, c])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
+# Follow the same swept edges as the tread walls. A separately tessellated
+# cylinder breaks through the shallow ends of the grooves at the shoulders.
+static func tread_floor(outer_r: float, width: float, _rim_r: float) -> ArrayMesh:
+	return tread_panels(outer_r, width, _rim_r, TREAD_PANELS, true)
 
 
 # The tread. The tyre carcass is one smooth revolve; the rubber sits on top of it as a continuous skin, and the grooves are
@@ -250,12 +240,11 @@ static func tread_floor(outer_r: float, width: float, rim_r: float, steps := 48)
 # What went wrong before: pads that tilted individually became slivers; pads that were single flat quads across 26 degrees
 # sagged below the crown and let the carcass poke through; a flat colour band could not be sunk at all. This version is
 # tessellated in both directions and carries no colour tricks - the depth is geometry.
-static func tread_panels(outer_r: float, width: float, rim_r: float, panels := TREAD_PANELS) -> ArrayMesh:
+static func tread_panels(outer_r: float, width: float, _rim_r: float, panels := TREAD_PANELS, floor_only := false) -> ArrayMesh:
 	var half := width * 0.5
 	var crown_r := width * CROWN_RADIUS_SHARE
 	var pitch := TAU / float(panels)
 	var rubber := pitch - TREAD_GROOVE
-	var y_knee: float = half * TREAD_KNEE
 	var y_end: float = half * TREAD_END
 	var knee_share: float = TREAD_KNEE / TREAD_END
 	var crown_at := func(y: float) -> float: return outer_r - (crown_r - sqrt(maxf(crown_r * crown_r - y * y, 0.0)))
@@ -268,7 +257,7 @@ static func tread_panels(outer_r: float, width: float, rim_r: float, panels := T
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
-	var along := 8
+	var along := 1 if floor_only else TREAD_STEPS
 	var across := 6
 	for side in [-1.0, 1.0]:
 		for i in panels:
@@ -285,17 +274,21 @@ static func tread_panels(outer_r: float, width: float, rim_r: float, panels := T
 				var row_top := []
 				var row_low := []
 				for k in along + 1:
-					var a: float = angle + rubber * float(k) / float(along)
+					var a: float = angle + (lerpf(rubber, pitch, float(k)) if floor_only else rubber * float(k) / float(along))
 					row_top.append(Vector3(cos(a) * radius, y, sin(a) * radius))
 					row_low.append(Vector3(cos(a) * (radius - depth), y, sin(a) * (radius - depth)))
 				top.append(row_top)
 				low.append(row_low)
+			if floor_only:
+				top = low
 			# the skin itself
 			for j in across:
 				for k in along:
 					var quad := [top[j][k], top[j][k + 1], top[j + 1][k + 1], top[j + 1][k]]
 					var mid: Vector3 = (quad[0] + quad[1] + quad[2] + quad[3]) * 0.25
 					_add_quad(verts, normals, indices, quad, Vector3(mid.x, 0.0, mid.z).normalized())
+			if floor_only:
+				continue
 			# the two groove walls, and nothing else: the shoulder edge ramps into the carcass by itself
 			for j in across:
 				for k in [0, along]:
@@ -304,12 +297,9 @@ static func tread_panels(outer_r: float, width: float, rim_r: float, panels := T
 					var a_low: Vector3 = low[j][k]
 					var b_low: Vector3 = low[j + 1][k]
 					var mid: Vector3 = (a + b) * 0.5
-					var outward: Vector3 = (mid - Vector3(mid.x, 0.0, mid.z)).normalized()
-					if outward.length() < 1e-4:
-						outward = Vector3(mid.x, 0.0, mid.z)
-					var tangent: Vector3 = (b - a).normalized().cross(outward).normalized()
-					var facing: Vector3 = tangent * (1.0 if k == 0 else -1.0)
-					_add_quad(verts, normals, indices, [a, b, b_low, a_low], facing)
+					var tangent := Vector3(-mid.z, 0.0, mid.x)
+					var facing: Vector3 = tangent * (-1.0 if k == 0 else 1.0)
+					_add_quad(verts, normals, indices, [a_low, a, b, b_low], facing)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -337,8 +327,10 @@ static func _add_quad(verts: PackedVector3Array, normals: PackedVector3Array, in
 		d = swap
 		n = -n
 	var base := verts.size()
-	for point in [a, b, c, a, c, d]:
+	for point in [a, b, c, d]:
 		verts.append(point)
-	for i in 6:
 		normals.append(n)
-	indices.append_array([base, base + 1, base + 2, base + 3, base + 4, base + 5])
+	if b != c:
+		indices.append_array([base, base + 2, base + 1])
+	if c != d:
+		indices.append_array([base, base + 3, base + 2])

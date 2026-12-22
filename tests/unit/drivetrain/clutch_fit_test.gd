@@ -22,6 +22,14 @@ func check(ok: bool, msg: String) -> void:
 		print("FAIL " + msg)
 
 
+func _crosses(faces: PackedVector3Array, target: TriangleMesh) -> bool:
+	for i in range(0, faces.size(), 3):
+		for j in 3:
+			if not target.intersect_segment(faces[i + j], faces[i + (j + 1) % 3]).is_empty():
+				return true
+	return false
+
+
 func _envelope(clutch: Clutch) -> AABB:
 	var box := AABB()
 	var first := true
@@ -29,6 +37,8 @@ func _envelope(clutch: Clutch) -> AABB:
 		var mi := n as MeshInstance3D
 		if mi.name == "ClutchCover":
 			continue # the cover closes over the crank nose by design; it is checked against the frame and exhaust below
+		if clutch._release != null and clutch._release.is_ancestor_of(mi):
+			continue # stands still, and reaches past the pack or through the mainshaft: clutch_path_test checks it part by part
 		var world_box := mi.global_transform * mi.get_aabb()
 		box = world_box if first else box.merge(world_box)
 		first = false
@@ -124,20 +134,41 @@ func _init() -> void:
 						part_box = AABB(w, Vector3.ZERO) if not seen else part_box.expand(w)
 						seen = true
 			print("    that part spans x %.3f..%.3f, y %.3f..%.3f, z %.3f..%.3f; the clutch spans x %.3f..%.3f" % [part_box.position.x, part_box.end.x, part_box.position.y, part_box.end.y, part_box.position.z, part_box.end.z, _envelope(clutch).position.x, _envelope(clutch).end.x])
-		var cover := clutch.get_node_or_null("ClutchCover/..")
 		var side := clutch.find_child("ClutchCover", true, false) as MeshInstance3D
+		if id in ["kawasaki_zx25r", "kawasaki_zx25r_se"]:
+			check(side != null and spec.casting_profile == "ribbed_primary", "%s: missing referenced cover" % id)
 		if side != null:
 			var cover_box := side.global_transform * side.get_aabb()
+			var shell := TriangleMesh.new()
+			var triangles := side.global_transform * side.mesh.get_faces()
+			shell.create_from_faces(triangles)
+			# Probe a full rotation at both ends of the driven gear, including
+			# the tooth tips. A missing wall must fail as well as a small one.
+			var tip := (GearboxModel.primary_teeth(spec).y * 0.5 + 1.0) * GearboxModel.primary_module(spec)
+			for depth in [0.0, GearboxModel.GEAR_WIDTH]:
+				var origin := Vector3(primary_x + out * depth, clutch.global_position.y, clutch.global_position.z)
+				for k in 96:
+					var d := Vector2.from_angle(TAU * (k + 0.5) / 96)
+					var hit := shell.intersect_ray(origin, Vector3(0, d.x, d.y))
+					check(not hit.is_empty() and origin.distance_to(hit.position) > tip, "%s: primary tooth outside cover" % id)
 			var cover_others: Array = []
 			for parent in [bike, exhaust]:
 				TriBox.collect(parent, cover_others, cover_box.grow(0.02))
 			for entry in cover_others:
 				var faces: PackedVector3Array = entry.faces
 				var xf: Transform3D = entry.xf
+				var nearby := PackedVector3Array()
 				for i in range(0, faces.size() - 2, 3):
 					if TriBox.intersects(xf * faces[i], xf * faces[i + 1], xf * faces[i + 2], cover_box.get_center(), cover_box.size * 0.5 - Vector3.ONE * EPS):
-						check(false, "%s: %s passes through the clutch cover" % [id, entry.name])
-						break
+						nearby.append_array(PackedVector3Array([xf * faces[i], xf * faces[i + 1], xf * faces[i + 2]]))
+				if nearby.is_empty():
+					continue
+				# The box includes empty space around the tapered shoulder and
+				# release boss. Check edges against actual faces in both directions.
+				var other := TriangleMesh.new()
+				other.create_from_faces(nearby)
+				check(not (_crosses(nearby, shell) or _crosses(triangles, other)),
+					"%s: %s passes through the clutch cover" % [id, entry.name])
 		print("%s: clutch envelope %s, %d parts intersect it" % [id, str(_envelope(clutch)), names.size()])
 		for node in [engine, bike, clutch, exhaust]:
 			node.free()

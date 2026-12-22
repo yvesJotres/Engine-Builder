@@ -7,12 +7,13 @@ func _init() -> void:
 		var spec := EngineSpec.new()
 		var sim := EngineSim.new()
 		sim.exhaust_solver = pipe_solver
+		sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
 		sim.physics_dt = 1.0 / 1200.0
 		var total := 0
 		var started := Time.get_ticks_usec()
 		for i in 30:
 			sim.step(1.0 / 60.0, spec, 0.0, true, true, false, false, 1.0)
-			var flow: PackedFloat32Array = sim.exhaust.take_flow() if pipe_solver and sim.exhaust != null else sim.take_blowdown()
+			var flow: PackedFloat32Array = sim.take_blowdown()
 			total += flow.size()
 			sim.take_intake_flow()
 		var elapsed := (Time.get_ticks_usec() - started) / 1000000.0

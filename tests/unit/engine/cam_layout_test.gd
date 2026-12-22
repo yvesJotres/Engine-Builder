@@ -94,7 +94,7 @@ func _init() -> void:
 		var travel: float = (v.rest - v.node.position).length()
 		check(rise > 0.0, "%s: the lifter rises at peak lift (%.4f)" % [id, rise])
 		check(absf(travel - EngineModel.OHV_RATIO * rise) < 1e-4, "%s: the valve travels the rocker ratio times the lifter rise (%.4f vs %.4f)" % [id, travel, EngineModel.OHV_RATIO * rise])
-		check(not is_zero_approx(float(v.ohv.rocker.rotation.x)), "%s: the rocker has turned at peak lift" % id)
+		check(v.ohv.rocker.basis.get_rotation_quaternion().angle_to((v.ohv.get("frame", Basis.IDENTITY) as Basis).get_rotation_quaternion()) > 0.01, "%s: the rocker has turned at peak lift" % id)
 		ohv.queue_free()
 		await process_frame
 	# the Panigale's desmodromic hardware belongs to its DOHC layout only

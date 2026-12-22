@@ -82,7 +82,33 @@ func count_over(s: PackedFloat32Array, level: float) -> int:
 	return n
 
 
+# One game tick often drains as 512 + 223 frames. Both chunks must
+# follow the same crank rotation as a single 735-frame render.
+func _valves_only(chunks: Array[int], rpm := 12000.0) -> PackedVector2Array:
+	var spec := EngineSpec.new()
+	spec.cylinders = 4
+	var player := EngineSound.new()
+	player.setup(spec)
+	player.drive = ctx(rpm)
+	player.rpm = player.drive.rpm
+	player.drive.cylinder_phase_deg = PackedFloat32Array([31.25, 211.25, 571.25, 391.25])
+	for i in player._layers.layer_count():
+		if player._layers._names[i] != "valvetrain":
+			player._layers.set_gain(i, 0.0)
+	var silence := PackedFloat32Array()
+	silence.resize(735)
+	player.push_flow(silence)
+	var result := PackedVector2Array()
+	for size in chunks:
+		result.append_array(player.render(size))
+	player.free()
+	return result
+
+
 func _init() -> void:
+	var whole := _valves_only([735])
+	check(whole == _valves_only([512, 223]) and whole.count(Vector2.ZERO) < 735, "splitting a block repeated or lost valve events")
+	check(_valves_only([735], 1400.0) == _valves_only([512, 223], 1400.0), "splitting a block changed the chain at idle")
 	# 1: finite and bounded across the rpm sweep
 	for rpm in [600.0, 1500.0, 4000.0, 9000.0]:
 		var s := render(ctx(rpm), 2.0, 441)
@@ -134,11 +160,12 @@ func _init() -> void:
 	check(rms(phased) > 0.0, "phased valve events make no sound")
 
 	# 8: an impact is an impulse into a fixed structure, so the sound is linear in the events: two events together sound as the two
-	# sounded alone. A redline far above the test rpm keeps the output well under the soft ceiling, where it is linear to 0.02%.
+	# sounded alone. Tiny lobes keep the clicks well inside the linear part of the soft ceiling.
 	var lin_spec := EngineSpec.new()
 	lin_spec.cylinders = 4
 	lin_spec.valves_per_cylinder = 4
-	lin_spec.redline_rpm = 100000.0
+	lin_spec.intake_lift_mm = 0.6
+	lin_spec.exhaust_lift_mm = 0.5
 	var events_a := render_phased(lin_spec, 5000.0, PackedFloat32Array([0.0]), 0.5)
 	var events_b := render_phased(lin_spec, 5000.0, PackedFloat32Array([180.0]), 0.5)
 	var events_ab := render_phased(lin_spec, 5000.0, PackedFloat32Array([0.0, 180.0]), 0.5)
@@ -156,6 +183,23 @@ func _init() -> void:
 	var ratio := rms(fast_clicks) / maxf(rms(slow_clicks), 1e-12)
 	# 2.0 would be amplitude alone; the rate adds up to a further 1.41, less where the ringing of neighbouring clicks overlaps (measured 2.39)
 	check(ratio > 2.0 and ratio < 3.3, "doubling rpm changed the rms by %s times; between 2.0 and 2.83 is expected" % str(ratio))
+
+	# No chain above 5000 rpm. Only the valve's motion and moving mass should drive each click.
+	var phase := PackedFloat32Array([0.0])
+	spec.redline_rpm = 9000.0
+	var normal := render_phased(spec, 6000.0, phase, 0.5)
+	spec.redline_rpm = 18000.0
+	check(normal == render_phased(spec, 6000.0, phase, 0.5), "changing the limiter changed valve impacts at fixed speed")
+	var shallow := render_phased(lin_spec, 6000.0, phase, 0.5)
+	check(rms(shallow) > 0.0 and rms(shallow) < rms(normal), "shallower lobes should transfer less momentum")
+	spec.intake_valve_mm *= 0.5
+	spec.exhaust_valve_mm *= 0.5
+	var lighter := render_phased(spec, 6000.0, phase, 0.5)
+	var mass_ratio := rms(lighter) / maxf(rms(normal), 1e-12)
+	check(mass_ratio >= 0.24 and mass_ratio < 0.30, "halving valve diameter should roughly quarter the impulse, got %s" % mass_ratio)
+	spec.intake_lift_mm = 0.0
+	spec.exhaust_lift_mm = 0.0
+	check(max_abs(render_phased(spec, 6000.0, phase, 0.5)) == 0.0, "a stationary valve clicked")
 
 	print("valvetrain_layer_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(0 if _fails == 0 else 1)

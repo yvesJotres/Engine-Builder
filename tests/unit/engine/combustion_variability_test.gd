@@ -39,7 +39,8 @@ func _init() -> void:
 	_check(a == b, "same seed replays the identical burn-duration sequence")
 	_check(a != c, "a different seed gives a different sequence")
 	var cov := _cov(a)
-	var cov_off := _cov(off)
+	# the burn follows the trapped burnt gas, so the first cycles settle: judge the second half
+	var cov_off := _cov(off.slice(off.size() / 2))
 	print("burn-duration COV: gain0.6=%.3f%%  gain0=%.4f%%  (n=%d)" % [cov * 100.0, cov_off * 100.0, a.size()])
 	_check(cov > 0.003, "variation is present: COV %.3f%% above the 0.3%% floor" % (cov * 100.0))
 	_check(cov < 0.15, "variation is bounded: COV %.3f%% below 15%%" % (cov * 100.0))

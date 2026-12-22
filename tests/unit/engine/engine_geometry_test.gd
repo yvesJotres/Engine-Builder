@@ -31,8 +31,16 @@ func _init() -> void:
 			check(model._pin_x[0] == model._pin_x[3] and model._pin_x[4] != model._pin_x[0], "%s: W cylinders occupy four axial stations" % name)
 		var bank_deg: Array[float] = []
 		for i in n:
-			for ring_index in 3:
-				check(model._pistons[i].has_node("PistonRing%d" % ring_index), "%s: cylinder %d has piston ring %d" % [name, i + 1, ring_index + 1])
+			var compression_rings := 0
+			var oil_rails := 0
+			for part in model._pistons[i].get_children():
+				match part.get_meta("part", ""):
+					"CompressionRing":
+						compression_rings += 1
+					"OilRingRail":
+						oil_rails += 1
+			var expected_rails := 0 if spec.stroke_type == "two_stroke" else 2
+			check(compression_rings == 2 and oil_rails == expected_rails, "%s: cylinder %d ring pack fits its cycle" % [name, i + 1])
 			# the piston's bank angle from vertical, read where its piston is at top dead centre
 			model.update_crank(fire[i])
 			var p := model.to_local(model._pistons[i].global_position) - centre

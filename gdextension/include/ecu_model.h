@@ -38,14 +38,15 @@ public:
 	static constexpr double ACTIVE_RPM = 300.0;
 	static constexpr double RELEASE_RATE = 20.0;
 	static constexpr double KP_AIR = 0.8; // log units of air per unit of relative speed error, as ecu.gd
-	static constexpr double KI_AIR = 1.2; // log units of air per unit of relative error per second
+	static constexpr double KI_AIR = 0.6; // log units of air per unit of relative error per second
 	static constexpr double AIR_RELEASE_RATE = 2.0;
-	static constexpr double START_BOOST_RPM = 600.0; // below this crank speed the start air opens
+	static constexpr double START_BOOST_FRAC = 0.5; // below this share of the idle target the start air opens, as ecu.gd
 	static constexpr double START_BOOST_LOG = 1.5;
 	static constexpr double AIR_BAND = 0.4; // relative error band the idle loop integrates inside
 	static constexpr double AIR_LIMIT = 5.0;
 	static constexpr double OVERRUN_CUT = 2.2;
 	static constexpr double OVERRUN_RESUME = 1.25;
+	static constexpr double RESUME_LEAD_CYCLES = 2.0; // engine cycles between the fuel's return and its push
 	static constexpr double CATCH_RPM_FRAC = 0.25; // below this fraction of the target the valve opens wide until the engine catches
 	static constexpr double LAUNCH_HOLD_GAIN = 10.0; // proportional, as in ecu.gd
 	static constexpr double LAUNCH_HOLD_KI = 30.0; // integral: nulls the proportional term's steady rpm offset
@@ -77,6 +78,9 @@ private:
 	double integral_ = 0.0;
 	double air_log_ = 0.0;
 	double air_integral_ = 0.0;
+	double rpm_mean_ = 0.0; // crank speed averaged over one engine cycle
+	double rpm_rate_ = 0.0; // rpm per second of that average
+	bool falling_off_cut_ = false; // the fuel is back but the speed is still falling from the overrun
 	bool overrun_ = false;
 	bool qs_active_ = false;
 	double qs_timer_ = 0.0;

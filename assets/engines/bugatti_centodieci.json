@@ -55,6 +55,7 @@
     "exhaust_lobe_profile": 1
   },
   "drivetrain": {
+    "electrical_load_w": 220.0,
     "redline_rpm": 8000,
     "primary_ratio": 1,
     "final_drive": 3,
@@ -104,7 +105,8 @@
     "wastegate_type": "internal",
     "wastegate_pressure_ratio": 2.5,
     "transmission_type": "dual_clutch",
-    "max_boost_ratio": 2.5
+    "max_boost_ratio": 2.5,
+    "turbo_blade_count": 7
   },
   "ecu": {
     "binary_path": ""

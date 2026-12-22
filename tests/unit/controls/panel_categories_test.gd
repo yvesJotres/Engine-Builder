@@ -36,6 +36,15 @@ func _init() -> void:
 	check(not panel._tabs[5].visible, "the ZX-25R has no Forced induction tab")
 	_pick(panel, "honda_v3r900")
 	check(panel._tabs[5].visible, "the V3R has a Forced induction tab")
+	# the battery rows belong to the electric compressor, and a blower geared to the crank has no response time
+	for case in [["honda_v3r900", true, true], ["amg_m276_v6", false, true], ["kawasaki_h2r", false, false]]:
+		_pick(panel, case[0])
+		check(panel._controls["compressor_battery"].visible == case[1] and panel._row_labels["compressor_power"].visible == case[1], "%s: battery rows shown must be %s" % [case[0], case[1]])
+		check(panel._controls["boost_time"].visible == case[2], "%s: boost response shown must be %s" % [case[0], case[2]])
+	panel._apply_search("response")
+	check(not panel._controls["boost_time"].visible, "a search does not bring back a row the H2R does not use")
+	panel._apply_search("")
+	_pick(panel, "honda_v3r900")
 
 	# a hidden category is left for the first page
 	panel._select_category(5)
@@ -68,6 +77,25 @@ func _init() -> void:
 	panel.apply_to(spec)
 	check(is_equal_approx(spec.quickshifter_sensitivity, 0.4), "the shift force reaches the spec, got %.2f" % spec.quickshifter_sensitivity)
 	check(spec.quickshifter_flat_shift, "flat shift reaches the spec")
+
+	# the minimum revs and the auto-blip start at the bike's own values, reach the spec, and a search finds every quickshifter row
+	var aids := EngineSpec.new()
+	_pick(panel, "yamaha_yzf_r1m")
+	panel.apply_to(aids)
+	check(is_equal_approx(aids.quickshifter_min_rpm, 2000.0) and not aids.quickshifter_down, "the R1M starts at 2000 rpm, upshifts only")
+	panel._controls["qs_min_rpm"].value = 4500.0
+	panel._controls["qs_down"].select(1)
+	panel.apply_to(aids)
+	check(is_equal_approx(aids.quickshifter_min_rpm, 4500.0) and aids.quickshifter_down, "the panel's minimum revs and auto-blip reach the spec")
+	panel._reset_category(6) # Rider aids
+	check(is_equal_approx(panel._controls["qs_min_rpm"].value, 2000.0) and panel._controls["qs_down"].selected == 0, "the Rider aids reset restores both")
+	panel._apply_search("quickshifter")
+	check(panel._category == 6, "searching quickshifter opens Rider aids, got page %d" % panel._category)
+	for key in ["qs_enabled", "qs_min_rpm", "qs_down", "qs_sensitivity", "qs_cut_base", "qs_blip_time", "qs_blip_throttle", "qs_flat_shift"]:
+		check(panel._controls[key].visible, "searching quickshifter shows %s" % key)
+	check(not panel._controls["launch_control"].visible, "searching quickshifter hides launch control")
+	panel._apply_search("")
+	_pick(panel, "kawasaki_zx25r")
 
 	# and flat shift holds the throttle through the cut; with it off the throttle closes
 	spec.quickshifter = true

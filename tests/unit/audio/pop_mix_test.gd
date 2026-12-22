@@ -49,7 +49,7 @@ func _init() -> void:
 
 	# the same note with a decel crackle over it: 30 pops a second for a second
 	var cracked := 0.0
-	var flow_before := sound._flow.size()
+	var flow_before := sound.exh.pending()
 	for block in 30:
 		_feed(sound, 1)
 		for n in 5: # ~30 pops a second at 60 blocks/s
@@ -61,7 +61,7 @@ func _init() -> void:
 
 	# and it must not be hiding in the flow, which is what made the shaper pull the note down
 	sound.backfire(300.0)
-	check(sound._flow.size() == flow_before, "a pop adds nothing to the flow queue (%d vs %d)" % [sound._flow.size(), flow_before])
+	check(sound.exh.pending() == flow_before, "a pop adds nothing to the flow queue (%d vs %d)" % [sound.exh.pending(), flow_before])
 
 	# once the pops stop, the note comes back to exactly where it was
 	var after := 0.0

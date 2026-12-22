@@ -4,6 +4,46 @@ Renders the engine sound offline, measures it, and plots it, so a sound change c
 
 Run every command from the project root.
 
+## Stock sound regression
+
+Run `py -3.12 tools/diagnostics/audio_lab/check_stock_sound.py` after changing engine audio.
+This needs NumPy, SciPy, Matplotlib, SoundFile and the local stock ZX-25R SE recordings.
+Use untrimmed 44.1 kHz WAVs from the start of the two phone videos in
+`tools/diagnostics/out/audio/zx25r_se_physics/` or pass `--refs DIRECTORY`.
+
+- `stockA.wav` comes from “Kawasaki ZX25R stock exhaust” with the long crank.
+- `stockB.wav` comes from “Zx25r stock exhaust #zx25r #zx25rsound” with three blips at 14–22 s.
+
+The release test gate runs the comparison when both local files are present. It reports a skip
+on machines without the recordings. Keep the recordings and comparisons out of version control.
+The script renders the game preset with the live gas solver, tests idle, three blips, crest,
+overrun, sustained full throttle and two starts, then writes `revs` and `starts` as WAV/PNG pairs in
+`tools/diagnostics/out/audio/zx25r_live_check/`. Use `--out DIRECTORY` to keep separate runs.
+Pass `--before PATH.wav` for an earlier matching eight-second blip render.
+The `balance.wav` and `balance.png` pair preserves original levels from cranking to revs.
+It joins two seconds of startup to six seconds from the blip run, omitting the long idle.
+Only `revs` and `starts` are peak matched. The regression check measures raw RMS levels against
+the starter in each take, with minimum idle and rev levels to catch quiet output. Check the [measured differences and limits](../../../docs/zx25r_se_stock_sound.md)
+and use `--live` on Windows to include the running game in both comparisons.
+
+The full-throttle test uses the Audio Lab cycle from 5.49 to 6.22 seconds. It expects
+the firing note near 550 Hz and limits energy around the primary gear mesh at 7.5–9 kHz.
+The phone videos cover short throttle blips, so this extra check is a regression guard.
+
+The optional live run drives the main scene through the same three blips with
+the touch throttle at 60 fps. The probe records the muted bus through WASAPI
+for 17 seconds and fails on skips, starvation or lost input. It aligns the first
+audible sample with the starter relay, then compares the same stock B windows.
+Both live and lab runs check playback balance. The live spectrum is reported separately because frame timing varies. The
+spectral regression limits apply to the deterministic lab renders.
+
+## Live capture
+
+Run Godot with `--display-driver headless --audio-driver WASAPI --path . -s tools/diagnostics/audio_lab/live_capture.gd -- <absolute-path.wav> [preset]` on Windows.
+The probe drives the main scene for seven seconds, captures the engine bus before mute, and reports playback
+skips, dropped input frames, peak RPM and frame rate. The default preset is `kawasaki_zx25r_se`.
+Use `--headless` in place of the driver flags to exercise Godot's Dummy backend.
+
 ## Commands
 
 | Command | What it does |
@@ -35,10 +75,10 @@ python tools/diagnostics/audio_lab/audio_lab.py compare --preset honda_cbr150r -
 - `--seconds`: length of the recording. Default 6.
 - `--exhaust on|off`, `--intake on|off`: turn either engine path off.
 - `--rasp on|off`: the rasp noise on the exhaust pulse.
-- `--muffler on|off`: the muffler impulse response.
+- `--muffler on|off`: select the simulated tail or monitor the upstream ports in one-way mode.
 - `--layers on|off`: all procedural sound layers.
 - `--gains a,b,c,d,e`: absolute gains for the layers, in the order valvetrain, mechanical, driveline, turbo, knock. These replace the defaults, so a gain of 0 mutes a layer. Starter and dynamo are not in this list.
-- `--solver live|offline`: the live exhaust solver the game uses, or the offline one for comparison.
+- `--solver live|offline`: use the preset's pipe feedback setting or force pressure feedback for comparison.
 - `--raw`: also saves the raw exhaust pulses.
 - `--name`: the output file name, without the extension.
 
@@ -50,8 +90,8 @@ python tools/diagnostics/audio_lab/audio_lab.py compare --preset honda_cbr150r -
 | `exhaust_only` | Intake off |
 | `intake_only` | Exhaust off |
 | `rasp_off` | Rasp off |
-| `muffler_off` | Muffler off |
-| `offline_solver` | Offline solver |
+| `muffler_off` | Monitor the ports |
+| `offline_solver` | Force pipe feedback |
 | `layers_off` | All layers off |
 
 ## Reading the output

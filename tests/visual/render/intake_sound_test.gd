@@ -47,7 +47,6 @@ func _init() -> void:
 			finite = false
 	check(voiced_energy > 0.0, "intake flow alone is audible")
 	check(finite, "intake output stays within -1 and 1")
-	sound.set_conditions(1.15, 700.0, 140000.0)
 	var colored := sound.render(2205)
 	var colored_ok := true
 	for frame in colored:

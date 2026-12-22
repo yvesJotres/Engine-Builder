@@ -28,7 +28,7 @@ Sections are flattened into one dictionary, so keys must be unique across sectio
 
 Fitted hardware is set in `drivetrain`:
 
-- Quickshifter: `has_quickshifter`, `quickshifter`, `quickshifter_cut_time`, `quickshifter_min_rpm`.
+- Quickshifter: `has_quickshifter`, `quickshifter`, `quickshifter_cut_time`, `quickshifter_min_rpm`, `quickshifter_down` (false = upshifts only).
 - Launch control: `has_launch_control`, `launch_control`, `launch_rpm`, `launch_throttle`, `launch_speed_kmh`.
 - ABS and traction control: `has_abs`, `has_traction_control`.
 
@@ -36,11 +36,27 @@ Fitted hardware is set in `drivetrain`:
 
 ABS/traction-control availability is recorded even while their switches are hidden: independent wheel-slip intervention is not implemented yet. `ControlPanel.WHEEL_AIDS_AVAILABLE` keeps those inert switches unavailable.
 
+### Quickshifter minimum revs (upshift)
+
+| Preset | rpm | Source |
+|---|---|---|
+| yamaha_yzf_r1m | 2,000, upshift only | R1/R1M owner's manual 2CR-28199-E1, QSS (also needs 20 km/h, not modelled) |
+| honda_cbr1000rrr_sp | 1,900 | Honda online manual MKR241 (names the bike CBR1000SP): 1,900 from 1st, 1,800 above; the sim has one limit, so the higher is used. Later edition than the 2020 preset |
+| kawasaki_zx25r, kawasaki_zx25r_se | 2,500 | Otomotifnet articles; Kawasaki states the same for the ZX-4R kit |
+| ducati_panigale_v4 | 2,500 | Owner's manual text as quoted by a search engine; page not opened |
+| honda_cbr250rr_sp_qs | 1,500 | Gridoto and Detik articles |
+| kawasaki_h2r, yamaha_mt07 | unchanged | No figure found: ESTIMATE |
+
+Looked up 2026-12-22.
+
 ## Rear layout: `swingarm_style` and `chain_side`
 
 Two visual keys in `drivetrain` say how the back of the bike is drawn. Neither changes a number the simulator uses.
 
 - `swingarm_style`: `"double_sided"` (default) puts an arm either side of the rear wheel; `"single_sided"` puts one casting on the chain side and leaves the other side an open hub.
+- `frame_style`: which main frame is drawn: `"standard"` (default, plain rails), `"twin_spar"`, `"deltabox"`, `"beam"`, `"trellis"`, `"trellis_plate"`, `"truss"`, `"diamond"`, `"backbone"`, `"double_cradle"`, `"backbone_cradle"`, `"perimeter_cradle"`, `"monocoque"` or `"front_frame"`. `frame_color` (`"#rrggbb"`) overrides the type's own colour. Sources and gaps are in [frame_references.md](frame_references.md).
+- `rear_suspension`: `"link"` (default), `"frame_rocker"`, `"horizontal_back_link"` or `"twin_shock"`: which shock linkage is drawn. Sources and gaps are in [rear_suspension_references.md](rear_suspension_references.md).
+- `fork_model`: `"standard_fork"` (conventional, default), `"inverted_fork"`, `"conventional_37"` or `"inverted_37"`. `fork_tube_mm`, `fork_travel_mm`, `rake_deg` and `trail_mm` set its size and angle; these go in `geometry` and only affect the drawing. Sources and gaps are in [front_suspension_references.md](front_suspension_references.md).
 - `chain_side`: `"left"` (default) or `"right"` — the RIDER's side that the chain plane, the swingarm and, on a single-sided bike, the rear disc and caliper sit on. The model faces +Z, so `"left"` is world +X, which is the plane every preset has always been drawn with; `"right"` mirrors it.
 
 The single-sided rule: the brake belongs to the ARM side, not the open side — the disc and caliper are tucked behind the casting, and the open face carries the hub nut and nothing else. `Drivetrain._rear_brake_side` is derived from the chain plane whenever `swingarm_style` is `single_sided`, so mirroring `chain_side` moves the brake with the arm; nothing about it is hardcoded to a side. Double-sided presets keep their single rear disc on the rider's right, as before. `tests/unit/drivetrain/single_sided_test.gd` checks the rule for every preset and rebuilds the Panigale with the chain on both sides to prove the derivation.

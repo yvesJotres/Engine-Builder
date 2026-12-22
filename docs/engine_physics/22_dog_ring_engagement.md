@@ -36,8 +36,8 @@ alpha    = alpha_drive  if T > 0  else alpha_coast
 F_wedge  = |T| / r_dog * tan(alpha + phi)        # only if a gear is engaged (has_exit_dogs)
 ```
 
-`T` is the cycle-mean torque through the clutch to the gearbox (`sim.gearbox_load`, N·m; positive = driving,
-negative = engine braking). The flank angle switches with the sign of `T`: drive torque loads the back-cut
+`T` is the torque at the mainshaft, where the dogs sit: the cycle-mean clutch torque (`sim.gearbox_load`, crank
+side) times `spec.primary_ratio` (N·m; positive = driving, negative = engine braking). The flank angle switches with the sign of `T`: drive torque loads the back-cut
 drive flank, engine braking loads the near-straight coast flank. Neutral has no exit dogs → `F_wedge = 0`.
 
 ### 2.2 Clash (entry dogs) and the inertial-direction factor K
@@ -68,6 +68,27 @@ T_ref    = F_fork * r_dog / tan(alpha_drive + phi)
 `clutch_engage` (0..1) scales the clash: a pulled clutch decouples the slider from engine inertia, so the clash
 term collapses and engagement passes. The wedge term uses the actual through-torque, which also falls to ~0 with
 the clutch open.
+
+### 2.3 Contact
+
+While `F_wedge > F_fork` the slider has not moved, so it cannot touch the target dogs: the event is `held` (silent).
+`clash` is emitted only once the slider can unseat and meets mismatched dogs, either on the press or later in the
+same attempt. A `refuse` is the attempt timing out.
+
+### 2.4 Auto-blip downshift
+
+While the ECU is blipping and the exit dogs are free (`F_wedge <= F_fork`), the slider leaves the old gear and waits
+in the gap (`gear = 0`, label `-`). The input shaft is then free of the road, so the blip can spin it up to the lower
+gear and the ordinary balance lets it in. In the old gear the road speed pins the revs and the shift cannot match.
+If it never matches, the attempt times out and the old gear is restored. That is a simplification: a real box can be
+left in a false neutral. Manual shifts without a blip keep the old gear until the target engages.
+
+### 2.5 Upshift cut length and the measured load
+
+The dogs only let go once every cylinder has missed, so an upshift cut lasts at least one engine cycle (720 deg), however
+short the cut table says: 60 ms at 2,000 rpm. `gearbox_load` is the mean clutch torque over the *last* engine cycle,
+refreshed every eighth of a cycle. Over fixed back-to-back cycles a short cut could straddle two and leave the dogs held
+by torque that was already gone.
 
 ## 3. Constants (all ESTIMATE unless noted; one-line justification)
 
@@ -117,8 +138,8 @@ model lacked `K` (it charged full clash at zero torque), and adding the derived 
 
 | Case | Mechanism | Result |
 |---|---|---|
-| (a) WOT clutchless downshift, non-QS | wedge + full downshift clash > fork | refuses, clash transient (483 N vs 300 N) |
-| (a2) high-rpm coast, throttle released, clutch out | coast wedge + downshift clash > fork | refuses (399 N vs 300 N) — Yves' exact bug |
+| (a) WOT clutchless downshift, non-QS | exit-dog wedge alone > fork | refuses, silent `held` |
+| (a2) high-rpm coast, throttle released, clutch out | coast wedge + downshift clash > fork | refuses (508 N vs 300 N) — Yves' exact bug |
 | (b) clutch pulled, same moment | clash → 0, through-torque → 0 | engages |
 | (c) matched-rpm blip downshift | slip ≈ 0 → clash ≈ 0 | clean engage (intensity 0.021) |
 | (d) QS bike WOT clutchless upshift | torque cut → K → 0, wedge → 0 | engages 17 ms into cut at 0.00 N·m (emergent) |

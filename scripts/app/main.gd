@@ -4,6 +4,8 @@ extends Node3D
 # between the parts. Physics lives in EngineSim; the drawing in EngineModel and friends;
 # the screen in scripts/ui; the floor in scripts/world.
 
+const BikeFrames := preload("res://scripts/model/bike/frames.gd")
+const BikeSeat := preload("res://scripts/model/bike/seat.gd")
 const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 const THROTTLE_SPEED := 1.0 / 0.3 # full travel per second while held open: 0.3 s closed to wide open, a wrist roll. The
 # plate is mechanically 1:1 with the twist (cable, no servo), so this number models the hand and nothing else. Written as
@@ -29,7 +31,13 @@ const SHIFT_MATCH_RPM := 300.0
 # The throttle clank, recorded from a real grip: the tube hitting its shut stop. Fired when the spring returns the
 # throttle to zero, not when the player eases it shut, and scaled by how far it had been opened (see _play_clank).
 const CLANK_STREAM := preload("res://assets/sfx/throttle_closed_clank.wav")
-const CLANK_GAIN_DB := -8.0 # sits under the engine; the sample itself peaks at -1 dBFS
+# The engine plays on a real scale (EngineSound.FULL_SCALE_PA), so the clank needs its real sound energy: a body
+# stopped dead gives up the kinetic energy of the air it carried, rho V v^2 / 4 for a compact body, and that must radiate
+# (acceleration noise: Richards, Westcott & Jeyapalan, J. Sound Vib. 62, 1979).
+# shortcut: ringing of the stop is left out, add it when a grip has been recorded with a sound level meter.
+const CLANK_GRIP_M3 := PI * 0.015 * 0.015 * 0.12 # 30 mm grip, 120 mm long (BikeCockpit)
+const CLANK_GRIP_MS := 0.015 * PI / 2.0 * THROTTLE_RETURN_SPEED # m/s at the grip's surface, quarter-turn throttle
+const CLANK_SAMPLE_ENERGY := 0.00193 # s, the sample's squared signal summed over time
 const CLANK_MIN_OPEN := 0.12 # a blip this small does not slam the stop
 const CLANK_MIN_RATE := 6.0 # full travel per second: the spring returns at 13.3, an eased close with S at 1.5
 const CLANK_PITCH_JITTER := 0.08 # +-8% so repeats are not identical takes
@@ -54,10 +62,10 @@ const CLANK_PAN_DB := -SpatialFalloff.PAN_LAW_DB
 # Dog-ring rider feedback (t_6fc3d062): a shift request the gearbox physically refused is FELT — the clash of
 # the fork pressing loaded dogs, and a click when the dogs finally take. The events are the gearbox's own
 # (Gearbox.drain_events), the synth is physics lane (scripts/audio/dog_clash_sound.gd); the app only observes.
-# The synth peaks at 0.89 full scale, so a -6 dB voice puts the loudest grind at ~0.45 and an engagement click
-# far under: the mix with engine, exhaust and clank stays clear of the master ceiling (no clipping).
+# The synth peaks at 0.89 full scale; the voice puts that at DOG_PEAK_PA on the engine's own scale.
 const GEAR_EVENT_AUDIO := preload("res://scripts/app/gear_event_audio.gd")
-const DOG_GAIN_DB := -6.0
+const DOG_PEAK_PA := 1.0 # Pa at the default seat for the hardest clash, ESTIMATE: no measured gear clash found
+const DOG_GAIN_DB := 20.0 * log(DOG_PEAK_PA / EngineSound.FULL_SCALE_PA) / log(10.0)
 # Positional like the clank, but from the mainshaft, which sits near the bike's centre: the 1/r reference is the
 # default camera's 11-unit orbit distance, so the tick at the seat is calibrated where the mix is balanced.
 const DOG_UNIT_SIZE := 11.0
@@ -112,6 +120,7 @@ var _rebuild_dirty := false
 var rebuilds_done := 0 # counted so a test can prove the burst collapses
 var _brake_held := false # B is held
 var _sound_on := true # the Sound option in the pause menu
+var _volume_db := 0.0 # Engine volume in the pause menu
 var _clank: AudioStreamPlayer3D
 var _dog: Node3D # the gearbox sound anchor: three one-shot clash/click voices that follow the mainshaft
 var _dog_plays := 0 # how many times a dog sound has fired, for the headless test
@@ -332,6 +341,7 @@ func _ready() -> void:
 	add_child(_blur)
 	_blur.setup(get_viewport(), _orbit.camera)
 	_pause.blur_toggled.connect(_blur.set_enabled) # off by default
+	_pause.volume_changed.connect(_on_volume_changed)
 	_pause.sound_toggled.connect(_on_sound_toggled) # the sound switch lives in Options only
 	_fps = preload("res://scripts/ui/fps_overlay.gd").new()
 	add_child(_fps)
@@ -449,7 +459,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hud.visible = not _hud.visible
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_M:
-			_sound_on = not _sound_on
+			_on_sound_toggled(not _sound_on)
 			_hud.flash("SOUND %s" % ("ON" if _sound_on else "OFF"))
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_R:
@@ -560,6 +570,13 @@ func _update_throttle_clank(delta: float) -> void:
 		_clank_open = 0.0 # opened again mid-return, so nothing hits the stop
 
 
+static func clank_gain_db() -> float:
+	var energy_j := 0.25 * 1.2 * CLANK_GRIP_M3 * CLANK_GRIP_MS * CLANK_GRIP_MS
+	var seat_m := CLANK_UNIT_SIZE * 0.1 # scene units are 100 mm
+	var exposure := energy_j * 1.2 * 343.0 / (4.0 * PI * seat_m * seat_m) # Pa^2 s
+	return 10.0 * log(exposure / (CLANK_SAMPLE_ENERGY * EngineSound.FULL_SCALE_PA * EngineSound.FULL_SCALE_PA)) / log(10.0)
+
+
 # Level follows the energy at the stop. A return spring delivers roughly constant torque, so the speed at the stop goes
 # with the square root of the distance travelled, and the impact level with it: a 20% blip is about half as loud as a
 # full twist, not a fifth. Pitch and level are jittered so a chain of blips does not sound like one take repeated.
@@ -568,7 +585,7 @@ func _play_clank(opening: float) -> void:
 		return
 	var energy := sqrt(clampf(opening, 0.0, 1.0))
 	_clank.pitch_scale = 1.0 + randf_range(-CLANK_PITCH_JITTER, CLANK_PITCH_JITTER)
-	_clank.volume_db = (CLANK_GAIN_DB + CLANK_PAN_DB + linear_to_db(maxf(energy, 0.02))
+	_clank.volume_db = (clank_gain_db() + _volume_db + CLANK_PAN_DB + linear_to_db(maxf(energy, 0.02))
 		+ randf_range(-CLANK_GAIN_JITTER_DB, CLANK_GAIN_JITTER_DB))
 	_clank.play()
 	_clank_plays += 1
@@ -583,14 +600,17 @@ func drain_gear_events() -> void:
 
 # One shot per event, on a free voice, with per-type re-trigger suppression: a held lever re-emits its clash
 # every substep (the latched fork attempt keeps pressing), and the rider must hear one sustained grind, not a
-# machine-gun of copies. The DOGS LOADED toast is the lever-feel cue — observation only, it decides nothing.
+# machine-gun of copies. The toast on a refused shift is the lever-feel cue — observation only, it decides nothing.
 func _play_gear_event(ev: Dictionary) -> void:
 	var type := str(ev.get("type", ""))
 	if _dog_clock - float(_dog_last_heard.get(type, -100.0)) < float(DOG_RETRIGGER_S.get(type, 0.1)):
 		return
 	_dog_last_heard[type] = _dog_clock
-	if type == "clash":
-		_hud.flash("DOGS LOADED: LEVER HELD")
+	# "held" is a loaded slider that has not moved: no contact, no sound. A quickshift passes through it on every shift.
+	if type == "refuse":
+		_hud.flash("DOGS LOADED: SHIFT FAILED" if float(ev.get("f_wedge_n", 0.0)) > float(ev.get("f_avail_n", 0.0)) else "REVS MISMATCHED: SHIFT FAILED")
+	if type == "held":
+		return
 	if _paused or not _sound_on:
 		return
 	for voice in _dog.get_children():
@@ -765,7 +785,10 @@ func _process(delta: float) -> void:
 		if _frame <= 3: _trace("drivetrain updated")
 	_model.set_throttle(_throttle)
 	_model.update_crank(_crank)
-	_model.update_boost(_sim.intake.compressor_speed_rpm, _sim.rpm, delta)
+	var shaft_rpm: float = _sim.intake.compressor_speed_rpm
+	if shaft_rpm <= 0.0 and _sim.intake.boost_ratio > 1.01:
+		shaft_rpm = BoostHardware.DRAWN_RPM_CAP # no shaft model for this turbo; any that makes boost turns far above the drawn cap
+	_model.update_boost(shaft_rpm, _sim.rpm, 0.0 if _paused else delta)
 	# the flame and the spark come from the sim's own burn state, after the crank has placed the pistons
 	_model.update_combustion(_sim.cylinders, delta)
 	if _frame <= 3: _trace("engine model updated")
@@ -773,9 +796,12 @@ func _process(delta: float) -> void:
 	if spec.vehicle_type != "car":
 		var output_wheel_rpm := _sim.speed / EngineSim.tire_radius_m(spec) * 60.0 / TAU
 		_gearbox.advance_transmission(output_wheel_rpm, 0.0 if _paused else delta, _sim.gear.gear, float(_drivetrain._rear_teeth) / _drivetrain._front_teeth, _sim.gearbox_input_omega * 60.0 / TAU, -_model._rotation_direction)
+		if is_instance_valid(_drivetrain._shift_pedal):
+			_gearbox.set_shift_angle(_drivetrain._shift_pedal.rotation.x)
 	_clutch.update(basket_angle, _sim.clutch_engage, _gearbox._mainshaft_angle)
 	_tank.update(_sim.fuel.fraction(), Color(0.2, 0.55, 0.3) if _sim.fuel.kind == "e85" else Color(0.2, 0.4, 0.9))
 	if _frame <= 3: _trace("clutch and tank updated")
+	_sound.pitch_scale = maxf(Engine.time_scale, 0.01) # Tab slows the supply of simulated samples too.
 	_sound.rpm = _sim.rpm
 	_sound.drive.update_from(_sim, spec, _throttle)
 	_sound.compressor_load = _sim.intake.compressor_load if spec.electric_compressor else 0.0
@@ -794,18 +820,13 @@ func _process(delta: float) -> void:
 	# the plume is the engine's own gas: temperature decides the vapour, mixture decides the soot, mass flow scales both
 	_exhaust_fume.update(_sim.exhaust_temp_c() + 273.15, _sim.exhaust_mass_flow(), _sim.o2_lambda(), delta)
 	if _sound_on:
-		_sound.set_conditions(_sim.o2_lambda(), _sim.exhaust_temp_c(), _sim.backpressure_pa())
-		if _sim.uses_pipe_sound():
-			_sound.push_flow(_sim.exhaust.take_flow())
-		else:
-			_sound.push_flow(_sim.take_blowdown())
+		_sound.push_flow(_sim.take_blowdown())
 		_sound.push_intake_flow(_sim.take_intake_flow())
 	else:
-		if _sim.exhaust != null:
-			_sim.exhaust.take_flow()
 		_sim.take_blowdown()
 		_sim.take_intake_flow()
-	var gate_target := 1.0 if _sim.rpm > 1.0 else 0.0
+	# The starter relay closes before the crank begins to turn.
+	var gate_target := 1.0 if _sim.rpm > 1.0 or _sim.last_starter_held else 0.0
 	_sound_gate = move_toward(_sound_gate, gate_target, delta / SOUND_FADE_TIME)
 	if _sound_gate <= 0.0:
 		if not _idle_audio_cleared:
@@ -814,7 +835,7 @@ func _process(delta: float) -> void:
 	else:
 		_idle_audio_cleared = false
 		if _sound_on and not _sound.playing:
-			_sound.play()
+			_sound.start_live()
 	_sound.stream_paused = _paused or not _sound_on or _sound_gate <= 0.0
 	_sound.volume_db = (0.0 if _sound_on else -80.0) + linear_to_db(maxf(_sound_gate, 0.0001))
 	# each backfire pops the exhaust once, and flashes on the dashboard
@@ -822,7 +843,7 @@ func _process(delta: float) -> void:
 		_backfires_heard = _sim.backfire_count
 		_hud.flash("BACKFIRE")
 		_backfire_flame.pop(_sim.last_backfire_j)
-		if not _sim.exhaust_solver:
+		if not _sim.uses_pipe_sound():
 			_sound.backfire(_sim.last_backfire_j)
 	# Dog-ring feedback: drain the gearbox's own engagement events and play them. The queue holds everything
 	# this frame's substeps wrote: the setter's clash on a refused press, tick()'s completion or give-up.
@@ -976,7 +997,8 @@ func _update_shift_request(delta: float) -> void:
 	_shift_time -= delta
 	if _shift_time <= 0.0:
 		_pending_shift = 0
-		_hud.flash("SHIFT BLOCKED: GEARBOX LOADED")
+		if _shift_target < 0: # refused dogs report their own reason when the gearbox attempt expires
+			_hud.flash("SHIFT BLOCKED: GEARBOX LOADED")
 		return
 	var up := _pending_shift > 0
 	var before := _sim.gear.gear
@@ -1010,10 +1032,11 @@ func _update_shift_request(delta: float) -> void:
 	if spec.quickshifter and before > 0 and target > 0:
 		var qs_ratio: float = spec.primary_ratio * float(_sim.gear.gear_ratios[target - 1]) * spec.final_drive
 		var qs_rpm := _sim.speed / EngineSim.tire_radius_m(spec) * qs_ratio * 60.0 / TAU
-		var quick_up := up and _throttle > 0.5 and _sim.rpm >= spec.quickshifter_min_rpm
+		# Any open throttle upshifts, and the system is off while the clutch lever is used (Honda CB1000SP manual).
+		var quick_up := up and not _clutch_held and not clutch_open and _throttle > ECU.IDLE_THROTTLE and _sim.rpm >= spec.quickshifter_min_rpm
 		# A quickshift is clutch-less by definition. With the clutch pulled in the rider is shifting by hand,
 		# and the gear still drops through the ordinary path below, without a cut or a blip.
-		var quick_down := not up and target < before and qs_rpm <= spec.redline_rpm * 1.03 and _sim.clutch_engage > 0.1
+		var quick_down := not up and spec.quickshifter_down and target < before and qs_rpm <= spec.redline_rpm * 1.03 and not _clutch_held and not clutch_open and _sim.rpm > spec.idle_target_rpm
 		if quick_up or quick_down:
 			_sim.gear.gear = target
 			_pending_shift = 0
@@ -1060,11 +1083,11 @@ func _update_shift_request(delta: float) -> void:
 		return
 	_pending_shift = 0
 	# Quickshifter: trigger ignition/fuel cut for clutchless upshift
-	if up and spec.quickshifter and _sim.rpm >= spec.quickshifter_min_rpm and _throttle > 0.5:
+	if up and spec.quickshifter and not _clutch_held and not clutch_open and _sim.rpm >= spec.quickshifter_min_rpm and _throttle > ECU.IDLE_THROTTLE:
 		_sim.ecu.trigger_quickshifter(spec)
 	# A clutch-less drop into a lower gear blips the throttle, the way a quickshifter does. With the clutch
 	# pulled in the rider owns the revs, so the engine is left alone, and neutral into first drops no gear.
-	if not up and spec.quickshifter and before > 0 and target > 0 and target < before and not clutch_open:
+	if not up and spec.quickshifter and spec.quickshifter_down and before > 0 and target > 0 and target < before and not clutch_open:
 		_sim.ecu.trigger_quickshifter_downshift(spec)
 	if target == 0:
 		_hud.flash("NEUTRAL")
@@ -1201,7 +1224,7 @@ func _on_dyno_pressed() -> void:
 	_dyno_view.refresh(_dyno)
 
 
-# Renders the exhaust sound to a WAV file offline at the highest simulation refresh
+# Renders the exhaust sound to a WAV file offline at a fixed simulation rate
 # (physics_dt = 1/3600), ignoring real-time frame caps. The render uses the current
 # engine spec and exhaust layout, so the exported sound matches the live engine.
 func _on_render_pressed() -> void:
@@ -1446,8 +1469,8 @@ func _set_paused(on: bool) -> void:
 
 
 # High: 4x anti-aliasing and shadows. Low: neither, for slower machines.
-func _on_accuracy_changed(index: int) -> void:
-	_sim.physics_dt = 1.0 / PauseMenu.PHYSICS_RATES[index]
+func _on_accuracy_changed(_index: int) -> void:
+	_sim.physics_dt = 1.0 / float(_pause.physics_rate())
 
 
 func _on_quality_changed(index: int) -> void:
@@ -1469,11 +1492,22 @@ func _on_camera_requested(view: String) -> void:
 		_orbit.distance = 11.0
 
 
+# The engine, the clank and the gear clash share one scale, so one volume moves them together.
+func _on_volume_changed(db: float) -> void:
+	_volume_db = db
+	_sound.master_gain = db_to_linear(db)
+	_audio_renderer.volume_db = db
+	for voice in _dog.get_children():
+		voice.volume_db = DOG_GAIN_DB + db
+
+
 func _on_sound_toggled(on: bool) -> void:
 	_sound_on = on
 	_sim.audio_enabled = on
-	if on and _sim._audio_layout != null:
+	if on and not _sim._pipe_feedback() and spec.stroke_type == "four_stroke" and _sim._audio_layout != null:
 		_sim.set_audio_layout(_sim._audio_layout, spec.cylinders)
+	if not on:
+		_sound.clear_pending()
 	_sound.audio_enabled = on
 	_sound.stream_paused = _paused or not on
 
@@ -1485,7 +1519,6 @@ func _on_panel_changed() -> void:
 	var tuned_index: int = _panel._preset_button.selected
 	if _panel.sound_changed() and tuned_index >= 0 and tuned_index < _panel._preset_ids.size():
 		SoundTuning.save(str(_panel._preset_ids[tuned_index]), spec)
-	_sim.exhaust_solver = spec.live_exhaust_physics
 	_shift_sensor.upshift_threshold = spec.quickshifter_sensitivity
 	_shift_sensor.downshift_threshold = spec.quickshifter_sensitivity
 	_sim.fuel.set_capacity(spec.fuel_capacity_l)
@@ -1552,17 +1585,24 @@ func _rebuild_scene() -> void:
 		_tank.set_shell_scene(tank_scene)
 		_tank.set_capacity(spec.fuel_capacity_l)
 		_tank.place(_model.highest_y() + 0.4, (_model.crank_position().z + _model.throttle_position().z) * 0.5)
+		_tank.fit_zx25r(_model.intake_envelope())
 		var engine_bounds := _model.chassis_envelope()
 		var frame_half_width := maxf(0.85, maxf(absf(engine_bounds.position.x), absf(engine_bounds.end.x)) + 0.25)
+		_drivetrain.airbox = _model.intake_envelope()
+		_drivetrain.tank_box = BikeSeat.tank_box(_tank)
+		_drivetrain.tank_paint = BikeSeat.tank_paint(_tank)
+		_drivetrain.engine_boxes = BikeFrames.engine_boxes(_model)
 		_drivetrain.build(Ground.Y, GearboxModel.countershaft_position(_model.crank_position(), spec), _tank.outlet_position(), frame_half_width, spec.abs_hardware(), engine_bounds, spec, selected_id)
 		_build_cell_equipment()
 		if spec.v3r_style:
 			_drivetrain.add_v3r_bodywork(_tank.outlet_position())
 		var primary_x: float = -_model.primary_gear_x() if _drivetrain._chain_x < 0.0 else _model.primary_gear_x()
 		_clutch.build(_model.crank_position(), spec, primary_x)
+		BikeControlLines.build(_drivetrain, _model, _clutch, engine_bounds, spec)
 		_gearbox.build(_model.crank_position(), spec, primary_x, _drivetrain._chain_x, not GearboxModel.CASE_CONFLICTS.has(selected_id))
 		_gearbox.synchronize_primary(_crank, spec.primary_ratio, _model._rotation_direction)
-		_fuel_line.build(_tank.outlet_position(), _model.fuel_feed_positions(), spec.induction)
+		_gearbox.build_shift_linkage(_drivetrain._shift_pedal.position)
+		_fuel_line.build(_tank.feed_position(), _model.fuel_feed_positions(), spec.induction)
 		if has_meta("staged_start"):
 			await get_tree().process_frame
 	if is_car != _car_mode:
@@ -1593,16 +1633,21 @@ func _reroute_exhaust() -> ExhaustLayout:
 			muffler_scene = load(muffler_path) as PackedScene
 	_exhaust.build(layout, muffler_scene)
 	_tail_tip = _tailpipe_tip(layout)
-	# the pipes set the sound, so a layout change of more than a couple of centimetres rebuilds it
+	# Both the pipe response and the outlet velocity depend on cross-section.
 	var path_key := []
 	for pipe in layout.pipes:
-		path_key.append([pipe.kind, pipe.cyl, pipe.feeders, roundi(pipe.length_m() * 1000.0), pipe.loss])
+		path_key.append([pipe.kind, pipe.cyl, pipe.feeders, roundi(pipe.length_m() * 1000.0), roundi(pipe.area_m2() * 1.0e6), pipe.loss])
 	var audio_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [spec.cylinders, spec.displacement_cc, spec.header, spec.fuel, spec.twin_pin_deg, spec.crossplane, str(FiringOrders.for_spec(spec)), spec.intake_centre_deg, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.ignition_offset_deg, str(path_key)]
+	audio_key += "|%s" % spec.stroke_type
+	audio_key += "|%s" % spec.sound_pressure_playback
+	audio_key += "|%s|%s|%s" % [layout.insert_area_m2, layout.sleeve_m, layout.insert_length_m]
+	audio_key += "|%s|%s|%s|%s" % [spec.sequential_start, spec.starter_free_rpm, spec.starter_reduction, spec.starter_segments]
 	if audio_key != _audio_key:
 		_audio_key = audio_key
 		_sim.set_audio_layout(layout, spec.cylinders)
 		_sound.setup(spec, layout) # stops the player, so start it again below
-		_sound.play()
+		if _sound_on and _sound_gate > 0.0:
+			_sound.start_live()
 		_sound.stream_paused = _paused or not _sound_on
 	return layout
 

@@ -241,14 +241,14 @@ func _init() -> void:
 	var parity_ref := AudioStreamPlayer.new()
 	parity_ref.stream = _tone
 	parity_ref.bus = BUS
-	parity_ref.volume_db = _main.CLANK_GAIN_DB
+	parity_ref.volume_db = _main.clank_gain_db()
 	root.add_child(parity_ref)
 	var ref_energy: float = await _measure(parity_ref, TONE_FRAMES)
 	parity_ref.queue_free()
 
 	# The clank is driven below 0 dB, and the ceiling caps volume_db + attenuation together: the model must be
 	# given the actual drive level or it clips away the free-field boost the player really keeps at the seat.
-	var clank_vol: float = _main.CLANK_GAIN_DB + _main.CLANK_PAN_DB
+	var clank_vol: float = _main.clank_gain_db() + _main.CLANK_PAN_DB
 	clank.volume_db = clank_vol
 	var seat := _seat_distance(clank)
 	var seat_energy: float = await _measure(clank, TONE_FRAMES)

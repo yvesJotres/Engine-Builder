@@ -20,7 +20,6 @@ const IDLE_FLOOR := 0.40 # combustion force fraction at closed-throttle idle (id
 const RPM_REF := 1400.0
 const RPM_EXP := 0.6 # combustion-noise amplitude rises with speed (Priede-like); estimate
 const RPM_CAP := 3.0
-const FADE_S := 1.5 # smooth-in after firing, no catch sweep
 const LIMIT := 0.2 # layer contract: nominal peak at the loudest
 
 var _rng := RandomNumberGenerator.new()
@@ -34,9 +33,9 @@ var _lp2 := 0.0
 var _lp3 := 0.0
 var _hp_y := 0.0
 var _hp_x := 0.0
+var _firing := 0.0
 var _comb := 0.0 # combustion envelope state
 var _fire_samples: Array[int] = []
-var _sample_idx := 0
 
 
 func configure(_spec: EngineSpec) -> void:
@@ -66,8 +65,8 @@ func reset() -> void:
 	_lp3 = 0.0
 	_hp_y = 0.0
 	_hp_x = 0.0
+	_firing = 0.0
 	_comb = 0.0
-	_sample_idx = 0
 	_fire_samples.clear()
 
 
@@ -75,6 +74,8 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(frames)
 	if not c.running or c.rpm < 1.0:
+		_firing = 0.0
+		_comb = 0.0
 		_fire_samples.clear()
 		return out
 	# Firing events at combustion TDC (phi = 0 mod 720), placed from the live cylinder phases exactly as the valvetrain
@@ -82,24 +83,29 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 	var fire_rpm := maxf(c.rpm, 200.0)
 	var samples_per_deg := RATE * 60.0 / (fire_rpm * 360.0)
 	_fire_samples.clear()
+	var cycle := 720.0 if c.four_stroke else 360.0
 	for phi in c.cylinder_phase_deg:
-		var to_fire := fposmod(-phi, 720.0)
+		if c.decel_fuel_cut:
+			break
+		var to_fire := fposmod(-phi - c.phase_offset_deg, cycle)
 		var s := int(to_fire * samples_per_deg)
 		while s < frames:
 			_fire_samples.append(s)
-			s += int(720.0 * samples_per_deg)
+			s += maxi(1, int(cycle * samples_per_deg))
 	_fire_samples.sort()
-	var load := clampf(c.load, 0.0, 1.0)
-	var force := IDLE_FLOOR + (1.0 - IDLE_FLOOR) * load
+	var engine_load := clampf(c.engine_load, 0.0, 1.0)
+	var force := IDLE_FLOOR + (1.0 - IDLE_FLOOR) * engine_load
 	var spd := minf(pow(maxf(c.rpm, 1.0) / RPM_REF, RPM_EXP), RPM_CAP)
-	var fade := clampf(c.fire_time / FADE_S, 0.0, 1.0)
-	var level := ANCHOR * force * spd * fade * fade
+	# Only the low orders drive this band. As firing passes the block
+	# cutoff, roll off the excitation with the same three poles.
+	var ratio := c.rpm * c.cylinders * 6.0 / (cycle * F_LP)
+	var level := ANCHOR * force * spd * pow(1.0 + ratio * ratio, -1.5)
+	var target := 0.0 if c.decel_fuel_cut else 1.0
 	var floor_amp := 1.0 - DEPTH
 	var fi := 0
 	var nf := _fire_samples.size()
 	for i in frames:
-		var idx := _sample_idx + i
-		while fi < nf and _fire_samples[fi] <= idx:
+		while fi < nf and _fire_samples[fi] <= i:
 			_comb += 1.0
 			fi += 1
 		_comb *= _decay
@@ -113,7 +119,7 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 		_lp1 += _a_lp * (hp - _lp1)
 		_lp2 += _a_lp * (_lp1 - _lp2)
 		_lp3 += _a_lp * (_lp2 - _lp3)
-		var v := _lp3 * env * level
+		_firing += (1.0 - _decay) * (target - _firing)
+		var v := _lp3 * env * level * _firing
 		out[i] = LIMIT * tanh(v / LIMIT)
-	_sample_idx += frames
 	return out

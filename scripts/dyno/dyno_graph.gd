@@ -224,7 +224,7 @@ func _draw_gear_pulls(plot: Rect2, max_rpm: float, max_torque: float, max_hp: fl
 			draw_polyline(power_line, Color(POWER_COLOUR, 0.35), 1.0, true)
 
 
-func _stroke(points: PackedVector2Array, colour: Color, plot: Rect2) -> void:
+func _stroke(points: PackedVector2Array, colour: Color, _plot: Rect2) -> void:
 	if points.size() < 2:
 		return
 	# F57: line only. The two translucent fills used to blend into olive mud wherever the curves crossed.

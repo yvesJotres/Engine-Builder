@@ -150,5 +150,7 @@ func _run(id: String, vpc: int) -> void:
 			under = bucket3.position.y - (bucket3.mesh as CylinderMesh).height * 0.5
 		else:
 			under = v.stem_length # at closed lift the pad underside plane passes through the stem tip
-		check(absf(under - ret_top) <= 0.0004, label + ": retainer loaded against follower (@crank0 gap=%.4f)" % ((under - ret_top) * 100.0))
+		# a bucket sits on the retainer; a finger presses the bare stem tip, which stands proud of it
+		var proud := 0.0 if v.follower.is_empty() else EngineModel.STEM_PROUD
+		check(absf(under - proud - ret_top) <= 0.0004, label + ": retainer at its height under the follower (@crank0 gap=%.4f)" % ((under - proud - ret_top) * 100.0))
 	model.free()

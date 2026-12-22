@@ -1,6 +1,18 @@
 {
   "display_name": "Kawasaki Ninja H2R (2022)",
   "geometry": {
+    "final_drive_chain_size": 525,
+    "front_sprocket_teeth": 18,
+    "rear_sprocket_teeth": 42,
+    "final_drive_chain_links": 116,
+    "fork_model": "inverted_fork",
+    "fork_tube_mm": 43,
+    "fork_travel_mm": 119,
+    "rake_deg": 25.1,
+    "trail_mm": 108,
+    "clutch_link_model": "clutch_hydraulic",
+    "clutch_release_model": "shaft_arm",
+    "clutch_spring_count": 6,
     "cylinders": 4,
     "displacement_cc": 998.0,
     "bore_mm": 76.0,
@@ -45,6 +57,9 @@
     "header_primary_mm": 44.0,
     "runner_length_m": 0.125,
     "intake_valve_mm": 32.0,
+    "intake_port_throat_mm2": 1217.0,
+    "intake_port_loss_k": 0.7,
+    "port_geometry_basis": "Estimate, same method as honda_cbr1000rrr_sp: two throats of 0.87 x the 32 mm intake valve head (27.8 mm each, 1217 mm2; Blair), loss coefficient 0.7 for a shaped production port (press kit p.7: the intake ports are polished). The preset had neither value and used the small-engine defaults (981.7 mm2, K 1.5).",
     "exhaust_valve_mm": 28.0,
     "intake_centre_deg": 465.0,
     "intake_duration_deg": 250.0,
@@ -54,6 +69,10 @@
     "exhaust_lift_mm": 9.0
   },
   "drivetrain": {
+    "frame_style": "trellis",
+    "swingarm_style": "single_sided",
+    "rear_suspension": "frame_rocker",
+    "electrical_load_w": 220.0,
     "redline_rpm": 14000.0,
     "speed_limit_enabled": false,
     "idle_target_rpm": 1300.0,
@@ -96,15 +115,10 @@
     "electric_compressor": false,
     "mechanical_blower": true,
     "supercharger_type": "centrifugal",
-    "supercharger_drive_ratio": 8.0,
-    "supercharger_high_drive_ratio": 10.0,
-    "supercharger_shift_rpm": 6000.0,
-    "supercharger_blades": 9,
-    "compressor_power_w": 10000.0,
-    "compressor_battery_wh": 0.0,
-    "compressor_charge_w": 0.0,
+    "supercharger_drive_ratio": 9.2,
     "boost_spool_time": 0.3,
-    "boost_spool_time": 0.3
+    "supercharger_rated_rpm": 128800.0,
+    "supercharger_blades": 12
   },
   "ecu": {
     "binary_path": ""
@@ -113,6 +127,6 @@
     "year": 2022,
     "region": "World",
     "source": "Kawasaki official specs + Wikipedia + Motorcycle.com first ride + Cycle World test",
-    "notes": "H2R track-only variant. 998cc inline-4 with Kawasaki-designed centrifugal supercharger (two-speed drive). Bore x stroke 76.0 x 55.0mm = 998cc. Compression 8.3:1 (lower than H2's 8.5:1 for higher boost). Supercharger: centrifugal, two-speed drive, up to 2.4x atmospheric pressure (1.4 bar gauge). No intercooler (supercharger efficiency). Claimed 326hp @ 14,000rpm, 156Nm @ 12,500rpm. Ram-air at 330km/h adds ~10-15hp. Redline 14,000rpm. 6-speed close-ratio. 4-1 titanium exhaust. Single-sided swingarm. KYB AOS-II front fork with steering damper. Brembo Stylema monoblock calipers, 330mm discs. Rear: single-sided swingarm, 190/65 R17 slick. Weight 215.9kg wet. Fuel 17L. Track-only: no lights, mirrors, ABS. Rake 25.1deg, trail 110mm. Wheelbase 1450mm. 17L fuel. Ve_scale 1.15 accounts for supercharger volumetric efficiency. Boost: mechanical centrifugal supercharger (NOT electric_compressor), max 2.4x atmospheric. Two-speed supercharger drive. Ram-air at 330km/h adds ~10-15hp. No ABS, no mirrors, no lights - track only."
+    "notes": "H2R track-only variant. 998cc inline-4 with Kawasaki-designed centrifugal supercharger (single 9.2x drive). Bore x stroke 76.0 x 55.0mm = 998cc. Compression 8.3:1 (lower than H2's 8.5:1 for higher boost). Supercharger (Kawasaki 2015 press kit, p.4): 69mm impeller, six blades at the tip and 12 at the base, one gear train of 1.15x step gear and 8x planetary = 9.2x crank speed, almost 130,000rpm at about 14,000rpm (128,800rpm used as the rated speed), up to 2.4x atmospheric pressure. Assumed: the 2.4x is reached at that rated speed; no boost-against-rpm curve is published. No intercooler (supercharger efficiency). Kawasaki Australia 2024 spec sheet: 228 kW (310 PS) @ 14,000rpm, 240 kW (326 PS) with ram air, 165 Nm @ 12,500rpm (Wikipedia gives 156 Nm). Ram-air at 330km/h adds ~10-15hp. Redline 14,000rpm. 6-speed close-ratio. 4-1 titanium exhaust. Single-sided swingarm. KYB AOS-II front fork with steering damper. Brembo Stylema monoblock calipers, 330mm discs. Rear: single-sided swingarm, 190/65 R17 slick. Weight 215.9kg wet. Fuel 17L. Track-only: no lights, mirrors, ABS. Rake 25.1deg, trail 110mm. Wheelbase 1450mm. 17L fuel. Ve_scale 1.15 accounts for supercharger volumetric efficiency. Boost: mechanical centrifugal supercharger (NOT electric_compressor), max 2.4x atmospheric. Ram-air at 330km/h adds ~10-15hp. No ABS, no mirrors, no lights - track only."
   }
 }
