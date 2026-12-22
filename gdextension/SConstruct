@@ -9,6 +9,7 @@ env.Append(CPPPATH=["src/", "include/"])
 sources = [
     "src/register_types.cpp",
     "src/cylinder_kernel.cpp",
+    "src/step_loop.cpp",
     "src/engine_sim_clock.cpp",
     "src/exhaust_gas.cpp",
     "src/intake_model.cpp",

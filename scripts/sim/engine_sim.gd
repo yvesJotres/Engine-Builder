@@ -542,7 +542,86 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		# The gas grid runs whenever the pipe carries the sound, with or without pressure feedback, so the pipe carries and burns the unlit charge in both
 		# (its hot wall lights it, ExhaustGas). An older native library has no unlit-charge model: the older backfire rule applies.
 		var pipe_burns := propagate and exhaust.has_method("mark_unlit")
-		for _j in sub:
+		# Nothing below changes between the sub-steps or between cylinders, so it is worked out once per step, not per cylinder.
+		# The limiter cuts FUEL, and only fuel: _fuel_charge() returns before injecting, so a cut cycle has no
+		# fuel to leave unlit. Cutting the spark as well does not make the cut cleaner - intake.limiter_cut is a
+		# per-frame flag and a cycle spans several frames, so a charge fuelled just before the cut gets its spark
+		# pulled mid-cycle and pops the exhaust on every cycle of the stop (311 pops in 40 s, measured).
+		var overrun := ecu.overrun() # a closed-throttle decel, above the cut's rpm and below its load
+		# The limiter cuts FUEL, unless the bike is set up to cut the spark instead (limiter_spark_cut): then the fuel keeps
+		# coming and the unlit charge bangs, which is what a rev bomb is. One or the other, never both.
+		var limiter := intake.limiter_cut
+		var cut := (limiter and not spec.limiter_spark_cut) or overrun
+		# The overrun (decel) cut takes the fuel only, for the same reason. The quickshifter is the one that
+		# intentionally cuts the spark after fuelling: that unlit charge is the pop we want.
+		var spark_cut := qs_cut or (limiter and spec.limiter_spark_cut)
+		# Power mode lambda multiplier
+		var mode_lambda := target_lambda * ecu.get_power_mode_lambda_mult()
+		# The same sub-steps in C++ (StepLoop) when nothing here needs the script between them; the loop below is its reference.
+		var script_subs := sub
+		if use_native_loop and _has_step_loop and cylinders.size() >= NATIVE_LOOP_MIN_CYLINDERS and pipe_active and pipe_burns and not backfire_log_enabled and cylinders.all(func(cc: Cylinder) -> bool: return cc.can_run_native()):
+			script_subs = 0
+			var bypass_before := intake.bypass_area
+			var bypass := EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * idle_air
+			var states: Array = []
+			var cfgs: Array = []
+			var icurves: Array = []
+			var ecurves: Array = []
+			var port_temps := PackedFloat64Array()
+			for cc: Cylinder in cylinders:
+				cc.flow_step_deg = flow_step
+				cc.pack_native()
+				states.append(cc._st)
+				cfgs.append(cc._cfg)
+				icurves.append(cc._icurve)
+				ecurves.append(cc._ecurve)
+				port_temps.append(cc.port_gas_temp)
+			var dphi := omega * sub_h * 180.0 / PI
+			var out: Dictionary = ClassDB.class_call_static("StepLoop", "run", {
+				"exhaust": exhaust, "intake": intake, "states": states, "cfgs": cfgs, "icurves": icurves, "ecurves": ecurves,
+				"port_gas_temp": port_temps, "sub": sub, "sub_h": sub_h, "dphi": dphi, "ign": ign, "intake_temp": intake_temp,
+				"afr": fuel.afr, "lhv": fuel.lhv, "mode_lambda": mode_lambda, "p0": Cylinder.P0, "flow_step": flow_step,
+				"running": running, "spark_cut": spark_cut, "cut": cut, "pipe_active": pipe_active, "itb": itb, "coupled": coupled,
+				"record_audio": audio_enabled, "use_airbox": use_airbox, "rpm": rpm, "throttle": calibrated_throttle,
+				"ride_speed": speed if cell_mass_kg <= 0.0 else 0.0, "bypass_area": bypass, "turbine_gauge": turbine_gauge_pa,
+				"backpressure_gauge": backpressure_gauge_pa, "enthalpy_zero": Cylinder.PIPE_ENTHALPY_ZERO,
+				"throttle_count": spec.throttle_count, "tank_kg": fuel.mass_kg, "last_total_drawn": _last_total_drawn,
+				"carb_air": _carb_air_kg_s, "unlit_kg_total": unlit_kg_total, "unlit_j_total": unlit_j_total})
+			states = out.states
+			for ci in cylinders.size():
+				var cc: Cylinder = cylinders[ci]
+				cc._st = states[ci]
+				cc.unpack_native()
+				cc.exhaust_z = cc._st[Cylinder.S_EXHAUST_Z]
+				cc.port_gas_temp = out.port_gas_temp[ci]
+				if coupled:
+					cc.node_supply = cc._st[Cylinder.S_NODE_SUPPLY]
+					cc.node_plate_area = cc._st[Cylinder.S_NODE_PLATE_AREA]
+					cc.node_bypass_area = cc._st[Cylinder.S_NODE_BYPASS_AREA]
+			gas = out.gas
+			fuel.mass_kg = out.tank_kg
+			_last_total_drawn = out.last_total_drawn
+			_carb_air_kg_s = out.carb_air
+			unlit_kg_total = out.unlit_kg_total
+			unlit_j_total = out.unlit_j_total
+			if itb:
+				_drawn_each = out.drawn_each
+			if coupled:
+				_plate_mass = out.plate_mass
+				_bypass_mass = out.bypass_mass
+				_node_p = out.node_p
+			for j in sub:
+				backfire_log_t += sub_h
+				step_deg += absf(dphi)
+				_note_pipe_burn(out.burned[j], sub_h)
+				if use_airbox:
+					var demand: float = out.audio_flow[j] * Cylinder.R * Cylinder.T0 / Cylinder.P0
+					_emit_intake(_airbox_sound.advance(demand, sub_h) / spec.cylinders, sub_h)
+				elif audio_enabled:
+					var rho := maxf(out.audio_pressure[j] / (Cylinder.R * maxf(intake_temp, 200.0)), 0.2)
+					var area := bypass_before if j == 0 and not coupled else bypass
+					_emit_intake((out.audio_flow[j] / rho) / spec.cylinders * intake_mouth_coupling(spec, calibrated_throttle, area), sub_h)
+		for _j in script_subs:
 			backfire_log_t += sub_h # instrumentation clock (t_19310ef6): one float add, feeds nothing back
 			var dphi := omega * sub_h * 180.0 / PI
 			step_deg += absf(dphi)
@@ -584,20 +663,6 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 					p_ex = exhaust.port_incident(ci)
 					c.exhaust_z = exhaust.port_impedance(ci)
 					t_ex = exhaust.port_temperature(ci)
-				# The limiter cuts FUEL, and only fuel: _fuel_charge() returns before injecting, so a cut cycle has no
-				# fuel to leave unlit. Cutting the spark as well does not make the cut cleaner - intake.limiter_cut is a
-				# per-frame flag and a cycle spans several frames, so a charge fuelled just before the cut gets its spark
-				# pulled mid-cycle and pops the exhaust on every cycle of the stop (311 pops in 40 s, measured).
-				var overrun := ecu.overrun() # a closed-throttle decel, above the cut's rpm and below its load
-				# The limiter cuts FUEL, unless the bike is set up to cut the spark instead (limiter_spark_cut): then the fuel keeps
-				# coming and the unlit charge bangs, which is what a rev bomb is. One or the other, never both.
-				var limiter := intake.limiter_cut
-				var cut := (limiter and not spec.limiter_spark_cut) or overrun
-				# The overrun (decel) cut takes the fuel only, for the same reason. The quickshifter is the one that
-				# intentionally cuts the spark after fuelling: that unlit charge is the pop we want.
-				var spark_cut := qs_cut or (limiter and spec.limiter_spark_cut)
-				# Power mode lambda multiplier
-				var mode_lambda := target_lambda * ecu.get_power_mode_lambda_mult()
 				# a shared manifold gives every cylinder the same pressure; with a throttle body each its own, the one behind its own butterfly
 				var pm: float = intake.node_pressure(ci) if itb else intake.pressure
 				var res := c.advance(dphi, sub_h, pm, intake_temp, ign, running, fuel, mode_lambda, running and not spark_cut, cut, p_ex, t_ex)
@@ -1018,6 +1083,11 @@ func uses_pipe_sound() -> bool:
 	return _pipe_feedback() or (exhaust != null and _audio_layout != null and not monitor_ports)
 
 
+const NATIVE_LOOP_MIN_CYLINDERS := 4 # below this, packing the states into the loop costs more than it saves (singles 10% slower at 2400 Hz)
+static var use_native_loop := true # tests switch this off to compare the C++ sub-step loop with the script one
+static var _has_step_loop := ClassDB.class_exists("StepLoop") # an older library has none: the script loop runs
+
+
 func _pipe_feedback() -> bool:
 	return exhaust != null and not cylinders.is_empty() and ((exhaust_solver and _audio_layout != null and _pipe_answers) or cylinders[0] is TwoStrokeCylinder)
 
@@ -1105,8 +1175,10 @@ func _emit_intake(volume_flow: float, dt: float) -> void:
 	var filtered := _nyquist_notch(volume_flow, _intake_x1, _intake_y1)
 	_intake_x1 = volume_flow
 	_intake_y1 = filtered
+	var at := _intake_flow.size()
+	_intake_flow.resize(at + count) # one growth instead of an append per audio sample
 	for i in count:
-		_intake_flow.append(lerpf(_intake_last, filtered, float(i + 1) / float(count)))
+		_intake_flow[at + i] = lerpf(_intake_last, filtered, float(i + 1) / float(count))
 	_intake_last = filtered
 
 

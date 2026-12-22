@@ -540,6 +540,8 @@ static var native_available := ClassDB.class_exists("CylinderKernel")
 static var _native_config_size: int = int(ClassDB.class_call_static("CylinderKernel", "config_size")) if native_available else 0
 static var _native_state_size: int = int(ClassDB.class_call_static("CylinderKernel", "state_size")) if native_available else 0
 static var use_native := true # tests switch this to compare the two paths
+# asked once: this runs for every cylinder on every sub-step
+static var _native_has_ramps := native_available and ClassDB.class_has_method("CylinderKernel", "supports_smooth_seat_ramps")
 const S_TANK_MASS := 43
 const S_OUT_TORQUE := 44
 const S_OUT_DRAWN := 45
@@ -727,8 +729,8 @@ func _ccv_mean_stretch(sigma: float, b: float, spark: float) -> float:
 	return clampf(0.5 * kappa * sigma * sigma, 0.0, CCV_STRETCH_MAX)
 
 
-func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firing: bool,
-		tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool, p_ex: float, t_ex: float) -> Vector2:
+# The script state into the kernel's arrays; the tank mass is the caller's. Shared by the one-call path and StepLoop.
+func pack_native() -> void:
 	if _cfg_dirty:
 		_build_native_config()
 	if _cfg.size() > 27: # a library built before the wall temperature was packed has a shorter configuration
@@ -788,7 +790,6 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_st[S_IVC_T] = _ivc_t
 	_st[S_RESIDUAL_TEMP] = _residual_temp
 	_st[42] = last_residual_fraction
-	_st[S_TANK_MASS] = tank.mass_kg
 	_st[S_FILM_KG] = film_kg
 	_st[S_NODE_P] = node_p
 	_st[S_NODE_SUPPLY] = node_supply
@@ -803,8 +804,9 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_st[S_LEFT_AIR] = _left_air
 	_st[S_LEFT_FUEL] = _left_fuel
 	_st[S_EXHAUST_Z] = exhaust_z
-	_st = CylinderKernel.advance(_st, _cfg, _icurve, _ecurve, dphi, dt, pm, tm, ign_phi, firing, tank.afr, tank.lhv, lambda,
-		spark, limiter_cut, p_ex, t_ex, flow_step_deg)
+
+
+func unpack_native() -> void:
 	phi = _st[0]
 	film_kg = _st[S_FILM_KG]
 	mass = _st[1]
@@ -855,7 +857,6 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_ivc_t = _st[S_IVC_T]
 	_residual_temp = _st[S_RESIDUAL_TEMP]
 	last_residual_fraction = _st[42]
-	tank.mass_kg = _st[S_TANK_MASS]
 	node_p = _st[S_NODE_P]
 	node_plate_mass = _st[S_NODE_PLATE_MASS]
 	node_bypass_mass = _st[S_NODE_BYPASS_MASS]
@@ -867,7 +868,21 @@ func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: floa
 	_burn_scale = _st[S_BURN_SCALE]
 	_left_air = _st[S_LEFT_AIR]
 	_left_fuel = _st[S_LEFT_FUEL]
+
+
+func _advance_native(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firing: bool,
+		tank: FuelTank, lambda: float, spark: bool, limiter_cut: bool, p_ex: float, t_ex: float) -> Vector2:
+	pack_native()
+	_st[S_TANK_MASS] = tank.mass_kg
+	_st = CylinderKernel.advance(_st, _cfg, _icurve, _ecurve, dphi, dt, pm, tm, ign_phi, firing, tank.afr, tank.lhv, lambda,
+		spark, limiter_cut, p_ex, t_ex, flow_step_deg)
+	unpack_native()
+	tank.mass_kg = _st[S_TANK_MASS]
 	return Vector2(_st[S_OUT_TORQUE], _st[S_OUT_DRAWN])
+
+
+func can_run_native() -> bool:
+	return native_available and use_native and intake_wave == null and _native_has_ramps and (runner_area == RUNNER_AREA or _native_config_size >= 27) and (wall_temp_k == WALL_TEMP or _native_config_size >= 28) and ((port_throat_area == INTAKE_PORT_AREA and port_loss_k == RUNNER_LOSS) or _native_config_size >= 30) and (node_volume <= 0.0 or (_native_config_size >= 31 and _native_state_size >= 150)) and (ccv_gain <= 0.0 or (_native_config_size >= 32 and _native_state_size >= 153))
 
 
 func advance(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firing: bool,
@@ -875,7 +890,7 @@ func advance(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firin
 		p_ex: float = P0, t_ex: float = T0) -> Vector2:
 	# Older app libraries ignore the appended runner area. Use the matching script
 	# solver for non-legacy runners until that platform's native library is rebuilt.
-	if native_available and use_native and intake_wave == null and ClassDB.class_has_method("CylinderKernel", "supports_smooth_seat_ramps") and (runner_area == RUNNER_AREA or _native_config_size >= 27) and (wall_temp_k == WALL_TEMP or _native_config_size >= 28) and ((port_throat_area == INTAKE_PORT_AREA and port_loss_k == RUNNER_LOSS) or _native_config_size >= 30) and (node_volume <= 0.0 or (_native_config_size >= 31 and _native_state_size >= 150)) and (ccv_gain <= 0.0 or (_native_config_size >= 32 and _native_state_size >= 153)):
+	if can_run_native():
 		return _advance_native(dphi, dt, pm, tm, ign_phi, firing, tank, lambda, spark, limiter_cut, p_ex, t_ex)
 	if _native_bins: # back from the native path: take the bins out of the state array
 		for i in EXHAUST_FLOW_BINS:

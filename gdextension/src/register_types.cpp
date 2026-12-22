@@ -13,6 +13,7 @@
 #include "gearbox_native.h"
 #include "intake_native.h"
 #include "physics_misc_native.h"
+#include "step_loop.h"
 #include "two_stroke_kernel.h"
 
 using namespace godot;
@@ -31,6 +32,7 @@ void initialize_engine_sim_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(GearboxNative);
 	GDREGISTER_CLASS(IntakeNative);
 	GDREGISTER_CLASS(PhysicsMiscNative);
+	GDREGISTER_CLASS(StepLoop);
 	GDREGISTER_CLASS(EcuNative);
 	GDREGISTER_CLASS(TwoStrokeKernel);
 }

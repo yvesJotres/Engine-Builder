@@ -22,13 +22,10 @@ add_subdirectory(godot-cpp)
 if(MSVC)
     string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 endif()
-if(MSVC)
-    set_source_files_properties(src/audio_convolver.cpp src/exhaust_gas.cpp PROPERTIES COMPILE_OPTIONS "/O2;/Ob2")
-endif()
-
 add_library(engine_sim SHARED
     src/register_types.cpp
     src/cylinder_kernel.cpp
+    src/step_loop.cpp
     src/engine_sim_clock.cpp
     # plain C++ physics (no Godot types)
     src/exhaust_gas.cpp
@@ -56,6 +53,12 @@ add_library(engine_sim SHARED
     src/two_stroke_kernel.cpp
     src/audio_convolver.cpp
 )
+
+# Every file of ours is optimised, Debug too: the editor loads the Debug DLL, and /Od made the cylinder kernel several times slower.
+if(MSVC)
+    get_target_property(ENGINE_SIM_SOURCES engine_sim SOURCES)
+    set_source_files_properties(${ENGINE_SIM_SOURCES} PROPERTIES COMPILE_OPTIONS "/O2;/Ob2")
+endif()
 
 target_include_directories(engine_sim PRIVATE src include)
 target_link_libraries(engine_sim PRIVATE godot::cpp)

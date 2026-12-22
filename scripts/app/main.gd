@@ -77,8 +77,9 @@ const DOG_RETRIGGER_S := {"clash": 0.30, "refuse": 0.16, "engage": 0.10}
 
 var spec := EngineSpec.new()
 var _sim := EngineSim.new()
-# Prototype, off by default: with `-- --sim-thread` the step runs on a worker while the frame is drawn, one frame behind.
-var _sim_threaded := OS.get_cmdline_user_args().has("--sim-thread")
+# The step runs on a worker while the frame is drawn, one frame behind; `-- --no-sim-thread` turns it off. Off headless,
+# where nothing is drawn and tests expect _process to step the sim, and on phones until it has been tried on one.
+var _sim_threaded := DisplayServer.get_name() != "headless" and not OS.has_feature("mobile") and not OS.get_cmdline_user_args().has("--no-sim-thread")
 var _sim_job := Callable()
 var _sim_task := -1
 var _blur: MotionBlur
