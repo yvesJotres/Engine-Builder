@@ -187,8 +187,8 @@ The envelope therefore supports 2–5 valves *geometrically/acoustically*, 2+2 *
 | velocity_stack_length_mm | `:255` | 10–200 (`stack_length`) | — | not in presets | 70 |
 | manifold_volume_scale | `:83` | — | — | not in presets | 1 |
 | intake_area_scale | `:75` | — | — | 1.2, 2.0 | 1 |
-| intake_port_throat_mm2 | `:258` | — | — | 1256 (one preset) | 0 → 981.7 **ESTIMATE** |
-| intake_port_loss_k | `:259` | — | — | 0.7 (one preset) | 0 → 1.5 **ESTIMATE** |
+| intake_port_throat_mm2 | `:258` | — | — | 1256 (one preset) | older native libraries only |
+| intake_port_loss_k | `:259` | — | — | 0.7 (one preset) | 0 → 1.5 **ESTIMATE**, lumped runner only |
 | valve_cd | `:257` | — | — | 0.75, 0.82 | 0.7 **ESTIMATE** |
 | ve_scale | `:218` | — | — | 0.73–1.25 | 1.0 |
 | idle_air_scale | `:244` | — | 0.05–2.0 | 0.3, 0.7, 1 | 1 |

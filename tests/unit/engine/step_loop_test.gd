@@ -34,6 +34,7 @@ func _run(bike: String, hz: int, native: bool) -> PackedByteArray:
 	for i in 200:
 		# start, full throttle, closed-throttle overrun
 		var throttle := 0.0 if i < 60 or i >= 160 else 1.0
+		sim.speed = 60.0 # moving, so ram air reaches the intake
 		sim.step(1.0 / 60.0, spec, throttle, true, i < 50, false, false, 1.0)
 		var row: Array = [sim.rpm, sim.torque, sim.fuel.mass_kg, sim.unlit_j_total, sim.backfire_count, sim.intake.pressure]
 		for c in sim.cylinders:

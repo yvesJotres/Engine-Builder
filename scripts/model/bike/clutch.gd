@@ -162,7 +162,7 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	var friction_out := mean_radius + FACE_HALF_WIDTH
 	var friction_in := mean_radius - FACE_HALF_WIDTH
 	var friction_ring := _ring_mesh(friction_out, friction_in, FRICTION_THICKNESS)
-	var steel_ring := _ring_mesh(friction_out - 0.03, HUB_RADIUS + 0.016, STEEL_THICKNESS)
+	var steel_ring := _ring_mesh(friction_out - 0.03, HUB_RADIUS + 0.004, STEEL_THICKNESS) # the hub splines (to HUB_RADIUS + 0.012) drive it
 	for i in FRICTION_PLATES:
 		var u := FIRST_PLATE_U + shift + i * PACK_PITCH
 		_add_mesh(_basket, friction_ring, cork, _out * u, "FrictionPlate%d" % (i + 1))
@@ -170,10 +170,10 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 			var tab_angle := TAU * (k + 0.5) / FINGERS
 			var tab := MeshInstance3D.new()
 			var tab_shape := BoxMesh.new()
-			tab_shape.size = Vector3(FRICTION_THICKNESS, 0.03, LUG_WIDTH)
+			tab_shape.size = Vector3(FRICTION_THICKNESS, 0.06, LUG_WIDTH) # out into the slot, or the fingers cannot drive it
 			tab.mesh = tab_shape
 			tab.material_override = cork
-			tab.position = Vector3(_out * u, cos(tab_angle) * (friction_out + 0.012), sin(tab_angle) * (friction_out + 0.012))
+			tab.position = Vector3(_out * u, cos(tab_angle) * (friction_out + 0.027), sin(tab_angle) * (friction_out + 0.027))
 			tab.rotation.x = tab_angle
 			_basket.add_child(tab)
 		_add_mesh(_inner, steel_ring, steel, _out * (u + PACK_PITCH * 0.5), "SteelPlate%d" % (i + 1))

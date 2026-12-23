@@ -39,3 +39,11 @@ the spring. The model keeps its existing head height, so the match is approximat
 - Follower type not confirmed for ZX-25R, CBR150R, MC22, MC14, V3R900 and the W16. They stay drawn as buckets.
 - The M276 probably has roller fingers with hydraulic lash adjusters (secondary sources only). It stays drawn as buckets.
 - The finger eye is smaller than in the photographs, because the estimated pivot sits close to the cam nose.
+
+## Desmo rocker-to-rocker knock (sound only, 2026-12-23)
+- `desmo_play_mm` (V4 preset: 0.28) is opener + closer clearance, taken from a Panigale 1199 forum post
+  (https://www.ducatisportingclub.com/showthread.php?t=380261: intake 0.10-0.15 + 0.13-0.18, exhaust 0.15-0.20 + 0.08-0.13 mm).
+  Not an OEM figure and not the V4's; other desmo pages give less (http://ducatimeccanica.com/desmo_valves.html).
+- Model: at each acceleration reversal above checking lift the valve crosses that play in free flight (gas load, oil, friction left out),
+  about 2 m/s at 11000 rpm against 5.9 m/s at seating. Not compared with a recording.
+- Seen on the way: the cam model's fitted seat ramps have their own acceleration reversals near the seat.

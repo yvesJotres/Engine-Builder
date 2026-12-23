@@ -26,8 +26,8 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 
 | preset | pipes | total length | primary | collector | catalyst | canister | outlet |
 |---|---|---|---|---|---|---|---|
-| ducati_panigale_v4 | 11 | 3214 mm | 40.0 | 50.0 | 64.0 | 110.0 | 56.0 |
-| harley_sportster_883 | 12 | 2483 mm | 44.5 | 44.5 | 64.0 | 110.0 | 56.0 |
+| ducati_panigale_v4 | 11 | 1932 mm | 40.0 | 56.6 | 64.0 | 64.0 | 56.0 |
+| harley_sportster_883 | 10 | 2126 mm | 44.5 | 44.5 | 90.0 | 90.0 | 56.0 |
 | honda_cbr1000rrr_sp | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
 | honda_cbr150r | 5 | 1350 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
 | honda_cbr150r_k45r | 5 | 1350 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
@@ -36,7 +36,7 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 | honda_cbr250rr_mc14 | 11 | 2822 mm | 24.0 | 30.0 | 64.0 | 110.0 | 56.0 |
 | honda_cbr250rr_sp_qs | 7 | 1815 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
 | honda_trx520 | 5 | 1532 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
-| honda_v3r900 | 8 | 3031 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
+| honda_v3r900 | 8 | 3214 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
 | kawasaki_h2r | 9 | 3338 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_ninja_150rr | 4 | 1000 mm | — | — | — | — | — |
 | kawasaki_ninja_300 | 7 | 1914 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |

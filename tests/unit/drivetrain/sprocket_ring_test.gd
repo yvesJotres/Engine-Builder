@@ -26,7 +26,8 @@ func _init() -> void:
 		var arm := sprocket.get_node("CarrierArm%d" % i) as MeshInstance3D
 		var distance := Vector2(bolt.position.y, bolt.position.z).length()
 		var arm_outer := Vector2(arm.position.y, arm.position.z).length() + (arm.mesh as BoxMesh).size.y * 0.5
-		assert(absf(distance - arm_outer) < 0.0001)
+		var nut := sprocket.get_node("SprocketNut%d" % i) as MeshInstance3D
+		assert(absf(distance + (nut.mesh as CylinderMesh).top_radius - arm_outer) < 0.0001) # the arm carries the whole nut face
 		assert(bolt.position.x + (bolt.mesh as CylinderMesh).height * 0.5 > 0.04)
 
 	await process_frame

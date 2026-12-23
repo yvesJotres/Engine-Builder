@@ -98,9 +98,15 @@ func _check_route(id: String, spec: EngineSpec, layout: ExhaustLayout, dt: Drive
 	var body := layout.pipes[-2]
 	var tail := layout.pipes[-1]
 	check(body.kind == "muffler" and tail.kind == "tail", "%s: final silencer and outlet" % id)
-	# A V has no room for a low chamber: its rear headers drop behind the swingarm pivot and join rearward, which
+	if ExhaustLayout.box_silencer(spec):
+		check(not body.box.is_empty() and body.pts[-1].z > dt.rear_axle.z + dt._rear_tire_radius, "%s: box silencer ahead of the rear wheel" % id)
+		check(tail.pts[-1].x < 0.0, "%s: outlet on the right" % id)
+		for pipe in layout.pipes:
+			for k in pipe.box.size():
+				check(pipe.pts[k].y - pipe.box[k].y > Ground.Y + 1.0, "%s: box silencer clears the road" % id)
+	# Any other V has no room for a low chamber: its rear headers drop behind the swingarm pivot and join rearward, which
 	# leaves too little length ahead of the tyre, so it keeps a side can whatever the route says.
-	if spec.exhaust_route == "underbody" and spec.layout != "V":
+	elif spec.exhaust_route == "underbody" and spec.layout != "V":
 		var upstream := layout.pipes[body.feeders[0]]
 		if spec.underbody_joint == "integrated" and spec.catalytic_converter:
 			check(upstream.kind == "catalyst" and upstream.pts[-1].is_equal_approx(body.pts[0])

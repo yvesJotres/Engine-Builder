@@ -322,6 +322,7 @@ func _draw_dial() -> void:
 	var rw := _text_w(rs, 28, 600) + 5 + _text_w("RPM", 15)
 	_text(Vector2(150 - rw * 0.5, 216), rs, 28, TEXT, HORIZONTAL_ALIGNMENT_LEFT, 600)
 	_text(Vector2(150 - rw * 0.5 + _text_w(rs, 28, 600) + 5, 216), "RPM", 15, MUTED)
+	_oil_text(Vector2(150, 190), 13)
 	_text(Vector2(150, 232), "×1000", 13, MUTED, HORIZONTAL_ALIGNMENT_CENTER) # F39: the face legend, 0-16 vs "9 000 RPM"; nit 6: 13 px, readable
 	draw_rect(Rect2(4, 242, 292, 74), INK00)
 	draw_rect(Rect2(4, 242, 292, 74), LINE, false, 1.0)
@@ -336,6 +337,11 @@ func _draw_dial() -> void:
 	_text(Vector2(292, 258), "F", 11, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_fuel_bar(Rect2(232, 266, 60, 12))
 	_info_row(150, 338, 16)
+
+
+func _oil_text(pos: Vector2, fs: int) -> void:
+	var col := KILL_TEXT if oil_c >= OIL_KILL_C else (WARN if oil_c >= OIL_WARN_C else MUTED)
+	_text(pos, "OIL %d °C" % roundi(oil_c), fs, col, HORIZONTAL_ALIGNMENT_CENTER, 600)
 
 
 # F45: a real fuel gauge: 12 px tall, an EDGE-bordered track you can see, quarter ticks, amber at low.
@@ -373,6 +379,7 @@ func _draw_bar() -> void:
 	_text(Vector2(230, 180), "RPM", 13, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(392, 158), str(roundi(speed_kmh)), 40, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 600)
 	_text(Vector2(392, 180), "KM/H", 13, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	_oil_text(Vector2(230, 202), 13)
 	_info_row(200, 226, 16)
 
 
@@ -411,6 +418,7 @@ func _draw_compact() -> void:
 	_text(Vector2(118, 146), "KM/H", 12, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(242, 112), _numeric_rpm(), 30, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 600)
 	_text(Vector2(242, 146), "RPM", 12, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	_oil_text(Vector2(118, 84), 12)
 	_info_row(123, 170, 13)
 
 

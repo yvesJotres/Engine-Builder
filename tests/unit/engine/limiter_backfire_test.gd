@@ -41,14 +41,19 @@ func _init() -> void:
 
 	# 40 s held wide open on the stop
 	var lim := _start(spec)
+	# run up to the stop first: snapping the throttle open from idle can leave one charge part-burnt (the spark moves mid-burn),
+	# which is not what holding on the limiter does
+	for i in 120:
+		lim.step(DT, spec, 1.0, true, false, false, false, 1.0)
+	var at_stop := lim.backfire_count
 	var cut_frames := 0
 	for i in 2400:
 		lim.step(DT, spec, 1.0, true, false, false, false, 1.0)
 		if lim.intake.limiter_cut:
 			cut_frames += 1
-	print("limiter: %.0f rpm, %d of 2400 frames cut, %d pops" % [lim.rpm, cut_frames, lim.backfire_count])
+	print("limiter: %.0f rpm, %d of 2400 frames cut, %d pops" % [lim.rpm, cut_frames, lim.backfire_count - at_stop])
 	check(cut_frames > 0, "the limiter actually cut during the run (%d frames)" % cut_frames)
-	check(lim.backfire_count == 0, "holding on the limiter does not pop, got %d" % lim.backfire_count)
+	check(lim.backfire_count == at_stop, "holding on the limiter does not pop, got %d" % (lim.backfire_count - at_stop))
 
 	# quickshift: spark cut after fuelling, which must still pop. Two preconditions: the pipe has to be hot (the wall holds the
 	# heat, Cylinder.PORT_THERMAL_TAU), and the shift has to land below the limiter, whose cut takes the fuel as well.

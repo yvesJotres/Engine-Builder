@@ -14,10 +14,13 @@ const CV_BURNT := 960.0 # J/(kg·K), combustion products (gamma about 1.3), esti
 const P0 := 101325.0 # atmosphere, Pa
 const T0 := 300.0 # intake and ambient temperature, K
 const CD_VALVE := 0.7 # reference discharge coefficient: valve_cd is scaled against it, so the default preset flow is unchanged
-# Discharge coefficient against lift-to-diameter ratio L/D: low at small lift, rising to the knee (SAE 820154; SAE 962527). Values from those sources, not fitted.
-const CD_CURVE_LOW := 0.30 # Cd at L/D 0
-const CD_CURVE_KNEE := 0.42 # Cd at the knee, from the published figure near L/D 0.25
-const LD_KNEE := 0.25
+# Flow of a pair of poppet valves, port included: effective area over the total SEAT area of the valves, at lift / seat diameter in
+# steps of 1 mm on a 33.7 mm seat. Bench measurement of a four-valve head, mean of its two rigs: El-Adawy et al., Alexandria Engineering
+# Journal 56 (2017) 727-736, fig 5. The 1 to 3 mm points read more than the open 45 deg seat gap, pi L cos45 (33.7 + L/2) mm2, can
+# pass (15, 9 and 3%), so they are held at that gap. Measured on intake valves; used for the exhaust too, for want of an exhaust curve.
+const VALVE_FLOW := [0.0, 0.0852, 0.1728, 0.2630, 0.35, 0.42, 0.48, 0.525, 0.5625, 0.5775]
+const VALVE_FLOW_STEP := 1.0 / 33.7
+const SEAT_OF_HEAD := 0.87 # ESTIMATE for a bike with no published seat size, not a value to tune. FIA forms: MT-07 0.87 and 0.81, R6 intake 0.89
 const COMBUSTION_EFFICIENCY := 0.95 # estimate
 const MISFIRE_LAMBDA := 1.35 # too lean to light: fuel is not injected at all
 const GAS_FUEL_MISFIRE := 24.0 # gas/fuel ratio (trapped gas incl. residual over fuel) where partial burning starts, warm engine. Shayler et al., SAE 2000-01-1208. Above it the fuel is injected but stays unlit
@@ -54,7 +57,6 @@ const EXHAUST_PORT_AREA := 2.0 * PI * 0.0105 * 0.0105 # m², estimate
 const RUNNER_AREA := 6.6e-4 # m², runner cross-section, 29 mm bore, estimate
 const RUNNER_LENGTH := 0.25 # m, throttle body to valve, estimate
 const RUNNER_LOSS := 1.5 # dynamic-pressure loss coefficient of the runner, estimate
-const PORT_SOLVE_STEPS := 8 # false-position steps of the port loss and valve flow solve (port_valve_flow)
 # J/kg between the two enthalpy zeros: GasProperties counts from 300 K, the pipe's constant-gamma gas from 0 K.
 const PIPE_ENTHALPY_ZERO := (ExhaustGas.GAMMA * ExhaustGas.R / (ExhaustGas.GAMMA - 1.0) - GasProperties.R) * GasProperties.T_MIN
 const MAX_FLOW_DT := 2.5e-4 # s, longest port step, the port volume is stiff against the valve flow
@@ -84,12 +86,14 @@ var exhaust_open := EXHAUST_OPEN
 var exhaust_close := EXHAUST_CLOSE
 var intake_lift := INTAKE_LIFT
 var exhaust_lift := EXHAUST_LIFT
+var intake_seat_d := INTAKE_VALVE_D * SEAT_OF_HEAD # m, what the flow goes through; the head is wider
+var exhaust_seat_d := EXHAUST_VALVE_D * SEAT_OF_HEAD
 var intake_valve_d := INTAKE_VALVE_D
 var exhaust_valve_d := EXHAUST_VALVE_D
 var runner_length := RUNNER_LENGTH
 var runner_area := RUNNER_AREA
-var port_throat_area := INTAKE_PORT_AREA # m2, total intake port throat of this cylinder; set_cams takes it from the spec
-var port_loss_k := RUNNER_LOSS # dynamic-pressure loss coefficient of the port passage; set_cams takes it from the spec
+var port_throat_area := INTAKE_PORT_AREA # m2. Read only by native libraries older than 2026-12-23: VALVE_FLOW already holds the port
+var port_loss_k := RUNNER_LOSS # loss of the lumped runner; older native libraries also charge it at the valve
 # ITB node (t_ca171b48): when node_volume > 0 the runner's upstream boundary is this cylinder's own throttle-body
 # node, coupled implicitly with the runner+port inside the fine substep so the node conserves mass at any throttle.
 var node_volume := 0.0 # m3, butterfly-to-runner gas volume; 0 = shared manifold (no node); set_cams takes it from the spec
@@ -133,7 +137,14 @@ var burn_energy_left := 0.0 # J still to release in this cycle
 var burn_energy := 0.0 # J released by the charge in this cycle, total
 var port_p := P0 # Pa, gas pressure at the intake valve
 var runner_q := 0.0 # kg/s, flow along the runner toward the cylinder
-var intake_wave: IntakeRunnerGas = null # opt-in 1D runner (GDScript only, prototype): replaces the lumped runner and port when set
+var intake_wave: IntakeRunnerGas = null # a runner set by a diagnostic or test: replaces the model's own and forces the script path
+# The intake runner as a 1D column of air (IntakeRunnerGas): its pressure waves fill the cylinder, which the lumped runner and port cannot.
+# set_cams turns it on; setup() alone keeps the lumped model. Off (tests) or with a native library that lacks it, the lumped model runs.
+const RUNNER_CELL_M := 0.02 # 5 to 20 mm cells give the same pull within 0.3 % peak power (docs 06, 6.10); 20 costs under half of 10
+const RUNNER_MAX_CELLS := 64 # the native state holds this many
+static var use_runner_1d := true
+var runner_cells := 0 # 0: lumped runner and port
+var _runner: IntakeRunnerGas = null # the script path's runner, built on first use
 var exhaust_temp := 300.0 # K, the gas temperature when the exhaust valve last opened: the exhaust temperature sensor
 var peak_temp := 300.0 # K, the hottest gas in the current cycle so far
 var last_peak_temp := 300.0 # K, the hottest gas in the last complete cycle: the chamber temperature sensor reads it
@@ -150,6 +161,7 @@ var _back_temp := T0 # K, its temperature: it returns hot, not at the manifold's
 # K, the gas this cylinder last pushed into its exhaust port. Last out is first back in, so a reversed flow brings it back at this heat.
 # shortcut: no heat lost to the port wall while it waits; the pipe solver (exhaust_solver) carries that loss.
 var port_gas_temp := T0
+var _new_air := 0.0 # kg of this cycle's intake air in the cylinder: what overlap let in is air, not leftover gas
 var _residual_kg := 0.0 # kg of burnt gas left in the cylinder when the exhaust valve closed
 var _residual_temp := T0 # K, that gas's temperature when the exhaust valve closed: it is hot, not fresh charge
 var _overlap_out := 0.0 # kg pushed back out the intake while the exhaust valve was still open; it is burnt gas, not fresh air
@@ -205,8 +217,18 @@ func setup(bore_mm: float, stroke_mm: float, compression_ratio: float, recip: fl
 	node_p = P0
 	if intake_wave != null:
 		intake_wave.reset(P0, T0)
+	_runner = null
+	if _st.size() > S_PIPE_CELLS:
+		_st[S_PIPE_CELLS] = 0.0
 	_exhaust_flow_cycle.resize(EXHAUST_FLOW_BINS)
 	_exhaust_flow_cycle.fill(0.0)
+
+
+# Cells of the 1D runner for this length, 0 when the lumped model is to run.
+static func runner_cells_of(length: float) -> int:
+	if not use_runner_1d or not native_available or _native_config_size < 33: # no native runner (or an older library): the script path is too slow to run live
+		return 0
+	return clampi(roundi(length / RUNNER_CELL_M), 2, RUNNER_MAX_CELLS)
 
 
 # Intake runner cross-section, m²: the preset's equivalent bore, or the legacy 29 mm tube when it sets none. The physics
@@ -225,8 +247,15 @@ func set_cams(spec: EngineSpec) -> void:
 	exhaust_lift = spec.exhaust_lift_mm * 0.001
 	intake_valve_d = spec.intake_valve_mm * 0.001
 	exhaust_valve_d = spec.exhaust_valve_mm * 0.001
+	intake_seat_d = spec.intake_seat_mm * 0.001 if spec.intake_seat_mm > 0.0 else intake_valve_d * SEAT_OF_HEAD
+	exhaust_seat_d = spec.exhaust_seat_mm * 0.001 if spec.exhaust_seat_mm > 0.0 else exhaust_valve_d * SEAT_OF_HEAD
 	runner_length = spec.runner_length_m
 	runner_area = runner_area_of(spec)
+	# only a measured bore makes a pipe: with the placeholder area the 1D runner would choke a big cylinder
+	runner_cells = runner_cells_of(runner_length) if spec.runner_bore_mm > 0.0 else 0
+	_runner = null
+	if _st.size() > S_PIPE_CELLS:
+		_st[S_PIPE_CELLS] = 0.0 # the native pipe restarts too
 	wall_heat_scale = spec.wall_heat_scale
 	
 	# Cam profile parameters
@@ -411,51 +440,6 @@ static func _subsonic(area: float, p_up: float, t_up: float, p_down: float) -> f
 	return k * sqrt(2.0 * G / (G - 1.0) * (pow(pr, 2.0 / G) - pow(pr, (G + 1.0) / G)))
 
 
-# Signed mass flow, kg/s, from the intake port into the cylinder through the port passage and the valve in series.
-# The passage loses K dynamic heads of the gas moving through it: dp = K·½·rho·v² with v = m/(rho·A), so
-# dp = K·m²/(2·rho·A²) (minor-loss relation, docs/engine_physics/06 section 6.6). It opposes the flow in either
-# direction: the valve sees port_p - dp going in and port_p + dp coming back. rho is the gas in the passage, near port
-# pressure: manifold air going in, cylinder gas coming back.
-# Loss and flow are solved together, so nothing is carried from the last step. The unknown is w = m²: the loss is
-# c·w and the valve flow squared falls almost in proportion to the pressure difference left, so
-# g(w) = w - flow(port_p -/+ c·w)² is close to a straight line and false position (Illinois) converges in a few steps.
-# The root lies between zero and the smaller of the loss-free flow and the flow whose loss uses up the whole
-# pressure difference. PORT_SOLVE_STEPS = 8 leaves a residual below 1e-9 of the flow over forward, reverse,
-# near-equal and choked states (tests/unit/engine/intake_port_loss_test.gd).
-static func port_valve_flow(area: float, upstream_port_pa: float, tm: float, p_cyl: float, t_cyl: float, throat: float = INTAKE_PORT_AREA, loss_k: float = RUNNER_LOSS) -> float:
-	var m0 := mass_flow(area, upstream_port_pa, tm, p_cyl, t_cyl)
-	if m0 == 0.0:
-		return 0.0
-	var s := 1.0 if m0 > 0.0 else -1.0
-	var c := s * loss_k * R * (tm if m0 > 0.0 else t_cyl) / (2.0 * upstream_port_pa * throat * throat)
-	var lo := 0.0
-	var glo := -m0 * m0
-	var hi := minf(m0 * m0, (upstream_port_pa - p_cyl) / c)
-	var f := s * mass_flow(area, upstream_port_pa - c * hi, tm, p_cyl, t_cyl)
-	var ghi := hi - f * absf(f)
-	var x := hi
-	var side := 0
-	for _i in PORT_SOLVE_STEPS:
-		x = hi - ghi * (hi - lo) / (ghi - glo)
-		f = s * mass_flow(area, upstream_port_pa - c * x, tm, p_cyl, t_cyl)
-		var gx := x - f * absf(f)
-		if gx == 0.0:
-			break
-		if gx > 0.0:
-			hi = x
-			ghi = gx
-			if side == 1:
-				glo *= 0.5
-			side = 1
-		else:
-			lo = x
-			glo = gx
-			if side == -1:
-				ghi *= 0.5
-			side = -1
-	return s * sqrt(x)
-
-
 # Crank degrees per step stay coarse. A wide-open valve on a small chamber needs a shorter step than that:
 # one long step can empty it, and the next step draws the exhaust back in. That reversal is a whistle.
 func _flow_steps(dphi: float, dt: float, pm: float, tm: float, p_ex: float, t_ex: float) -> int:
@@ -572,7 +556,9 @@ const S_BURN_SCALE := 155 # this charge's burn length over the wide-open burn le
 const S_EXHAUST_Z := 156 # pressure the exhaust pipe answers each kg/s with, Pa s/kg
 const S_LEFT_AIR := 157 # share of the gas left in the cylinder that is unburnt air
 const S_LEFT_FUEL := 158 # share of it that is unburnt fuel
-const STATE_SIZE := 159
+const STATE_SIZE := 352
+const S_NEW_AIR_KG := 47
+const S_PIPE_CELLS := 159 # cells of the 1D runner held in the state; 0 restarts it at the manifold's pressure
 # CCV model: sigma(burn duration) = gain * x_residual * (S_L_ref / S_L). Cyclic dispersion in a SI engine is
 # dominated by the early flame kernel, which is most sensitive to the residual fraction near the plug and to
 # the laminar flame speed (slow burn => more dispersion). S_L is the existing Metghalchi-Keck model; S_L_ref
@@ -633,7 +619,8 @@ func _build_native_config() -> void:
 	_cfg = PackedFloat64Array([bore, piston_area, stroke, swept, clearance, recip_kg, rod_ratio, intake_open, intake_close,
 		exhaust_open, exhaust_close, intake_lift, exhaust_lift, intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale,
 		valve_cd, float(_intake_profile), float(_exhaust_profile), _intake_open_ramp, _intake_close_ramp, _exhaust_open_ramp,
-		_exhaust_close_ramp, _intake_duration_050, _exhaust_duration_050, runner_area, wall_temp_k, port_throat_area, port_loss_k, node_volume, ccv_gain])
+		_exhaust_close_ramp, _intake_duration_050, _exhaust_duration_050, runner_area, wall_temp_k, port_throat_area, port_loss_k, node_volume, ccv_gain,
+		float(runner_cells), intake_seat_d, exhaust_seat_d]) # a library older than these two flows on the head size
 	_icurve = _flatten_curve(_intake_lift_curve)
 	_ecurve = _flatten_curve(_exhaust_lift_curve)
 	_cfg_dirty = false
@@ -760,6 +747,7 @@ func pack_native() -> void:
 	_st[S_UNLIT_KG] = unlit_charge_kg
 	_st[S_UNLIT_J] = unlit_heat_j
 	_st[16] = _residual_kg
+	_st[S_NEW_AIR_KG] = _new_air
 	_st[17] = _overlap_out
 	_st[18] = _burnt
 	_st[19] = wall_loss_j
@@ -827,6 +815,7 @@ func unpack_native() -> void:
 	unlit_charge_kg = _st[S_UNLIT_KG]
 	unlit_heat_j = _st[S_UNLIT_J]
 	_residual_kg = _st[16]
+	_new_air = _st[S_NEW_AIR_KG]
 	_overlap_out = _st[17]
 	_burnt = _st[18]
 	wall_loss_j = _st[19]
@@ -899,11 +888,11 @@ func advance(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, firin
 	return _advance_gd(dphi, dt, pm, tm, ign_phi, firing, tank, lambda, spark, limiter_cut, p_ex, t_ex)
 
 
-# Discharge coefficient at this lift, scaled by the preset's valve_cd. Flat above the knee.
-# shortcut: flat above L/D 0.25; SAE 820154 says Cd falls at high lift, upgrade when a measured curve is available
-static func discharge_cd(lift: float, d: float) -> float:
-	var ld := lift / maxf(d, 1e-6)
-	return lerpf(CD_CURVE_LOW, CD_CURVE_KNEE, clampf(ld / LD_KNEE, 0.0, 1.0))
+# Effective flow area of a pair of valves over their seat area, at this lift and seat diameter. Held at the last measured point above it.
+static func flow_coefficient(lift: float, d: float) -> float:
+	var x := clampf(lift / maxf(d, 1e-6) / VALVE_FLOW_STEP, 0.0, float(VALVE_FLOW.size() - 1))
+	var i := mini(int(x), VALVE_FLOW.size() - 2)
+	return lerpf(VALVE_FLOW[i], VALVE_FLOW[i + 1], x - i)
 
 
 # Woschni (1967) gas-side heat transfer coefficient, W/(m²·K), from this step's state (Heywood, SI form).
@@ -946,6 +935,25 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 	var previous_volume := volume(phi)
 	var ex_mass := 0.0
 	var ex_energy := 0.0
+	var wave := intake_wave
+	if wave == null and runner_cells > 0:
+		if _runner == null:
+			_runner = IntakeRunnerGas.new(runner_length, runner_area, runner_length / runner_cells)
+		wave = _runner
+	# an individual throttle: the runner draws from the body's own volume, which the plate and bypass fill, one pipe step at a time
+	var feed := Callable()
+	if wave != null and node_volume > 0.0:
+		feed = func(h: float, m_runner: float) -> float:
+			var pn := node_p
+			var fp0 := _node_flow(node_plate_area, node_supply, pn, tm)
+			var fb0 := _node_flow(node_bypass_area, node_supply, pn, tm)
+			var sp := (_node_flow(node_plate_area, node_supply, pn + NODE_FLOW_PROBE_PA, tm) - fp0) / NODE_FLOW_PROBE_PA
+			var sb := (_node_flow(node_bypass_area, node_supply, pn + NODE_FLOW_PROBE_PA, tm) - fb0) / NODE_FLOW_PROBE_PA
+			var cn := R * tm / node_volume * h
+			node_p = (pn + cn * (fp0 + fb0 - (sp + sb) * pn - m_runner)) / (1.0 - cn * (sp + sb))
+			node_plate_mass += (fp0 + sp * (node_p - pn)) * h
+			node_bypass_mass += (fb0 + sb * (node_p - pn)) * h
+			return node_p
 	for i in steps:
 		var p0 := phi
 		var p1 := phi + sd
@@ -964,13 +972,15 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		var intake_lift_now := _lift(p0, intake_open, intake_close, intake_lift,
 			_intake_profile, _intake_lift_curve, _intake_flat_frac,
 			_intake_open_ramp, _intake_close_ramp, _intake_duration_050)
-		# gas through the intake port loses its dynamic pressure, in or out, solved together with the valve flow (port_valve_flow)
-		var a_in := minf(2.0 * PI * intake_valve_d * intake_lift_now, 0.5 * PI * intake_valve_d * intake_valve_d) * valve_cd * discharge_cd(intake_lift_now, intake_valve_d) / (CD_VALVE * CD_VALVE)
+		var a_in := 0.5 * PI * intake_seat_d * intake_seat_d * valve_cd * flow_coefficient(intake_lift_now, intake_seat_d) / (CD_VALVE * CD_VALVE)
 		var m_in := 0.0
-		if intake_wave != null:
-			m_in = intake_wave.advance(sdt, pm, tm, func(pp: float, tt: float) -> float: return port_valve_flow(a_in, pp, tt, pressure, temp, port_throat_area, port_loss_k))
+		var runner_in := 0.0 # kg the runner took in at its open end this step
+		if wave != null:
+			var before := wave.bellmouth_kg
+			m_in = wave.advance(sdt, node_p if feed.is_valid() else pm, tm, func(pp: float, tt: float, rise: float) -> float: return mass_flow(a_in, pp, tt, pressure + rise, temp), temp, feed, previous_volume)
+			runner_in = wave.bellmouth_kg - before
 		else:
-			m_in = port_valve_flow(a_in, port_p, _back_temp if _back_kg > 0.0 else tm, pressure, temp, port_throat_area, port_loss_k) * sdt
+			m_in = mass_flow(a_in, port_p, _back_temp if _back_kg > 0.0 else tm, pressure, temp) * sdt
 		var exhaust_lift_now := _lift(p0, exhaust_open, exhaust_close, exhaust_lift,
 				_exhaust_profile, _exhaust_lift_curve, _exhaust_flat_frac,
 				_exhaust_open_ramp, _exhaust_close_ramp, _exhaust_duration_050)
@@ -983,9 +993,9 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			_overlap_out -= m_in
 			_back_temp = (_back_temp * _back_kg - temp * m_in) / (_back_kg - m_in)
 			_back_kg -= m_in
-		if intake_wave != null:
-			port_p = intake_wave.valve_pressure()
-			runner_q = intake_wave.inflow_kg_s
+		if wave != null:
+			port_p = wave.valve_pressure()
+			runner_q = wave.inflow_kg_s
 		else:
 			var air_a := runner_area / runner_length * sdt
 			var port_c := R * tm / (runner_area * runner_length) # the runner's own gas volume A*L: resonance f = a/(2 pi L); valve pocket not included
@@ -1019,7 +1029,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			var dp := (port_c * sdt * runner_q + k * (pb - port_p - drag) - port_c * m_port) / (1.0 + k)
 			runner_q += air_a * (pb - port_p - drag - dp)
 			port_p = clampf(port_p + dp, 1000.0, 3.0 * P0)
-		var m_out := piped_flow(minf(2.0 * PI * exhaust_valve_d * exhaust_lift_now, 0.5 * PI * exhaust_valve_d * exhaust_valve_d) * valve_cd * discharge_cd(exhaust_lift_now, exhaust_valve_d) / (CD_VALVE * CD_VALVE), pressure, temp, p_ex, t_ex, exhaust_z) * sdt
+		var m_out := piped_flow(0.5 * PI * exhaust_seat_d * exhaust_seat_d * valve_cd * flow_coefficient(exhaust_lift_now, exhaust_seat_d) / (CD_VALVE * CD_VALVE), pressure, temp, p_ex, t_ex, exhaust_z) * sdt
 		if sdt > 0.0 and is_finite(p0) and is_finite(p1):
 			# Boundedness (t_70e61aba), twin of cylinder_kernel.cpp: a window covering >= 720 deg writes every
 			# bin the same flow, so a single fill is the EXACT final state of the walk (>= BINS+1 consecutive
@@ -1046,6 +1056,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 
 		# exhaust valve closes: what is left in the cylinder is burnt gas from the last cycle, not fresh air
 		if _crossed(p0, p1, exhaust_open):
+			_new_air = 0.0 # here, not at intake opening: without overlap the exhaust closes first, on the old charge
 			var unburnt := _quench(tank)
 			_left_air = last_fresh_kg * unburnt / maxf(mass, 1.0e-12)
 			_left_fuel = fuel_unburnt_kg / maxf(mass, 1.0e-12)
@@ -1075,7 +1086,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		if _fired and _crossed(p0, p1, exhaust_open):
 			exhaust_temp = temp # the exhaust temperature sensor reads burnt gas as the exhaust valve opens, held through a limiter cut
 		if _crossed(p0, p1, exhaust_close):
-			_residual_kg = mass
+			_residual_kg = mass - _new_air
 			# the gas left at exhaust closing is burnt products, not air, and it is hot: carry its temperature
 			_residual_temp = temp
 			_overlap_out = _back_kg # what came back before now is inside _residual_kg already
@@ -1117,10 +1128,17 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		# charge has burned (GasProperties), and u is the INTEGRAL of cv: a charge at 2,000 K holds more energy than
 		# cv·T with air's cold cv says, which is what the constant-cv version was missing.
 		var h_in := GasProperties.h(_burnt, tm if m_in >= 0.0 else temp) * m_in
-		if m_in > 0.0 and _back_kg > 0.0: # last out, first back in
+		if wave != null:
+			# the runner carries its own temperature, the hot gas pushed back into it included: take what left the pipe at what it left with
+			var in_kg := wave.taken_in_kg
+			var t_in := wave.taken_in_kg_k / in_kg if in_kg > 0.0 else tm
+			h_in = GasProperties.h(_burnt, t_in) * in_kg + GasProperties.h(_burnt, temp) * (m_in - in_kg)
+			_back_kg -= clampf(m_in, 0.0, _back_kg)
+		elif m_in > 0.0 and _back_kg > 0.0: # last out, first back in
 			var returned := minf(m_in, _back_kg)
 			h_in += (GasProperties.h(_burnt, _back_temp) - GasProperties.h(_burnt, tm)) * returned
 			_back_kg -= returned
+			_new_air -= returned # burnt gas coming back, not air
 		enthalpy_in_j += h_in # running totals, for the energy balance check
 		var h_ex := GasProperties.h(_burnt, temp if m_out >= 0.0 else t_ex) * m_out
 		enthalpy_out_j += h_ex
@@ -1142,6 +1160,8 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 			var f := new_mass * GasProperties.u(_burnt, t_new) - source_energy + 0.5 * old_pressure * dv + new_mass * half_dv_r * t_new
 			var slope := new_mass * GasProperties.cv(_burnt, t_new) + new_mass * half_dv_r
 			t_new = clampf(t_new - f / maxf(slope, 1e-6), 200.0, 4000.0)
+		# what leaves takes the cylinder's own mix with it (perfect mixing)
+		_new_air = clampf(_new_air + maxf(m_in, 0.0) - _new_air / maxf(mass, 1.0e-12) * (maxf(m_out, 0.0) + maxf(-m_in, 0.0)), 0.0, new_mass)
 		mass = new_mass
 		temp = t_new
 		_u = mass * GasProperties.u(_burnt, temp)
@@ -1174,7 +1194,7 @@ func _advance_gd(dphi: float, dt: float, pm: float, tm: float, ign_phi: float, f
 		var accel_term := cos(phi_r) + cos(2.0 * phi_r) / rod_ratio
 		work += -recip_kg * crank_r * crank_r * w * w * accel_term * sin(phi_r) * dtheta
 		theta += dtheta
-		drawn += runner_q * sdt
+		drawn += runner_in if wave != null else runner_q * sdt
 		phi = p1
 		previous_volume = next_volume
 	exhaust_mdot = ex_mass / dt if dt > 0.0 else 0.0

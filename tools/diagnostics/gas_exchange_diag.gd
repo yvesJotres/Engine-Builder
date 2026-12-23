@@ -126,7 +126,7 @@ func _init() -> void:
 						p_ex_b = sim.exhaust.port_pressure(0)
 						t_ex_b = sim.exhaust.port_temperature(0)
 					if p_ex_b > c0.pressure:
-						var a_ex := minf(2.0 * PI * c0.exhaust_valve_d * ex_lift, 0.5 * PI * c0.exhaust_valve_d * c0.exhaust_valve_d) * c0.valve_cd * Cylinder.discharge_cd(ex_lift, c0.exhaust_valve_d) / (Cylinder.CD_VALVE * Cylinder.CD_VALVE)
+						var a_ex := 0.5 * PI * c0.exhaust_valve_d * c0.exhaust_valve_d * c0.valve_cd * Cylinder.flow_coefficient(ex_lift, c0.exhaust_valve_d) / (Cylinder.CD_VALVE * Cylinder.CD_VALVE)
 						exback_acc += Cylinder.mass_flow(a_ex, p_ex_b, t_ex_b, c0.pressure, c0.temp) * dt
 				if phi_prev >= 0.0 and c0.phi < phi_prev - 360.0:
 					exback_cycles += 1

@@ -26,6 +26,8 @@ struct ExhaustPipe {
 
     float pack_m = 0.0f;             // radius of the case round a perforated core packed with glass fibre, m; 0 for a plain tube
 
+    std::vector<float> bend_k;       // dynamic heads lost turning at each point (ExhaustLayout.Pipe.bend_k); empty for none
+
     double length_m(double scene_per_m) const;
     double area_m2(double scene_per_m) const;
 };
@@ -122,6 +124,7 @@ private:
     std::vector<float> _fm, _fu, _fe, _fs, _fq; // mass, momentum, energy and unlit charge through each face, per second
     std::vector<float> _open;                // area of the faces inside a pipe, m2; 0 at pipe ends, whose flow the boundaries set
     std::vector<float> _inv_v, _inv_dx, _cone; // 1 / cell volume (0 in a spare cell), 1 / length, and area gain / volume
+    std::vector<float> _skin, _turn;         // the parts of _rough: wall friction, and bends at high Reynolds number
     std::vector<float> _rough, _laminar;     // drag per m/s in a tube; drag times density in a catalyst channel
     std::vector<double> _face_a;             // area of each cell's right face, m2 (the pipe's own end area at its last cell)
     std::vector<double> _mouth_a;            // area of each pipe's upstream end, m2

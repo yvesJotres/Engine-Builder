@@ -209,7 +209,7 @@ Wideband logs must note intake air temperature, barometric pressure and coolant 
 
 Closed:
 
-- **Cd curve against lift-to-diameter** — closed. `Cylinder.discharge_cd()` (`cylinder.gd`, `cylinder_kernel.cpp`) runs 0.30 at zero lift up to 0.42 at L/D 0.25, inside the published 0.3–0.45 band (`engine_physics/06`). The sim also scales it by each preset's `valve_cd`. Above L/D 0.25 it is flat; SAE 820154 has Cd falling there, so a measured curve is still the upgrade.
+- **Valve flow against lift-to-diameter** — closed. `Cylinder.flow_coefficient()` (`cylinder.gd`, `cylinder_kernel.cpp`) is a published bench curve of a four-valve head, port included (`engine_physics/06`, 6.3), scaled by each preset's `valve_cd`. An exhaust-valve curve is still missing.
 - **Friction pressure and piston-speed term** — closed. The four-stroke path uses the Chen–Flynn form from Reitz (2018): constant 0.25 bar + 0.005 bar per bar of peak cylinder pressure + 0.1 bar per m/s of mean piston speed (`engine_sim.gd`, `REITZ_*`). The two-stroke path still uses a simpler friction model.
 - **SAE J1349 correction** — closed. The dyno uses the researched form, CF = 1.18 (990/p_dry) √(T/298) − 0.18, rather than a plain pressure ratio (`engine_physics/11`).
 

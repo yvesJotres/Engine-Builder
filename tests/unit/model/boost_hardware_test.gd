@@ -37,6 +37,14 @@ func _init() -> void:
 	var tw := turbo.get_node("turbine_wheel") as Node3D
 	check(absf((tw.get_node("hub") as MeshInstance3D).mesh.get_aabb().size.y - 0.60) < 0.01, "turbine wheel diameter, expected 0.60 (60 mm)")
 	check(_count(tw, "blade_") == BoostHardware.TURBINE_BLADES, "turbine blade count")
+	# each scroll is carried by the centre housing: the back plate starts inside it and ends at the scroll's inner edge
+	var core := (turbo.get_node("centre_housing") as MeshInstance3D).mesh as CylinderMesh
+	for side in [["compressor", 0.76], ["turbine", 0.60]]:
+		var plate := turbo.get_node_or_null(side[0] + "_backplate") as MeshInstance3D
+		check(plate != null and turbo.get_node_or_null(side[0] + "_shroud/shroud") != null, "%s back plate and blade wall" % side[0])
+		if plate != null:
+			var box := plate.mesh.get_aabb()
+			check(box.size.y * 0.5 >= side[1] * 0.53 - 0.001 and box.position.x < core.height * 0.5 and box.end.x > -core.height * 0.5, "%s back plate joins the centre housing to the scroll" % side[0])
 
 	# volute: the tube radius at angle phi is rho_max sqrt(phi / 2 pi), so the area is linear in phi
 	var vol := BoostHardware.make_volute(0.4, 0.2, 0.0, StandardMaterial3D.new())

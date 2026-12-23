@@ -1,7 +1,7 @@
 class_name ControlPanel
 extends CanvasLayer
 const ABS_AVAILABLE := true # wheel-slip physics exists: scripts/sim/wheel.gd and scripts/sim/abs_controller.gd
-const TRACTION_AVAILABLE := false # traction control still has no physics behind it
+const TRACTION_AVAILABLE := true # physics: EngineSim._update_traction_control
 # The camera views, in the order their buttons appear. One list, so a key or the pad can cycle exactly what the panel
 # offers instead of a second copy drifting out of step.
 const CAMERA_VIEWS := ["Vehicle", "Engine"]
@@ -10,12 +10,15 @@ const CAMERA_VIEWS := ["Vehicle", "Engine"]
 # tuning), followed by validation warnings. Changes are reported through signals; main.gd applies them to the simulation.
 # Each section holds one label and one value per row, so the panel does not crowd the screen.
 
+const PartsFilter := preload("res://scripts/ui/panel/parts_filter.gd")
+
 signal changed
 signal refuel_pressed
 signal kill_switch_changed(killed: bool)
 signal starter_changed(held: bool)
 signal camera_requested(view: String)
 signal engine_cover_changed(assembled: bool)
+signal parts_changed # read hidden_parts
 signal dyno_pressed
 signal render_pressed
 
@@ -40,12 +43,16 @@ var bank_angle := 90.0
 var vehicle_kg := 215.0 # not on screen, set by the preset
 var primary_ratio := 3.26 # gearbox values, set by the preset (defaults: K45R)
 var exhaust_valve_mm := 17.0
+var intake_seat_mm := 0.0
+var exhaust_seat_mm := 0.0
 var wall_heat_scale := 1.0
 var valve_cd := 0.7
 var final_drive := 3.0
 var gear_ratios: Array = Gearbox.ratios()
 var _vehicle_settings := {}
 var _controls := {}
+var hidden_parts := {} # PartsFilter group -> true
+var _part_buttons := {}
 var _feature_labels := {}
 var _visibility_conditions := {} # key -> condition name, for schema-driven visibility
 var _preset_button: OptionButton
@@ -224,15 +231,6 @@ func _ready() -> void:
 		camera_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		camera_button.pressed.connect(func() -> void: camera_requested.emit(view))
 		views.add_child(camera_button)
-	var covers := Button.new()
-	covers.text = "Transparent Engine"
-	covers.toggle_mode = true
-	covers.button_pressed = true
-	covers.focus_mode = Control.FOCUS_NONE
-	covers.custom_minimum_size.y = CONTROL_HEIGHT
-	covers.toggled.connect(func(transparent: bool) -> void:
-		engine_cover_changed.emit(not transparent))
-	box.add_child(covers)
 	builds_toggle = Button.new()
 	builds_toggle.text = "Builds"
 	builds_toggle.toggle_mode = true
@@ -240,6 +238,7 @@ func _ready() -> void:
 	builds_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	builds_toggle.tooltip_text = "Save and load builds"
 	views.add_child(builds_toggle)
+	_build_parts_drawer(views, box)
 	var builds_box := VBoxContainer.new()
 	builds_box.visible = false
 	box.add_child(builds_box)
@@ -778,7 +777,10 @@ func _row_applies(key: String) -> bool:
 			return false # two silencers: there is no under-engine route
 	if key in ["exhaust_route", "underbody_joint"]:
 		if _controls["layout"].get_item_text(_controls["layout"].selected) == "V":
-			return false # no room for a chamber under a V bike (ExhaustLayout draws a side can)
+			# of the V bikes only a four with a header per bank has an under-engine silencer (ExhaustLayout.box_silencer)
+			var header: OptionButton = _controls["header"]
+			return key == "exhaust_route" and int(_controls["cyl"].value) == 4 and _controls["muffler_style"].selected == 0 \
+					and str(PanelSchema.raw("header", header.get_item_text(header.selected))) in ["stock", "4-2-1"]
 		# only the stock, sport and short cans exist as a chamber under the engine
 		var can := PanelSchema.raw("muffler_style", _controls["muffler_style"].get_item_text(_controls["muffler_style"].selected))
 		var fits := str(can) in ["stock", "sport", "short"]
@@ -1064,7 +1066,6 @@ func _feature_switch(grid: GridContainer, key: String, label_text: String, toolt
 
 func _refresh_feature_switches() -> void:
 	# every aid is on every bike: the factory fit only sets its default, which the preset applies.
-	# ABS and traction control stay locked until their wheel-slip physics is built.
 	for key in ["abs_enabled", "traction_control_enabled"]:
 		var available: bool = ABS_AVAILABLE if key == "abs_enabled" else TRACTION_AVAILABLE
 		_controls[key].visible = available # hidden, not greyed out, until the physics exists
@@ -1335,6 +1336,70 @@ func _button(text: String, parent: Control) -> Button:
 	_style_button(b)
 	parent.add_child(b)
 	return b
+
+
+# The Parts drawer: what of the bike is drawn. Choices stay across engine changes, not across restarts.
+func _build_parts_drawer(views: HBoxContainer, box: VBoxContainer) -> void:
+	var toggle := _drawer_button("Parts", true)
+	toggle.tooltip_text = "Show or hide parts of the bike"
+	views.add_child(toggle)
+	var drawer := VBoxContainer.new()
+	drawer.name = "PartsDrawer"
+	drawer.visible = false
+	box.add_child(drawer)
+	toggle.toggled.connect(func(on: bool) -> void:
+		drawer.visible = on
+		_fit_page_area.call_deferred())
+	var quick := HBoxContainer.new()
+	drawer.add_child(quick)
+	for view in [["All", PartsFilter.GROUPS.keys()], ["Engine only", ["engine", "exhaust"]],
+			["No bodywork", ["engine", "exhaust", "frame", "wheels", "suspension", "controls", "driveline"]]]:
+		var button := _drawer_button(view[0], false)
+		button.pressed.connect(func() -> void: _show_parts(view[1]))
+		quick.add_child(button)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	drawer.add_child(grid)
+	for group: String in PartsFilter.GROUPS:
+		var button := _drawer_check(PartsFilter.GROUPS[group])
+		button.button_pressed = true
+		button.toggled.connect(func(shown: bool) -> void:
+			if shown:
+				hidden_parts.erase(group)
+			else:
+				hidden_parts[group] = true
+			parts_changed.emit())
+		grid.add_child(button)
+		_part_buttons[group] = button
+	var covers := _drawer_check("See inside engine")
+	covers.button_pressed = true
+	covers.toggled.connect(func(transparent: bool) -> void: engine_cover_changed.emit(not transparent))
+	drawer.add_child(covers)
+
+
+func _drawer_button(text: String, toggles: bool) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.toggle_mode = toggles
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size.y = CONTROL_HEIGHT
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return button
+
+
+# a tick box: on and off have to be told apart at a glance, which two button shades could not
+func _drawer_check(text: String) -> CheckBox:
+	var box := CheckBox.new()
+	box.text = text
+	box.focus_mode = Control.FOCUS_NONE
+	box.custom_minimum_size.y = CONTROL_HEIGHT
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return box
+
+
+func _show_parts(groups: Array) -> void:
+	for group: String in _part_buttons:
+		_part_buttons[group].button_pressed = group in groups # each toggle reports its own change
 
 
 func _style_button(b: Button) -> void:

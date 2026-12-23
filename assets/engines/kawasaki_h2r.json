@@ -23,6 +23,7 @@
     "rod_ratio": 1.95,
     "fire_deg": [0.0, 180.0, 540.0, 360.0],
     "throttle_bore_mm": 50.0,
+    "ram_air_recovery": 0.66,
     "throttle_count": 4,
     "individual_throttles": true,
     "runner_bore_mm": 50.0,

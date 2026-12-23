@@ -48,12 +48,92 @@ func _check_h2r_layout(m: EngineModel) -> void:
 	check(shell.mesh.get_aabb().has_point(inside * (b.global_transform * (b.get_meta("duct_end") as Vector3))), "the blower's duct ends in the chamber")
 	# the drawn drive: the ring turns backward at 1/8 of the impeller, so the crank's 1.15 step gear and this planetary make 9.2
 	var drive := b.get_node("drive_shaft") as Node3D
-	var a0 := drive.rotation.x
-	var i0 := imp.rotation.x
-	BoostHardware.spin(b, 10.0, 0.05)
-	check(m._rotation_direction == signf(angle_difference(i0, imp.rotation.x)), "the crank, reversed by the step gear and by the held-carrier planetary, turns the impeller its own way")
-	var ratio := angle_difference(i0, imp.rotation.x) / angle_difference(a0, drive.rotation.x)
-	check(absf(ratio + BoostHardware.PLANETARY) < 0.01, "impeller : ring is -8, got %.3f" % ratio)
+	m.update_crank(0.0)
+	_check_planetary(b, "at rest")
+	_check_drive(m, "at rest")
+	m.update_crank(2.0)
+	var turned: float = deg_to_rad(2.0 * m._rotation_direction)
+	check(absf(imp.rotation.x / turned - BoostHardware.IMPELLER_PER_CRANK) < 0.001 and absf(BoostHardware.IMPELLER_PER_CRANK - 9.18) < 0.005, "the impeller turns 9.18 times the crank, its own way: %.4f" % (imp.rotation.x / turned))
+	check(absf(imp.rotation.x / drive.rotation.x + BoostHardware.PLANETARY) < 0.01, "impeller : ring is -8")
+	m.update_crank(437.0)
+	_check_planetary(b, "turned")
+	_check_drive(m, "turned")
+
+
+# Force must pass crank -> intermediate shaft -> chain -> upper sprocket: the gears in one plane and in mesh, the chain on both sprockets.
+func _check_drive(m: EngineModel, when: String) -> void:
+	var b := m.boost_model
+	var crank := _outline(b, "crank_gear/teeth")
+	var jack := _outline(b, "jack_shaft/teeth")
+	check(absf(crank[1] - jack[1]) < 0.001, "%s: the crank gear and the intermediate gear share a plane" % when)
+	var tooth := _area([jack[0]]) / BoostHardware.JACK_TEETH
+	check(_area(Geometry2D.intersect_polygons(crank[0], jack[0])) < tooth * 0.1, "%s: the drive gears' teeth sit in the gaps" % when)
+	var chain_x: float = (b.get_node("chain") as Node3D).position.x
+	check(chain_x - 0.05 >= jack[1] + BoostHardware.DRIVE_GEAR_WIDTH * 0.5, "%s: the chain runs beside the intermediate gear, not through it: %.3f vs %.3f" % [when, chain_x, jack[1]])
+	var at_crank := b.to_local(m.global_transform * m._crank_node.position)
+	var gear := b.get_node("crank_gear") as Node3D
+	check(Vector2(gear.position.y - at_crank.y, gear.position.z - at_crank.z).length() < 0.001, "the drive gear is on the crank's axis")
+	var shaft := b.get_node("jack_shaft") as Node3D
+	var links := b.get_node("chain") as MultiMeshInstance3D
+	var on_upper := 0
+	var on_lower := 0
+	var strays := 0
+	var at: PackedVector2Array = links.get_meta("at")
+	check(at.size() == links.multimesh.instance_count, "%s: every link is placed" % when)
+	for p in at:
+		var upper := absf(p.length() - BoostHardware.SPROCKET_R)
+		var lower := absf(p.distance_to(Vector2(shaft.position.z, shaft.position.y)) - BoostHardware.JACK_SPROCKET_R)
+		on_upper += int(upper < 0.01)
+		on_lower += int(lower < 0.01)
+		var loop: PackedVector2Array = links.get_meta("loop")
+		var off := INF
+		for k in loop.size():
+			off = minf(off, Geometry2D.get_closest_point_to_segment(p, loop[k], loop[(k + 1) % loop.size()]).distance_to(p))
+		strays += int(off > 0.001)
+	check(on_upper >= 6 and on_lower >= 5 and strays == 0, "%s: the chain wraps both sprockets (%d, %d links, %d off its path)" % [when, on_upper, on_lower, strays])
+
+
+# A gear's outline seen along the shaft, and where its middle lies along it.
+func _outline(b: Node3D, path: String) -> Array:
+	var g := b.get_node(path) as CSGPolygon3D
+	var to_blower := b.global_transform.affine_inverse() * g.global_transform
+	var points := PackedVector2Array()
+	for p in g.polygon:
+		var q := to_blower * Vector3(p.x, p.y, 0.0)
+		points.append(Vector2(q.y, q.z))
+	return [points, (to_blower * Vector3(0.0, 0.0, -g.depth * 0.5)).x]
+
+
+func _area(polygons: Array) -> float:
+	var sum := 0.0
+	for p in polygons:
+		for i in p.size():
+			sum += p[i].cross(p[(i + 1) % p.size()]) * (-0.5 if Geometry2D.is_polygon_clockwise(p) else 0.5)
+	return absf(sum)
+
+
+# Force must pass sun <- planets <- ring: all in one plane, each planet's teeth in the others' gaps, and on a pin of a held carrier.
+func _check_planetary(b: Node3D, when: String) -> void:
+	var sun := _outline(b, "impeller/sun")
+	var ring := _outline(b, "drive_shaft/ring_teeth/cut")
+	var carrier := b.get_node("carrier") as MeshInstance3D
+	var case := b.get_node("gear_case") as MeshInstance3D
+	for k in 3:
+		var arm := b.get_node("carrier_arm_%d" % k) as MeshInstance3D
+		var out := Vector2(arm.position.y, arm.position.z).length() + (arm.mesh as BoxMesh).size.y * 0.5
+		var inner := out - (arm.mesh as BoxMesh).size.y
+		var along := (arm.basis * Vector3.UP).dot(Vector3(0.0, arm.position.y, arm.position.z).normalized())
+		check(out >= (case.mesh as CylinderMesh).top_radius - 0.001 and inner <= (carrier.mesh as CylinderMesh).top_radius and along > 0.999, "carrier arm %d runs from the plate to the gear case: %.3f to %.3f" % [k, inner, out])
+	for k in 3:
+		var planet := _outline(b, "planet_%d/teeth" % k)
+		check(absf(planet[1] - sun[1]) < 0.001 and absf(planet[1] - ring[1]) < 0.001, "%s: sun, planet %d and ring share a plane: %.3f %.3f %.3f" % [when, k, sun[1], planet[1], ring[1]])
+		var tooth_area := _area([planet[0]]) / BoostHardware.PLANET_TEETH
+		var into_sun := _area(Geometry2D.intersect_polygons(planet[0], sun[0]))
+		var into_ring := _area(Geometry2D.clip_polygons(planet[0], ring[0])) # planet metal outside the ring's cut-out
+		check(into_sun < tooth_area * 0.05 and into_ring < tooth_area * 0.05, "%s: planet %d's teeth sit in the gaps (overlap sun %.6f, ring %.6f, tooth %.6f)" % [when, k, into_sun, into_ring, tooth_area])
+		var pin := b.get_node("planet_pin_%d" % k) as MeshInstance3D
+		var reach := (pin.mesh as CylinderMesh).height * 0.5
+		check(pin.position.x - reach < planet[1] and pin.position.x + reach >= carrier.position.x - 0.001, "planet %d's pin runs from the gear to the carrier" % k)
 
 
 func _init() -> void:
@@ -85,32 +165,39 @@ func _init() -> void:
 		check((world * inlet).distance_to(starts[i]) < 0.001, "turbo %d: turbine inlet must sit on the pipe start, off by %.4f" % [i, (world * inlet).distance_to(starts[i])])
 		var out: Vector3 = (world.basis * (turbo.get_meta("turbine_exit_dir") as Vector3)).normalized()
 		check(out.distance_to(Vector3(0.0, 0.0, -1.0)) < 0.001, "turbo %d: the gas must leave along the pipe, got %s" % [i, str(out)])
+		var duct := tm.get_node("ChargeLoop/ExhaustDuct%d" % i) as MeshInstance3D
+		var box: AABB = (tm.transform * duct.transform * duct.mesh.get_aabb()).grow(0.02)
+		check(box.has_point(world * (turbo.get_meta("turbine_outlet") as Vector3)) and box.has_point(starts[i] + Vector3(0.0, 0.0, -1.4)), "turbo %d: a duct joins the turbine outlet to its pipe" % i)
 	# the compressed-air loop: compressor outlet -> intercooler -> throttle, drawn as pipes; a cooler only when the spec has one
 	var lm := _model("bugatti_centodieci") # has a cooler
 	lm.place_boost_on_exhaust(layout)
 	var loop := lm.get_node_or_null("ChargeLoop")
 	check(loop != null and loop.get_node_or_null("Intercooler") != null, "a spec with a cooler draws it in the charge loop")
-	check(loop != null and loop.get_node_or_null("CoolerToThrottle") != null and loop.get_node_or_null("ToCooler0") != null, "pipes run turbo -> cooler -> throttle")
+	check(loop != null and loop.get_node_or_null("CoolerToPlenum0") != null and loop.get_node_or_null("ToCooler0") != null, "pipes run turbo -> cooler -> plenum")
+	_check_plenums(lm, loop)
 	lm.queue_free()
 	var nm := _model("amg_v6_w17")
 	nm._spec.intercooler_effectiveness = 0.0
 	nm.place_boost_on_exhaust(layout)
 	var nloop := nm.get_node_or_null("ChargeLoop")
-	check(nloop != null and nloop.get_node_or_null("Intercooler") == null and nloop.get_node_or_null("ToThrottle0") != null, "no cooler: the pipe runs straight from the compressor to the throttle")
+	check(nloop != null and nloop.get_node_or_null("Intercooler") == null and nloop.get_node_or_null("ToPlenum0") != null, "no cooler: the pipe runs straight from the compressor to the plenum")
 	nm.queue_free()
 	tm.queue_free()
 	var h2r := _model("kawasaki_h2r")
 	check(h2r.boost_model != null and h2r.boost_model.name == "CentrifugalBlower", "the H2R draws its blower")
 	var imp := h2r.boost_model.get_node("impeller") as Node3D
 	var rot := imp.rotation
-	h2r.update_boost(0.0, 5000.0, 0.01)
+	h2r.update_crank(11.0)
 	check(imp.rotation != rot, "the blower turns with the crank")
+	rot = imp.rotation
+	h2r.update_boost(0.0, 5000.0, 0.01)
+	check(imp.rotation == rot, "nothing but the crank turns the blower")
 	_check_h2r_layout(h2r)
 	# a rebuild (every panel change) must leave a blower that still turns: Godot renames the new node while the old one waits to be freed
 	h2r.build(h2r._spec, "kawasaki_h2r")
 	var again := h2r.boost_model.get_node("impeller") as Node3D
 	rot = again.rotation
-	h2r.update_boost(0.0, 5000.0, 0.01)
+	h2r.update_crank(23.0)
 	check(again.rotation != rot, "the blower still turns after a rebuild")
 	h2r.queue_free()
 	var rebuilt := _model("amg_m276_v6")
@@ -145,3 +232,14 @@ func _init() -> void:
 			m.queue_free()
 	print("boost_attach_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(1 if _fails > 0 else 0)
+
+
+# Every intake mouth ends inside a plenum, and every plenum has its own feed.
+func _check_plenums(m: EngineModel, loop: Node) -> void:
+	for mouth: Vector3 in m._intake_mouths:
+		var inside := false
+		for i in 8:
+			var pipe := loop.get_node_or_null("Plenum%d" % i) as MeshInstance3D
+			if pipe != null and pipe.mesh.get_aabb().grow(-0.05).has_point(mouth) and loop.get_node_or_null("CoolerToPlenum%d" % i) != null:
+				inside = true
+		check(inside, "the intake mouth at %s ends inside a fed plenum" % str(mouth))

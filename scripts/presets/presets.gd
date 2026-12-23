@@ -12,7 +12,7 @@ const VISUAL_FITMENT_FIELDS := [
 	"block_model", "rod_model", "fork_model", "front_brake_model", "rear_brake_model", "wheel_model",
 	"throttle_link_model", "clutch_link_model", "clutch_release_model", "clutch_spring_count", "swingarm_style", "final_drive_chain_links",
 	"final_drive_chain_size", "front_sprocket_teeth", "rear_sprocket_teeth",
-	"frame_style", "frame_color", "rear_suspension", "fork_tube_mm", "fork_travel_mm", "rake_deg", "trail_mm",
+	"frame_style", "frame_color", "seat_style", "rear_suspension", "fork_tube_mm", "fork_travel_mm", "rake_deg", "trail_mm",
 ]
 
 # Populate PRESETS at script load time (runs once when this script is first loaded)

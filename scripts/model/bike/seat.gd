@@ -14,7 +14,7 @@ const BIKES := {
 	"honda_cbr250rr": ["sport", 790], "honda_cbr250rr_2020": ["sport", 790], "honda_cbr250rr_sp_qs": ["sport", 790],
 	"honda_cbr250rr_mc14": ["sport", 735], "honda_cbr150r": ["sport", 787], "honda_cbr150r_k45r": ["sport", 787], # ? (CBR150R)
 	"kawasaki_ninja_300": ["sport", 785], "kawasaki_ninja_150rr": ["classic", 780], # ?
-	"yamaha_mt07": ["naked", 805], "yamaha_rd350": ["classic", 800], "harley_sportster_883": ["cruiser", 760],
+	"yamaha_mt07": ["naked", 805], "yamaha_rd350": ["classic", 800], "harley_sportster_883": ["cruiser", 710], # the dip, off a side photo scaled by the wheelbase; Harley gives 759 unladen
 	"honda_trx520": ["utility", 880], # ?
 }
 
@@ -32,7 +32,7 @@ const STYLES := {
 	"classic": {"tip": -0.2,
 		"rider": [[0.0, 0.12, -0.2, 0.55], [0.14, 0.0, -0.3, 0.8], [0.45, 0.03, -0.27, 0.85], [0.84, 0.14, -0.16, 0.7]],
 		"cowl": [[0.74, -0.12, -0.45, 0.68], [0.86, 0.22, -0.2, 0.72], [1.0, 0.32, 0.1, 0.35]]},
-	"cruiser": {"tip": 1.6, "fender": true,
+	"cruiser": {"tip": 1.2, "fender": true,
 		"rider": [[0.0, 0.25, -0.05, 0.4], [0.25, 0.0, -0.3, 0.8], [0.7, -0.02, -0.3, 1.15], [1.0, 0.55, 0.15, 0.8]]},
 	"utility": {"tip": 0.4,
 		"rider": [[0.0, 0.3, -0.1, 0.7], [0.2, 0.0, -0.35, 1.35], [0.75, 0.0, -0.35, 1.45], [1.0, 0.1, -0.2, 1.2]]},
@@ -50,10 +50,15 @@ static func tank_paint(tank: Node3D) -> Material:
 	return shell.material_override if shell.material_override != null else shell.get_active_material(0)
 
 
+# The STYLES name in an EngineSpec.seat_style value ("sport_tail" is "sport"): the panel's values have to be unique.
+static func chosen_style(value: String) -> String:
+	return value.get_slice("_", 0)
+
+
 # Where the seat goes: {"style", "front" z, "tip" z, "y" the rider's seat top}.
-static func plan(id: String, tank: AABB, airbox: AABB, rear: Vector3, tyre_radius: float) -> Dictionary:
+static func plan(id: String, chosen: String, tank: AABB, airbox: AABB, rear: Vector3, tyre_radius: float) -> Dictionary:
 	var row: Array = BIKES.get(id, ["sport", 800])
-	var style: Dictionary = STYLES[row[0]]
+	var style: Dictionary = STYLES[chosen_style(chosen) if STYLES.has(chosen_style(chosen)) else row[0]]
 	var front := tank.position.z + 0.3
 	if airbox.has_volume():
 		front = minf(front, airbox.position.z + 0.1)

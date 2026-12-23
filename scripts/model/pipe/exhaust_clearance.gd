@@ -24,7 +24,7 @@ const MERGE_DEG := 25.0 # ...as long as they are still heading nearly the same w
 static func flow_report(layout: ExhaustLayout, tolerance := 0.02) -> Dictionary:
 	var out := {"joint_deg": 0.0, "joint_at": "-", "bend_deg": 0.0, "bend_at": "-", "tangles": []}
 	for pipe in layout.pipes:
-		for i in pipe.feeders:
+		for i in pipe.feeders if pipe.box.is_empty() else []: # a box silencer is a chamber: gas entering it opens out, it does not turn
 			var feeder: ExhaustLayout.Pipe = layout.pipes[i]
 			var turn := rad_to_deg(_run_in(feeder.pts, true).angle_to(_run_in(pipe.pts, false)))
 			if turn > out.joint_deg:
@@ -56,6 +56,8 @@ static func flow_report(layout: ExhaustLayout, tolerance := 0.02) -> Dictionary:
 			# parts in one line (canister and its outlet) are nested by design
 			if (a in layout.pipes[b].feeders or b in layout.pipes[a].feeders) and (layout.pipes[a].kind == "muffler" or layout.pipes[b].kind == "muffler"):
 				continue
+			if not (layout.pipes[a].box.is_empty() and layout.pipes[b].box.is_empty()):
+				continue # not round: checked against the bike by its own section
 			var worst := 0.0
 			for i in samples[a].size():
 				var p := samples[a][i]
@@ -125,12 +127,15 @@ static func check(drivetrain: Node3D, engine: EngineModel, tank_bounds: AABB, la
 		for i in pts.size() - 1:
 			var a := pts[i]
 			var b := pts[i + 1]
-			if pipe.oval != 1.0:
+			if pipe.oval != 1.0 or not pipe.box.is_empty():
 				# The low chamber has flat ends and oval sections. Test its
 				# enclosing box per section, without spherical end caps.
 				var outer := maxf(radii[i], radii[i + 1])
 				var half := Vector3(outer * pipe.oval, maxf(outer / pipe.oval, maxf(radii[0], radii[-1])),
 					absf(a.z - b.z) * 0.5)
+				if not pipe.box.is_empty():
+					half.x = maxf(pipe.box[i].x, pipe.box[i + 1].x)
+					half.y = maxf(pipe.box[i].y, pipe.box[i + 1].y)
 				var box := AABB((a + b) * 0.5 - half, 2.0 * half)
 				for cap in capsules:
 					var count := maxi(1, ceili(cap.a.distance_to(cap.b) / SAMPLE_STEP))

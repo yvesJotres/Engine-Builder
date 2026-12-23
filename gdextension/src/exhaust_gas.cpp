@@ -103,7 +103,7 @@ void ExhaustGas::build(const ExhaustLayoutData &layout) {
 
     const int room = _n + 8; // the loops take four cells at a time and look one or two ahead
     for (std::vector<float> *v : { &_rho, &_ru, &_re, &_rf, &_rq, &_wall_c, &_wall_j, &_area, &_dx, &_channel, &_heat, &_heat_u, &_wall_k, &_r, &_u, &_p, &_c,
-                 &_lr, &_lu, &_lp, &_rr, &_rv, &_rp, &_fm, &_fu, &_fe, &_fs, &_fq, &_open, &_inv_v, &_inv_dx, &_cone, &_rough, &_laminar,
+                 &_lr, &_lu, &_lp, &_rr, &_rv, &_rp, &_fm, &_fu, &_fe, &_fs, &_fq, &_open, &_inv_v, &_inv_dx, &_cone, &_skin, &_turn, &_rough, &_laminar,
                  &_edge[0], &_edge[1], &_edge[2], &_bend[0], &_bend[1], &_bend[2] }) v->assign(room, 0.0f);
     _tw.assign(room, T0);
     const double rho0 = P0 / (R * T0);
@@ -125,7 +125,15 @@ void ExhaustGas::build(const ExhaustLayoutData &layout) {
             _dx[k] = float(dxs[i]);
             _channel[k] = float(channels[i]);
             _wall_c[k] = float(WALL_DENSITY * WALL_CP * WALL_THICKNESS_M * 2.0 * std::sqrt(PI_D * areas[at]) * dxs[i]);
-            _rough[k] = channels[i] > 0.0 ? 0.0f : float(FRICTION_F / (4.0 * std::sqrt(areas[at] / PI_D)));
+            _skin[k] = channels[i] > 0.0 ? 0.0f : float(FRICTION_F / (4.0 * std::sqrt(areas[at] / PI_D)));
+        }
+        // a bend takes K dynamic heads where it turns: K / (2 dx) in the cell, the form wall friction has
+        const ExhaustPipe &pipe = layout.pipes[i];
+        double walked = 0.0;
+        for (size_t p = 0; p < pipe.bend_k.size() && channels[i] <= 0.0; p++) {
+            if (p > 0) walked += segment_length(pipe.pts[p - 1], pipe.pts[p]) / _scene_per_m;
+            const int c = std::min(counts[i] - 1, int(walked / dxs[i]));
+            _turn[_pipe0[i] + c] += float(double(pipe.bend_k[p]) / (2.0 * dxs[i]));
         }
     }
     burned_j = 0.0;
@@ -728,6 +736,9 @@ void ExhaustGas::_wall_heat(double dt) {
         // Reynolds number to the power 0.8, from square roots: 1/2 + 1/4 + 1/32 + 1/64
         const F4 r2 = sqrt4(rho * abs4(u) * dia / mu), r4 = sqrt4(r2), r32 = sqrt4(sqrt4(sqrt4(r4))), stirred = F4(float(0.023 * PRANDTL_POW)) * r2 * r4 * r32 * sqrt4(r32), nu = max4(stirred, 3.66f);
         const F4 hc = nu * mu * F4(float(cp / PRANDTL)) / dia;
+        // a bend loses more below Re 3e5: 11.5 / Re^0.19 (Idelchik, diagram 6-1), here with Re^(3/16), within 3 %; held at its value for 4e4 below that
+        const F4 r8 = sqrt4(r4), more = min4(max4(F4(11.2f) / max4(r8 * sqrt4(r8), 1.0e-3f), 1.0f), 1.54f);
+        (F4::load(&_skin[i]) + F4::load(&_turn[i]) * more).store(&_rough[i]);
         // turbulent exchange goes with |u|^0.8: its tangent, so that inside the engine step it follows the gas
         const F4 per_k = hc * F4(float(PI_D)) * dia * dx * F4::load(&_inv_v[i]), laminar = F4(3.66f) - stirred;
         pick(laminar, 0.0f, per_k, F4(0.2f) * per_k).store(&_heat[i]);

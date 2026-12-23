@@ -174,8 +174,8 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float, drive_x := NAN, 
 	var main_max := main_span.y
 	_shaft(Vector3((main_min + main_max) * 0.5, centre.y, main_z), main_max - main_min, steel)
 	var drive_end := drive_x if is_finite(drive_x) else Drivetrain.drive_plane(spec)
-	var shaft_min := minf(minf(-0.4, drive_end - 0.05), bearing_first - BEARING_LENGTH)
-	var shaft_max := maxf(maxf(0.4, drive_end + 0.05), bearing_last + BEARING_LENGTH)
+	var shaft_min := minf(minf(-0.4, drive_end - 0.15), bearing_first - BEARING_LENGTH)
+	var shaft_max := maxf(maxf(0.4, drive_end + 0.15), bearing_last + BEARING_LENGTH)
 	_shaft_named("Countershaft", Vector3((shaft_min + shaft_max) * 0.5, centre.y, counter_z), shaft_max - shaft_min, SHAFT_RADIUS, steel)
 	# Other vehicles do not necessarily use the K45R tooth counts. Use the
 	# known ratio to estimate a same-centre-distance pair for display only.
@@ -355,6 +355,7 @@ static func _driven_tooth_phase(teeth: int) -> float:
 func advance_primary(rpm: float, delta: float, ratio: float, crank_direction := -1.0) -> float:
 	if not is_instance_valid(_primary_crank) or not is_instance_valid(_primary_clutch) or ratio <= 0.0:
 		return 0.0
+	ratio = _mesh_ratio()
 	var crank_step := rpm * 6.0 * maxf(delta, 0.0)
 	_primary_crank_angle = fposmod(_primary_crank_angle + crank_direction * crank_step, 360.0)
 	_primary_clutch_angle = fposmod(_primary_clutch_angle - crank_direction * crank_step / ratio, 360.0)
@@ -365,9 +366,15 @@ func advance_primary(rpm: float, delta: float, ratio: float, crank_direction := 
 func synchronize_primary(crank_deg: float, ratio: float, crank_direction: float) -> void:
 	if ratio <= 0.0 or not is_instance_valid(_primary_crank) or not is_instance_valid(_primary_clutch):
 		return
+	ratio = _mesh_ratio()
 	_primary_crank_angle = fposmod(crank_direction * crank_deg, 360.0)
 	_primary_clutch_angle = fposmod(-crank_direction * crank_deg / ratio, 360.0)
 	_apply_primary_angles()
+
+
+# The drawn teeth must roll together; the preset ratio can be half a tooth off them.
+func _mesh_ratio() -> float:
+	return float(_primary_clutch.get_meta("teeth")) / float(_primary_crank.get_meta("teeth"))
 
 
 func _apply_primary_angles() -> void:

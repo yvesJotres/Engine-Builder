@@ -4,7 +4,7 @@ extends RefCounted
 # The steering head and the rider's controls: yokes, stem nut, clip-ons, grips, levers and the lever perch.
 # Every builder that adds nodes takes the node it draws into as `host`.
 
-const BAR_END_X := 4.05 # where the bar ends, out from the centre line: 700 mm across between the grips
+const BAR_END_X := 3.75 # where the bar ends, out from the centre line: about 610 mm between grip centres; the lever tips still reach past the 694-850 mm published overall widths
 const BAR_END_Z := -1.90 # and this far behind the steering head, swept back over the tank as clip-ons are
 const BAR_RADIUS := 0.10 # 20 mm tube
 const GRIP_LENGTH := 1.20 # 120 mm of grip

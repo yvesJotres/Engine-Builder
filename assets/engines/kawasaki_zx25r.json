@@ -11,7 +11,7 @@
     "front_brake_model": "radial_310",
     "rear_brake_model": "sliding_220",
     "wheel_model": "split_spoke",
-    "throttle_link_model": "push_pull",
+    "throttle_link_model": "ride_by_wire",
     "final_drive_chain_links": 114,
     "wheelbase_mm": 1380,
     "front_tire_width_mm": 110,
@@ -21,6 +21,7 @@
     "rear_tire_aspect": 0.6,
     "rear_rim_in": 17,
     "cylinders": 4,
+    "ram_air_recovery": 0.66,
     "displacement_cc": 249.6,
     "bore_mm": 50.0,
     "stroke_mm": 31.8,
@@ -54,13 +55,13 @@
   "valvetrain": {
     "header_primary_mm": 27.0,
     "runner_length_m": 0.103,
-    "intake_centre_deg": 470.0,
-    "intake_duration_deg": 240.0,
-    "intake_lift_mm": 6.0,
+    "intake_centre_deg": 476.0,
+    "intake_duration_deg": 205.0,
+    "intake_lift_mm": 8.67,
     "intake_valve_mm": 21.0,
-    "exhaust_centre_deg": 255.0,
-    "exhaust_duration_deg": 230.0,
-    "exhaust_lift_mm": 5.0,
+    "exhaust_centre_deg": 244.0,
+    "exhaust_duration_deg": 205.0,
+    "exhaust_lift_mm": 7.54,
     "exhaust_valve_mm": 18.5
   },
   "drivetrain": {
@@ -113,6 +114,6 @@
     "year": 2020,
     "region": "ID",
     "revision": 3,
-    "notes": "Bore x stroke from Otomotifnet MY2022 and Autocar India: 50.0 x 31.8 mm = 249.6 cc. Primary 2.900 (87/30) and final 3.429 (48/14). Gear ratios, rod ratio, flywheel from engine-sim zx_25r.mr. Increased flywheel inertia for launch stability (was 1.0kg/53mm). Quickshifter, launch control, slipper clutch, and power modes (F/M/L) enabled per SE spec."
+    "notes": "Bore x stroke from Otomotifnet MY2022 and Autocar India: 50.0 x 31.8 mm = 249.6 cc. Primary 2.900 (87/30) and final 3.429 (48/14). Gear ratios, rod ratio, flywheel from engine-sim zx_25r.mr. Increased flywheel inertia for launch stability (was 1.0kg/53mm). Quickshifter, launch control, slipper clutch, and power modes (F/M/L) enabled per SE spec. Cams (2026-12-23): from the owner's engine-sim file zx_25r.mr, an ESTIMATE, not Kawasaki data: lift 8.67/7.54 mm, 180 deg at 0.050 in (seat 205 = 180 x 1.14), lobe separation 116 deg. They replace generic placeholders shared with the CBR150R (6/5 mm, 240/230 deg)."
   }
 }

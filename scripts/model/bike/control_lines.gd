@@ -180,6 +180,22 @@ static func _clutch_route(bike: Drivetrain, engine: Node3D, clutch: Node3D, boun
 							best = whole
 						if hits == 0:
 							return _hang(whole)
+	# last resort, for a leaning cam chain case that covers the fitting: down outside, then in behind the case
+	for rise: float in [1.0, 0.75, 0.5]:
+		for behind: float in [0.8, 0.45]:
+			for out: float in [0.15, 0.50, 0.95, 1.4]:
+				var y := end.y + rise
+				var z := leave.z - behind
+				var x := side * (flank + out)
+				# out past the frame rails up high, then back and down
+				for mid: Vector2 in [Vector2(start[-1].y, start[-1].z), Vector2(start[-1].y, head.z - 2.0), Vector2(y + 1.0, head.z - 1.5), Vector2(y, head.z - 2.5)]:
+					var whole := start + PackedVector3Array([Vector3(x, start[-1].y, start[-1].z), Vector3(x, mid.x, mid.y), Vector3(x, y, z), Vector3(leave.x, y, z), Vector3(leave.x, lerpf(leave.y, y, 0.4), z + behind * 0.2), leave, end])
+					var hits := _route_hits(_hang(whole), obstacles, fewest)
+					if hits < fewest:
+						fewest = hits
+						best = whole
+					if hits == 0:
+						return _hang(whole)
 	return _hang(best)
 
 
@@ -221,12 +237,12 @@ static func _ease(points: PackedVector3Array) -> PackedVector3Array:
 # The chassis parts and other lines a clutch line must miss: [bike to part, box round it, its mesh, its centre line if it is a swept tube, that tube's radius].
 static func _obstacles(bike: Drivetrain, engine: Node3D, clutch: Node3D, end: Vector3) -> Array:
 	var found := []
-	for node: MeshInstance3D in bike.find_children("*", "MeshInstance3D", true, false) + engine.find_children("AlternatorCover", "MeshInstance3D", true, false) + engine.find_children("TimingChainGuide*", "MeshInstance3D", true, false) + engine.find_children("CrankcaseCover", "MeshInstance3D", true, false) + clutch.find_children("ClutchCover", "MeshInstance3D", true, false):
+	for node: MeshInstance3D in bike.find_children("*", "MeshInstance3D", true, false) + engine.find_children("AlternatorCover", "MeshInstance3D", true, false) + engine.find_children("TimingChainGuide*", "MeshInstance3D", true, false) + engine.find_children("TimingTunnel", "MeshInstance3D", true, false) + engine.find_children("CrankcaseCover", "MeshInstance3D", true, false) + clutch.find_children("ClutchCover", "MeshInstance3D", true, false):
 		# shortcut: a release on the gearbox's far end still sits inside the casing (docs/clutch_references.md), so its line must enter it
 		if node.name in [&"CrankcaseCover", &"ClutchCover"] and node.get_aabb().has_point(node.global_transform.affine_inverse() * bike.global_transform * end):
 			continue
 		var line: PackedVector3Array = node.get_meta("route", PackedVector3Array())
-		if not line.is_empty() or node.get_parent().name == &"Chassis" or node.name in [&"Teeth", &"AlternatorCover", &"CrankcaseCover", &"ClutchCover"] or String(node.name).begins_with("TimingChainGuide"):
+		if not line.is_empty() or node.get_parent().name == &"Chassis" or node.name in [&"Teeth", &"AlternatorCover", &"CrankcaseCover", &"ClutchCover", &"TimingTunnel"] or String(node.name).begins_with("TimingChainGuide"):
 			found.append([node.global_transform.affine_inverse() * bike.global_transform, node.get_aabb().grow(HOSE_RADIUS + 0.02), node.mesh, line, node.get_meta("sheath_radius", HOSE_RADIUS), null])
 	return found
 

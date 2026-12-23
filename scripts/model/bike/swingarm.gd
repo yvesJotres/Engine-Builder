@@ -22,7 +22,7 @@ const ELBOW_W := 0.26
 const ELBOW_H := 0.34
 const AXLE_W := 0.24
 const AXLE_H := 0.26
-const ELBOW_AT := 0.34 # where along the arm it stops splaying out and runs straight
+const ELBOW_AT := 0.27 # where along the arm it stops splaying out and runs straight
 const AXLE_SETBACK := 0.18 # the arm's centreline sits this far outboard of the tyre's half width
 const BRACE_AT := 0.42
 const BRACE_H := 0.24
@@ -32,7 +32,7 @@ const SLIDER_AT := 0.62 # how far along the arm the chain slider is bolted (0 = 
 # The rearset sits on the outside of the frame rail, and its brace drops from there down to the peg. A pair arm's blade
 # runs INBOARD of that brace, so the blade holds its inboard line until it is past the rearset (about a metre behind the
 # pivot on the bikes in the preset library) and only then splays out to the axle. ESTIMATE: the fraction, not the rule.
-const KNEE_AT := 0.18
+const KNEE_AT := 0.15
 # Section scale on the station sizes above (x: width across the bike, y: depth). ESTIMATE: no source gives a section.
 # Sourced: a single-sided arm has to be much stiffer and more heavily built than either arm of a pair (Wikipedia, Swingarm).
 const PAIR_ARM_SCALE := Vector2(1.35, 1.3)
@@ -50,6 +50,22 @@ const DISC_REACH := 0.06 + 0.025 + 0.050
 # middle. Flip the sign if a reference photo shows it bowing down.
 const BOW_Y := 0.35 # 45 mm lifts the Panigale arm into the subframe rail by 1 mm (swingarm_clearance_test); 35 mm clears it
 const BANANA_STEPS := 9
+const CHAMFER := 0.2 # the corners cut off a cast section, as a share of its smaller side
+# How much deeper than the plain casting the middle of an arm is. ESTIMATE, by eye off photos (docs/frame_references.md).
+const BRACED_DEPTH := 2.2
+const BRACED_ENDS := Vector2(1.5, 1.35) # and at the pivot (x) and axle (y) ends. Both by overlaying a side photo (docs/frame_references.md).
+const SINGLE_DEPTH := 1.8
+const HUB_R := 0.65 # the single arm's round eccentric hub carrier, much wider than the arm's end. ESTIMATE, same photos.
+# The sport arm's upper brace, a solid wall cast with the beam: [how far along the arm, how far its top stands above the
+# beam's top, the window's lower and upper edge as shares of the wall's height (equal = closed)]. ESTIMATE, side photos.
+const WALL := [[0.08, -0.04, 0.0, 0.0], [0.20, 0.60, 0.0, 0.0], [0.34, 1.05, 0.0, 0.0], [0.48, 0.92, 0.0, 0.0],
+	[0.58, 0.78, 0.15, 0.15], [0.68, 0.58, 0.15, 0.68], [0.80, 0.30, 0.25, 0.25], [0.90, -0.04, 0.0, 0.0]]
+const WALL_W := 0.6 # as a share of the beam's width
+# The single arm's hump ahead of the wheel, same columns as WALL. ESTIMATE, side photo overlays of a Panigale V4 and an H2R.
+const HUMP := [[0.10, -0.04, 0.0, 0.0], [0.24, 0.70, 0.0, 0.0], [0.38, 1.25, 0.0, 0.0], [0.58, 1.22, 0.0, 0.0],
+	[0.72, 0.80, 0.0, 0.0], [0.84, -0.04, 0.0, 0.0]]
+const FORK_TO := 0.36 # how far back the single arm's front reaches across to the far pivot lug
+const BRIDGE_L := 0.6 # the cast bridge between the blades, front to back
 
 
 static func arm_scale_of(single_sided: bool) -> Vector2:
@@ -83,7 +99,7 @@ static func block_outer(rear_half: float, clear_x: float, side: float, single_si
 # `frame_half_width` is the frame's outer half width AT THE PIVOT; `tyre_front` is the rear tyre's forward-most z.
 static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float, frame_half_width: float,
 		steel: Material, dark: Material, clear_x := 0.0, single_sided := false, box_section := false,
-		slider_on_drive_side := false, tyre_front := -INF) -> void:
+		slider_on_drive_side := false, tyre_front := -INF, braced := false) -> void:
 	# `clear_x` is how far out the drive-side arm has to sit so that it passes *outside* the chain and the rear sprocket,
 	# which is how a real swingarm is laid out: the chain runs in the gap between the arm and the wheel, not through the arm.
 	# `single_sided`: one arm only, on the chain side (the sign of clear_x, so world +X = the rider's left by default).
@@ -112,12 +128,21 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 
 		var arm := MeshInstance3D.new()
 		arm.name = "Swingarm%s" % tag
-		var stations := _arm_stations(start, knee, elbow, end, Vector2(knee_at, elbow_at), pivot_w, arm_scale, box_section)
+		var depth := SINGLE_DEPTH if single_sided else (BRACED_DEPTH if braced else 1.0)
+		var stations := _arm_stations(start, knee, elbow, end, Vector2(knee_at, elbow_at), pivot_w, arm_scale, box_section, depth)
+		if braced:
+			for i in [0, BANANA_STEPS - 1]:
+				(stations[1] as Array)[i] *= Vector2(1.0, BRACED_ENDS.x if i == 0 else BRACED_ENDS.y)
 		arm.mesh = _swept_arm(stations[0], stations[1])
 		arm.material_override = dark
 		arm.set_meta("path", stations[0]) # the linkage finds the casting by this
 		host.add_child(arm)
 		paths[tag] = stations
+		if braced:
+			_upper_brace(host, tag, stations, dark, WALL)
+		if single_sided:
+			_upper_brace(host, tag, stations, dark, HUMP)
+			_fork_web(host, stations, pivot_at, dark)
 
 		# the pivot boss: the arm is a casting round a bearing, not a cut-off box
 		var boss := MeshInstance3D.new()
@@ -137,8 +162,8 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		var housing := MeshInstance3D.new()
 		housing.name = "AxleHousing%s" % tag
 		var housing_mesh := CylinderMesh.new()
-		housing_mesh.top_radius = AXLE_H * 0.56 * arm_scale.y
-		housing_mesh.bottom_radius = AXLE_H * 0.56 * arm_scale.y
+		housing_mesh.top_radius = HUB_R if single_sided else AXLE_H * 0.56 * arm_scale.y
+		housing_mesh.bottom_radius = housing_mesh.top_radius
 		housing_mesh.height = AXLE_W * HOUSING_THICK * arm_scale.x
 		housing_mesh.radial_segments = 20
 		housing.mesh = housing_mesh
@@ -146,6 +171,9 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 		housing.rotation.z = PI * 0.5
 		housing.material_override = steel
 		host.add_child(housing)
+		if single_sided: # the eccentric's centre, standing proud of the carrier that clamps it
+			BikeChassis.add_member(host, "AxleHousingCore%s" % tag, end - Vector3(housing_mesh.height * 0.5 + 0.03, 0.0, 0.0),
+				end + Vector3(housing_mesh.height * 0.5 + 0.03, 0.0, 0.0), HUB_R * 0.55, dark)
 
 		var plate := MeshInstance3D.new()
 		plate.name = "AxlePlate%s" % tag
@@ -197,6 +225,8 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 	pivot_tube.material_override = steel
 	host.add_child(pivot_tube)
 
+	if box_section:
+		_front_gusset(host, paths, brace_z(pivot, rear, tyre_front), dark)
 	if single_sided:
 		return # one cast arm carries the wheel: there is no second arm to tie it to, so no torsion box across the bike
 	# the torsion box behind the shock: a box section, not a rod, because that is what resists the twist. It has to reach
@@ -211,11 +241,112 @@ static func build(host: Node3D, pivot: Vector3, rear: Vector3, rear_half: float,
 	for tag in paths:
 		box_reach = maxf(box_reach, absf((paths[tag][0][i0] as Vector3).lerp(paths[tag][0][i0 + 1], at - i0).x))
 	var centre_y: float = (paths.values()[0][0][i0] as Vector3).lerp(paths.values()[0][0][i0 + 1], at - i0).y
-	brace_mesh.size = Vector3(box_reach * 2.0, BRACE_H, BRACE_W)
+	var length := BRACE_W if box_section else BRIDGE_L
+	brace_mesh.size = Vector3(box_reach * 2.0, BRACE_H, length)
 	brace.mesh = brace_mesh
-	brace.position = Vector3(0.0, centre_y - ELBOW_H * 0.1, box_z)
+	# brace_z() only leaves BRACE_W of room behind, so the longer bridge grows forwards
+	brace.position = Vector3(0.0, centre_y - ELBOW_H * 0.1, box_z + (length - BRACE_W) * 0.5)
 	brace.material_override = dark
 	host.add_child(brace)
+
+
+# The brace arching over the front of a sport arm: one solid wall standing on the beam, with a window through it.
+static func _upper_brace(host: Node3D, tag: String, stations: Array, material: Material, profile: Array) -> void:
+	var rings := [] # per station: centre x, half width, bottom, window bottom, window top, top, z
+	for point in profile:
+		var at := _on_arm(stations, point[0])
+		var centre: Vector3 = at[0]
+		var section: Vector2 = at[1]
+		var low: float = centre.y + section.y * 0.4
+		var high: float = centre.y + section.y * 0.5 + float(point[1])
+		rings.append([centre.x, section.x * WALL_W * 0.5, low, lerpf(low, high, point[2]), lerpf(low, high, point[3]), high, centre.z])
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for i in rings.size() - 1:
+		var a: Array = rings[i]
+		var b: Array = rings[i + 1]
+		var open: bool = a[4] - a[3] > 0.001 or b[4] - b[3] > 0.001
+		for span in ([[2, 3], [4, 5]] if open else [[2, 5]]):
+			var ra := _wall_ring(a, span)
+			var rb := _wall_ring(b, span)
+			for k in 4:
+				_add_quad(verts, normals, indices, ra[k], ra[(k + 1) % 4], rb[(k + 1) % 4], rb[k])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var wall := MeshInstance3D.new()
+	wall.name = "SwingarmRib%s" % tag
+	wall.mesh = mesh
+	wall.material_override = material
+	host.add_child(wall)
+
+
+# The single arm's front seen from above: one solid casting from the blade across to the far pivot lug, low enough to
+# pass under the shock. Its far edge runs diagonally back into the blade.
+static func _fork_web(host: Node3D, stations: Array, pivot_at: float, material: Material) -> void:
+	var rings := []
+	for i in 5:
+		var share := FORK_TO * float(i) / 4.0
+		var at := _on_arm(stations, share)
+		var centre: Vector3 = at[0]
+		var far := lerpf(-signf(centre.x) * pivot_at, centre.x, share / FORK_TO)
+		var top: float = centre.y - (at[1] as Vector2).y * 0.2
+		var low: float = centre.y - (at[1] as Vector2).y * 0.5
+		rings.append([Vector3(minf(far, centre.x), low, centre.z), Vector3(maxf(far, centre.x), low, centre.z),
+			Vector3(maxf(far, centre.x), top, centre.z), Vector3(minf(far, centre.x), top, centre.z)])
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for i in rings.size() - 1:
+		for k in 4:
+			_add_quad(verts, normals, indices, rings[i][k], rings[i][(k + 1) % 4], rings[i + 1][(k + 1) % 4], rings[i + 1][k])
+	_add_quad(verts, normals, indices, rings[0][3], rings[0][2], rings[0][1], rings[0][0])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var web := MeshInstance3D.new()
+	web.name = "SwingarmFork"
+	web.mesh = ArrayMesh.new()
+	(web.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	web.material_override = material
+	host.add_child(web)
+
+
+static func _wall_ring(at: Array, span: Array) -> Array:
+	return [Vector3(at[0] - at[1], at[span[0]], at[6]), Vector3(at[0] + at[1], at[span[0]], at[6]),
+		Vector3(at[0] + at[1], at[span[1]], at[6]), Vector3(at[0] - at[1], at[span[1]], at[6])]
+
+
+# [centre, section] of the arm at that share of the way from the pivot to the axle.
+static func _on_arm(stations: Array, share: float) -> Array:
+	var at := share * float(BANANA_STEPS - 1)
+	var i := clampi(int(at), 0, BANANA_STEPS - 2)
+	return [(stations[0][i] as Vector3).lerp(stations[0][i + 1], at - i), (stations[1][i] as Vector2).lerp(stations[1][i + 1], at - i)]
+
+
+# The pressed-steel arm's front: a solid web between the blades, from the knee back to the cross member.
+static func _front_gusset(host: Node3D, paths: Dictionary, box_z: float, material: Material) -> void:
+	var front := []
+	var back := []
+	for tag in paths:
+		var knee: Vector3 = _on_arm(paths[tag], KNEE_AT)[0]
+		var path: Array = paths[tag][0]
+		front.append(knee)
+		back.append(_on_arm(paths[tag], inverse_lerp(path[0].z, path[path.size() - 1].z, box_z))[0])
+	var web := MeshInstance3D.new()
+	web.name = "SwingarmGusset"
+	var from := Vector3(0.0, front[0].y, front[0].z)
+	var to := Vector3(0.0, back[0].y, back[0].z)
+	web.mesh = _swept_arm([from, to], [Vector2(absf(front[0].x - front[1].x), 0.08), Vector2(absf(back[0].x - back[1].x), 0.08)])
+	web.material_override = material
+	host.add_child(web)
 
 
 # Where the torsion box (and the rear suspension's bolt on the arm) goes: never so far back that it meets the tyre's front.
@@ -226,13 +357,13 @@ static func brace_z(pivot: Vector3, rear: Vector3, tyre_front: float) -> float:
 # The banana arm: BANANA_STEPS stations along pivot -> knee -> elbow -> axle, each lifted by BOW_Y * sin(pi t) so the
 # centreline arcs, with the section interpolated between the station sizes. Returns [path, sections] for _swept_arm.
 static func _arm_stations(start: Vector3, knee: Vector3, elbow: Vector3, end: Vector3, bends: Vector2, pivot_w: float,
-		arm_scale: Vector2, box_section: bool) -> Array:
+		arm_scale: Vector2, box_section: bool, depth: float) -> Array:
 	# The pivot end sits inside the frame, so its width is capped: a full-width casting there would run through the subframe
 	# rail. Between the pivot and the knee the blade holds its inboard line, so the section does not change there.
 	var pivot_section := Vector2(pivot_w, PIVOT_H * arm_scale.y)
 	var axle_section := Vector2(AXLE_W, AXLE_H) * arm_scale
-	var elbow_section := axle_section if box_section else Vector2(ELBOW_W, ELBOW_H) * arm_scale
-	var legs := [[0.0, start, pivot_section], [bends.x, knee, pivot_section],
+	var elbow_section := axle_section if box_section else Vector2(ELBOW_W, ELBOW_H * depth) * arm_scale
+	var legs := [[0.0, start, pivot_section], [bends.x, knee, Vector2(pivot_section.x, pivot_section.y * depth)],
 		[bends.y, elbow, elbow_section], [1.0, end, axle_section]]
 	var path := []
 	var sections := []
@@ -274,24 +405,26 @@ static func _swept_arm(path: Array, sections: Array) -> ArrayMesh:
 		var side := tangent.cross(up).normalized()
 		var w: float = sections[i].x
 		var h: float = sections[i].y
-		rings.append([
-			points[i] - side * w * 0.5 - up * h * 0.5,
-			points[i] + side * w * 0.5 - up * h * 0.5,
-			points[i] + side * w * 0.5 + up * h * 0.5,
-			points[i] - side * w * 0.5 + up * h * 0.5,
-		])
+		var cut := minf(w, h) * CHAMFER
+		var x := side * w * 0.5
+		var y := up * h * 0.5
+		var in_x := side * (w * 0.5 - cut)
+		var in_y := up * (h * 0.5 - cut)
+		rings.append([points[i] - in_x - y, points[i] + in_x - y, points[i] + x - in_y, points[i] + x + in_y,
+			points[i] + in_x + y, points[i] - in_x + y, points[i] - x + in_y, points[i] - x - in_y])
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
 	for i in rings.size() - 1:
 		var a: Array = rings[i]
 		var b: Array = rings[i + 1]
-		for k in 4:
-			var k2 := (k + 1) % 4
+		for k in 8:
+			var k2 := (k + 1) % 8
 			_add_quad(verts, normals, indices, a[k], a[k2], b[k2], b[k])
-	_add_quad(verts, normals, indices, rings[0][3], rings[0][2], rings[0][1], rings[0][0])
-	var last: Array = rings[rings.size() - 1]
-	_add_quad(verts, normals, indices, last[0], last[1], last[2], last[3])
+	for k in 3: # the two eight-cornered ends, in strips
+		_add_quad(verts, normals, indices, rings[0][7 - k], rings[0][6 - k], rings[0][k + 1], rings[0][k])
+		var last: Array = rings[rings.size() - 1]
+		_add_quad(verts, normals, indices, last[k], last[k + 1], last[6 - k], last[7 - k])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts

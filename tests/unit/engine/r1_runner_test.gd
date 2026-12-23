@@ -17,6 +17,8 @@ func _init() -> void:
 	for c in [legacy, old_config]:
 		c.setup(57.3, 57.8, 11.3)
 		c.set_cams(EngineSpec.new())
+		c.intake_seat_d = c.intake_valve_d # a library given no seat flows on the head size, so compare like with like
+		c.exhaust_seat_d = c.exhaust_valve_d
 		c.start_at(180.0)
 	old_config._build_native_config()
 	old_config._cfg.resize(26) # old source packs no runner-area value

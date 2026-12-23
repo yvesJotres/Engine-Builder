@@ -57,8 +57,8 @@ static func gather(id: String) -> Dictionary:
 		for radius in pipe.outer_radii():
 			widest = maxf(widest, radius)
 		rows.append({
-			"shell_mm": snappedf(widest * 200.0, 0.1),
-			"oval": pipe.oval,
+			"shell_mm": snappedf((widest if pipe.box.is_empty() else sqrt(pipe.box[0].x * pipe.box[0].y)) * 200.0, 0.1),
+			"oval": pipe.oval if pipe.box.is_empty() else sqrt(pipe.box[0].x / pipe.box[0].y),
 			"volume_l": pipe.area_m2(pipe.outer_radii()) * pipe.length_m() * 1000.0,
 			"kind": pipe.kind,
 			"name": pipe.name,

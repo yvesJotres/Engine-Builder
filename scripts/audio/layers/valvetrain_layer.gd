@@ -1,7 +1,7 @@
 class_name ValvetrainLayer
 extends SoundLayer
 
-# Valve seat impacts and cam chain rattle. Only four-stroke engines have poppet valves, so a two-stroke gets silence.
+# Valve seat impacts, desmo rocker-to-rocker knocks and cam chain rattle. Only four-stroke engines have poppet valves, so a two-stroke gets silence.
 #
 # A valve event is an impact: an impulse into a fixed structure, which rings its own modes. So each event is fed as an impulse
 # into a few damped resonators, and what comes out is linear in the events (two events together sound as the two sounded alone).
@@ -85,7 +85,36 @@ func configure(spec: EngineSpec) -> void:
 		var mass_ratio := 0.5 * together * pow(maxf(diameter, 0.0) / REFERENCE_DIAMETER_MM, 2.0)
 		for opening: bool in [true, false]:
 			_event_rel.append(mass_ratio * _flank_speed(spec, intake, opening) / REFERENCE_SPEED_M_S)
+		if spec.desmo_play_mm > 0.0:
+			for t in _desmo_transfers(spec, intake):
+				_event_deg.append(t.x)
+				_event_rel.append(mass_ratio * t.y / REFERENCE_SPEED_M_S)
 	reset()
+
+
+# A desmo valve has no spring holding it to one rocker: each time the cam's acceleration changes sign it crosses the play
+# from one rocker to the other. Free flight at constant speed against a rocker under constant jerk J covers the play g
+# after (6g/J)^(1/3) degrees and lands at J/2 * that squared. Gas load, oil and friction are left out.
+# Only reversals above checking lift count: the fitted seat ramps have a wiggle of their own there, which no real cam has.
+# Returns (crank degrees of the knock, metres per crank degree).
+func _desmo_transfers(spec: EngineSpec, intake: bool) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var open_deg := spec.intake_open_deg() if intake else spec.exhaust_open_deg()
+	var close_deg := spec.intake_close_deg() if intake else spec.exhaust_close_deg()
+	var play_m := spec.desmo_play_mm * 0.001
+	var h := SPEED_STEP_DEG * 2.0
+	var last := 0.0
+	var phi := open_deg + h
+	while phi <= close_deg - h:
+		var acc := (Cylinder.valve_lift(spec, intake, phi + h) - 2.0 * Cylinder.valve_lift(spec, intake, phi) \
+				+ Cylinder.valve_lift(spec, intake, phi - h)) / (h * h)
+		if last * acc < 0.0 and Cylinder.valve_lift(spec, intake, phi) > Cylinder.CHECK_LIFT_M:
+			var jerk := absf(acc - last) / h
+			var flight := pow(6.0 * play_m / jerk, 1.0 / 3.0)
+			out.append(Vector2(phi + flight, 0.5 * jerk * flight * flight))
+		last = acc
+		phi += h
+	return out
 
 
 # Metres per crank degree at checking lift on each flank. For small lifts, use the cam card's half-lift limit.
@@ -180,7 +209,7 @@ func render(frames: int, c: SoundContext) -> PackedFloat32Array:
 		var span := step_deg * float(frames)
 		for ci in c.cylinder_phase_deg.size():
 			var phase := fposmod(c.cylinder_phase_deg[ci] + c.phase_offset_deg, 720.0)
-			for ev in 4:
+			for ev in _event_deg.size():
 				var rel := fposmod(_event_deg[ev] - phase, 720.0)
 				while rel <= span:
 					if rel > 0.0:

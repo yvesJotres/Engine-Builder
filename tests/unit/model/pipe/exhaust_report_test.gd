@@ -46,7 +46,10 @@ func _init() -> void:
 					check(row["shell_mm"] >= 50.0 and row["shell_mm"] <= 80.0,
 						"%s: catalyst shell %.1f mm is outside 50-80 mm" % [id, row["shell_mm"]])
 				"muffler":
-					if id == "kawasaki_zx25r": # a V4 keeps a side can, see exhaust_clearance_test.gd
+					if id == "ducati_panigale_v4": # its box silencer is two lengths, round at the nose
+						check(row.oval >= 1.0, "%s: the box silencer must be wider than it is tall" % id)
+						continue
+					if id == "kawasaki_zx25r":
 						check(row.oval > 1.0, "%s: the low chamber must be wider than it is tall" % id)
 						check(absf(row.volume_l - 4.5) < 0.01, "ZX-25R chamber must hold 4.5 litres")
 						continue

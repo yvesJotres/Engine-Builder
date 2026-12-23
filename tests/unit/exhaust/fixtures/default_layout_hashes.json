@@ -1,158 +1,158 @@
 ﻿{
-    "aalampour_flatplane_v8":  {
-                                   "default":  "dca51a7c0cef4cb560b881b0b480580fae4bf6d1051acbe29f946ba4b75008ee",
-                                   "dyno_args":  "7bd14303a584bc42834f069506a5f309f40bdcfea223770e473de19468828042",
-                                   "total_length_m_default":  5.26608251109719,
-                                   "total_length_m_dyno_args":  6.20268461313099
-                               },
-    "amg_m276_v6":  {
-                        "default":  "e9bd6491a52f9c4cc64349037f49994359b65066765a2c33300efab904043b2f",
-                        "dyno_args":  "7bffa3e72d62a07e3360ef17e7dd7fbe01e458dc82933e530222d56bf992fd71",
-                        "total_length_m_default":  4.05158808957785,
-                        "total_length_m_dyno_args":  4.76610586941242
-                    },
-    "amg_v6_w17":  {
-                       "default":  "8f621dae74647d5efabd31ecf4fa917843245e4e6f06dbb4f51acbc739ad4bce",
-                       "dyno_args":  "efb7041d51b8c33da2b815e7bbccc626efe36576b5415533d989390ecfd6038e",
-                       "total_length_m_default":  4.29783950559795,
-                       "total_length_m_dyno_args":  4.88904651887715
-                   },
-    "bugatti_centodieci":  {
-                               "default":  "79e9b9cbc39bfb73720ec59b7fb465e96afe30bf7d09292bdf9e4e7de6ffe3fa",
-                               "dyno_args":  "0c7ac65b4623200a9138fccf37aa33b9f191e23151fafa254e7a938840c318b4",
-                               "total_length_m_default":  10.7665307579562,
-                               "total_length_m_dyno_args":  12.4697618599981
-                           },
-    "ducati_panigale_v4":  {
-                               "default":  "9fb10b8bf8d2487c8ed43f3ad2ec9550c90100e42fb4579e42e6ed53d24cae00",
-                               "dyno_args":  "3534f18049a15576ced3696eda116aa1c946b63d18bc145ab8e59c2c4ff8c78b",
-                               "total_length_m_default":  2.97596115004271,
-                               "total_length_m_dyno_args":  3.44052710104734
-                           },
-    "harley_sportster_883":  {
-                                 "default":  "e2ffdfaaf59924b0864e95a227cfedbeee405990cd5382665582c6abaf9ca1a1",
-                                 "dyno_args":  "33a813020c0f4de05372e28d8b3724c37497cbd691ad9adb195687d2856901a6",
-                                 "total_length_m_default":  1.69698622766882,
-                                 "total_length_m_dyno_args":  1.95237733926624
-                             },
-    "honda_cbr1000rrr_sp":  {
-                                "default":  "88c936abfd7dcac4fbc893a74752e5a755e83316b0e429a795826d92342cc254",
-                                "dyno_args":  "fb4c6abf4863a0eee9334ed46aef53b6da3f2b22ffe0a29c4908426e23706f83",
-                                "total_length_m_default":  2.9490291479975,
-                                "total_length_m_dyno_args":  3.43050365783274
-                            },
-    "honda_cbr150r":  {
-                          "default":  "f5dd8b13e9db42bc1eb05baaee8a272b06076fb3e2c8af9644a979ae7f06886d",
-                          "dyno_args":  "6c0ad76a72d480fca99bb6da730d66b02e4110733ed4c5098a147742167cedbc",
-                          "total_length_m_default":  1.22454715259373,
-                          "total_length_m_dyno_args":  1.34121863767505
-                      },
-    "honda_cbr150r_k45r":  {
-                               "default":  "f5dd8b13e9db42bc1eb05baaee8a272b06076fb3e2c8af9644a979ae7f06886d",
-                               "dyno_args":  "6c0ad76a72d480fca99bb6da730d66b02e4110733ed4c5098a147742167cedbc",
-                               "total_length_m_default":  1.22454715259373,
-                               "total_length_m_dyno_args":  1.34121863767505
-                           },
-    "honda_cbr250rr":  {
-                           "default":  "e5f0248bccebe002ccb0603b12ce4231b93b32007113bd4850e763823b6362c6",
-                           "dyno_args":  "4b6cc546fbfcc3c0664df1c0422d0149e8cdfa14b41ea583c977c2e9942c4fce",
-                           "total_length_m_default":  1.69873990584165,
-                           "total_length_m_dyno_args":  1.9533234551549
-                       },
-    "honda_cbr250rr_2020":  {
-                                "default":  "584200672cf3d8c913758d4a2767d2b9a0585ba6d32a5b7620b0bfb3e4674a26",
-                                "dyno_args":  "7cdf5109093153ac0d96a961c18ff593ac323a67c44cbc8e06b2f3d1a56d6254",
-                                "total_length_m_default":  1.69878210108727,
-                                "total_length_m_dyno_args":  1.95339916851372
-                            },
-    "honda_cbr250rr_mc14":  {
-                                "default":  "dc40c41b2eb19e64703e67f44062abb0e91a3e32f4d5b25af7957c7d724627ce",
-                                "dyno_args":  "18111ce330bf2a4797fe2081f6f139ac0b9193c718dbc57de97a6720e091be5b",
-                                "total_length_m_default":  2.88733039144427,
-                                "total_length_m_dyno_args":  3.35582260973752
-                            },
-    "honda_cbr250rr_sp_qs":  {
-                                 "default":  "e5f0248bccebe002ccb0603b12ce4231b93b32007113bd4850e763823b6362c6",
-                                 "dyno_args":  "4b6cc546fbfcc3c0664df1c0422d0149e8cdfa14b41ea583c977c2e9942c4fce",
-                                 "total_length_m_default":  1.69873990584165,
-                                 "total_length_m_dyno_args":  1.9533234551549
-                             },
-    "honda_trx520":  {
-                         "default":  "46755ff46452f8c361e2217d9984723b57b6dbed7e11f5c0f956b1cea872cf4e",
-                         "dyno_args":  "317dc19e7e5907fa3ef7943442ea97f842543077b5cfbed5a7f4f588dc033cfc",
-                         "total_length_m_default":  1.22454715259373,
-                         "total_length_m_dyno_args":  1.34121863767505
-                     },
-    "honda_v3r900":  {
-                         "default":  "e3d9f4a9e1833497ffc269561cbed997a4bd8d0715241dfe8f7ef0a93839bf0d",
-                         "dyno_args":  "8bfc80544d51c21f00df68857a0f4ad3d0dcfacf66736e1fea20486b8eee9c50",
-                         "total_length_m_default":  2.14300005231053,
-                         "total_length_m_dyno_args":  2.49362535793334
-                     },
-    "kawasaki_h2r":  {
-                         "default":  "b338531821c41cc071acedb6751a3a2da4c1cdd9a30917977ee36cd9c1cb1f08",
-                         "dyno_args":  "a5d8d406e1fd89aa9f42f8e54cb52c57fe1f30960497fd6a344511b9da9c11b3",
-                         "total_length_m_default":  2.98948805201799,
-                         "total_length_m_dyno_args":  3.44176726732403
-                     },
-    "kawasaki_ninja_150rr":  {
-                                 "default":  "2cb5b580061e70c67f5c23adf6926186e09103cb9d13cebe02c0551b3742585c",
-                                 "dyno_args":  "4421bce931515e56a1a42ae376bc20de3182af986d42848575fb9f806cbbe874",
-                                 "total_length_m_default":  1.00000003129244,
-                                 "total_length_m_dyno_args":  1.00000003427267
-                             },
-    "kawasaki_ninja_300":  {
-                               "default":  "6fcf75466e10ff8d7bf54ab21e14bfecb6905684d9e4535f9767bf43227fdcc7",
-                               "dyno_args":  "dee073f65b41b7654ff98f2a26c2527936e479d2b28d8109aa36b3cae07e6088",
-                               "total_length_m_default":  1.69873990584165,
-                               "total_length_m_dyno_args":  1.9533234551549
-                           },
-    "kawasaki_zx25r":  {
-                           "default":  "449aabbf7e56e0789db2e3bfd3be87244b130919e50fd66f16d08093cf4093d2",
-                           "dyno_args":  "7f1a06c192efda035c3478896f2af94a802bf61f50d072674e60a4d4d03f1e35",
-                           "total_length_m_default":  2.89773733727634,
-                           "total_length_m_dyno_args":  3.36703178696334
-                       },
-    "kawasaki_zx25r_se":  {
-                              "default":  "449aabbf7e56e0789db2e3bfd3be87244b130919e50fd66f16d08093cf4093d2",
-                              "dyno_args":  "7f1a06c192efda035c3478896f2af94a802bf61f50d072674e60a4d4d03f1e35",
-                              "total_length_m_default":  2.89773733727634,
-                              "total_length_m_dyno_args":  3.36703178696334
-                          },
-    "m276_de30la":  {
-                        "default":  "9999ec6751fa9205ba80a801ed8e5afbaa55145aa497e2886cfd0393e89e960b",
-                        "dyno_args":  "2d4b22bcfc260f79c6a8ec11f9f8c8da1c77bbb26ed6048422301debd614f79f",
-                        "total_length_m_default":  4.27854962702841,
-                        "total_length_m_dyno_args":  4.89628753848374
-                    },
-    "new_engine":  {
-                       "default":  "f5dd8b13e9db42bc1eb05baaee8a272b06076fb3e2c8af9644a979ae7f06886d",
-                       "dyno_args":  "6c0ad76a72d480fca99bb6da730d66b02e4110733ed4c5098a147742167cedbc",
-                       "total_length_m_default":  1.22454715259373,
-                       "total_length_m_dyno_args":  1.34121863767505
-                   },
-    "yamaha_mt07":  {
-                        "default":  "d1744da6bbc9f72f93c73e1a3dfc8addbe2560f2809e7df7eb223496be06ec23",
-                        "dyno_args":  "30aa88d23f09caa38a9df34d97ed9ece0d136faa91c7f187181edc2c62365782",
-                        "total_length_m_default":  1.71832727789879,
-                        "total_length_m_dyno_args":  1.9778920263052
-                    },
-    "yamaha_rd350":  {
-                         "default":  "58fedb008ded79c17c894d0efce3e767cc73b47ca7cdfd8858df580818292bc9",
-                         "dyno_args":  "414c138f8d82fbf757b619a330d6c87675ff911e40aa4c5a1026cf34deb0690f",
-                         "total_length_m_default":  2.19999983534217,
-                         "total_length_m_dyno_args":  2.1999998178333
-                     },
-    "yamaha_yzf_r1m":  {
-                           "default":  "4649e76b9e3c06b2aa34c902fdfeada48dace91dbff3d8b1da8d466f50a71a21",
-                           "dyno_args":  "4815eb67f34ccef6bcf19f11d65345554ab6e38cbdf8b464ef64a1121d31feae",
-                           "total_length_m_default":  2.94778557233512,
-                           "total_length_m_dyno_args":  3.42908956538886
-                       },
-    "yamaha_yzf_r6":  {
-                          "default":  "8dcc92b209590a6f9d71c3b1462ebf84fdbdae1feb9ada307b7661ee9fb3e1b5",
-                          "dyno_args":  "775cd11b2dd18df0ebbd6a963f4c091bec1ad462363314fd8ce0c0dcca47b111",
-                          "total_length_m_default":  2.91947054881603,
-                          "total_length_m_dyno_args":  3.39222336877137
-                      }
+	"aalampour_flatplane_v8": {
+		"default": "486762673e7909747ba308d4ddf4c988e7d0e89f8bb7ddec6214a2c9cdf275d8",
+		"dyno_args": "85668e24e221fc955a328c14a86ccde11aa7f48ce84b727f3a4e86a4d97ceb43",
+		"total_length_m_default": 5.24663322549313,
+		"total_length_m_dyno_args": 6.14958729054779
+	},
+	"amg_m276_v6": {
+		"default": "2a1e6ae41a2808bea1c955fa94952356b118b339d6d9072d3897f7cf79d424cd",
+		"dyno_args": "5b16c2342bbd6c9bbef808511c19784a833d857ba5ea41200bb7395ebed626a5",
+		"total_length_m_default": 4.03267602864653,
+		"total_length_m_dyno_args": 4.71468373276293
+	},
+	"amg_v6_w17": {
+		"default": "ec94f556d7dc8180b4e21c0a41000e7ae618b1682f2e986f532927763fd06074",
+		"dyno_args": "b9bd9b83bfffdd4687da5bbeaa48ab001f24040e4d4dfbe14fcf277a1ad5cac1",
+		"total_length_m_default": 4.2775814274326,
+		"total_length_m_dyno_args": 4.8334980070591
+	},
+	"bugatti_centodieci": {
+		"default": "980270308b883150f61d88abb9c34a444864220587f7c3256aa67c9048daaa0e",
+		"dyno_args": "6ac5e58b611821aef665f963fcce8482a3b3bb58b21c9673dbcf948923b47a74",
+		"total_length_m_default": 10.7454624289647,
+		"total_length_m_dyno_args": 12.4118257418275
+	},
+	"ducati_panigale_v4": {
+		"default": "7d407c9d8132dc8d1e29f5aff9b7896083522e2188a66ca2e8bf25090762653f",
+		"dyno_args": "fb4a462a163b4f3c1bd608a52446d3f4a8222e0fa03ec5fcd0793af41c26e9fd",
+		"total_length_m_default": 2.95903196316212,
+		"total_length_m_dyno_args": 3.39575971048325
+	},
+	"harley_sportster_883": {
+		"default": "8ac16ada5d92b6c9abb2c453ea78e266d1e5ef92f886b2440baece4c3a82e7cf",
+		"dyno_args": "b3ad94fb5483a70cbdf70efce9889b7c0e32052fd8a15034286da4928b7fd61b",
+		"total_length_m_default": 1.68181961830705,
+		"total_length_m_dyno_args": 1.91455099768937
+	},
+	"honda_cbr1000rrr_sp": {
+		"default": "d83927b4a9257a8208c46cf6593c45881fe28215ec02eb26b43c8b006980473e",
+		"dyno_args": "dd085b0796c7a03efb3bc67e726d7d7e1f237f31a3a1c79a932e80de6c0c7e66",
+		"total_length_m_default": 2.93270182870328,
+		"total_length_m_dyno_args": 3.38796345349401
+	},
+	"honda_cbr150r": {
+		"default": "177c292c12eac493f344a2f9bdab9e2e39f04e4ced9e70fe061d35d86e196e0f",
+		"dyno_args": "b0d304be109d061ad18e3e7c92330c53ee23b101e52da7124b305e281b454513",
+		"total_length_m_default": 1.19193418193609,
+		"total_length_m_dyno_args": 1.3086056670174
+	},
+	"honda_cbr150r_k45r": {
+		"default": "177c292c12eac493f344a2f9bdab9e2e39f04e4ced9e70fe061d35d86e196e0f",
+		"dyno_args": "b0d304be109d061ad18e3e7c92330c53ee23b101e52da7124b305e281b454513",
+		"total_length_m_default": 1.19193418193609,
+		"total_length_m_dyno_args": 1.3086056670174
+	},
+	"honda_cbr250rr": {
+		"default": "6a92c96bdd987481f7e82ad3028e5298c92e39c715492ed160241821784cacab",
+		"dyno_args": "af3ec52d19d4e5c4027a7ee01f8f619827dfd024e14104c3f6be56c27d261be7",
+		"total_length_m_default": 1.68332921825349,
+		"total_length_m_dyno_args": 1.91445084549487
+	},
+	"honda_cbr250rr_2020": {
+		"default": "ce0750c65d5e496201adb613b92076367652adc04c6df901b62bbdc31aa0bcd3",
+		"dyno_args": "570bdae40a9be252532c17305750d4e1f230a7570171c942b413bf1595109781",
+		"total_length_m_default": 1.68337141349912,
+		"total_length_m_dyno_args": 1.91452655885369
+	},
+	"honda_cbr250rr_mc14": {
+		"default": "b997453fde57025575dbc63482ebc7519e54fbe2d219dcbedaffcf9cbdeb8edc",
+		"dyno_args": "56be3d644ea573579049805b777dd8f403b39f67b33df1f4e9f273ed22660673",
+		"total_length_m_default": 2.87216371949762,
+		"total_length_m_dyno_args": 3.31799622606486
+	},
+	"honda_cbr250rr_sp_qs": {
+		"default": "6a92c96bdd987481f7e82ad3028e5298c92e39c715492ed160241821784cacab",
+		"dyno_args": "af3ec52d19d4e5c4027a7ee01f8f619827dfd024e14104c3f6be56c27d261be7",
+		"total_length_m_default": 1.68332921825349,
+		"total_length_m_dyno_args": 1.91445084549487
+	},
+	"honda_trx520": {
+		"default": "afd608c4d6704d76871e2fbfe29198cac60a8a6cfba71b38075bf4874bd65c8e",
+		"dyno_args": "2707960cbea11a3742b97d5e1d133ae64398d604a5fa97c252fab8b335f71847",
+		"total_length_m_default": 1.19193418193609,
+		"total_length_m_dyno_args": 1.3086056670174
+	},
+	"honda_v3r900": {
+		"default": "d0393caef5390dab3a3311ccb93686ad055cc9512a6f0d87363e26a27ede2ceb",
+		"dyno_args": "d1088325a9962563c48683e558d238df021385c711ec6cd134aa19a20f3df99b",
+		"total_length_m_default": 2.12783344294876,
+		"total_length_m_dyno_args": 2.45579901635647
+	},
+	"kawasaki_h2r": {
+		"default": "6c10fa2e5979eb290d29e9904d788752d2795441ebe88e302039e89223de7f9e",
+		"dyno_args": "03341739e12a0884dc06079d02a087479d44e47c3d79e781d0a1fbfb4ce6845a",
+		"total_length_m_default": 2.97281741630286,
+		"total_length_m_dyno_args": 3.39794143978506
+	},
+	"kawasaki_ninja_150rr": {
+		"default": "2cb5b580061e70c67f5c23adf6926186e09103cb9d13cebe02c0551b3742585c",
+		"dyno_args": "4421bce931515e56a1a42ae376bc20de3182af986d42848575fb9f806cbbe874",
+		"total_length_m_default": 1.00000003129244,
+		"total_length_m_dyno_args": 1.00000003427267
+	},
+	"kawasaki_ninja_300": {
+		"default": "ac0183f4d9e7850229becb79094f2da6a8a00fb40ba0b14fc64a111d4972a171",
+		"dyno_args": "36bfe88c6c72a3b18a96df4edad54e833c986e5a494761e7d6d385a9141214c4",
+		"total_length_m_default": 1.68332921825349,
+		"total_length_m_dyno_args": 1.91445084549487
+	},
+	"kawasaki_zx25r": {
+		"default": "ad6f39345335a4ff66010eb8b5368888fbba2cd72f45d8bc5029ac0a8598bd14",
+		"dyno_args": "b601da45f816f1abe07a2857af428e319f5c5fbf977eb67a3f4775eb2867a845",
+		"total_length_m_default": 2.88207958973944,
+		"total_length_m_dyno_args": 3.32713273018599
+	},
+	"kawasaki_zx25r_se": {
+		"default": "ad6f39345335a4ff66010eb8b5368888fbba2cd72f45d8bc5029ac0a8598bd14",
+		"dyno_args": "b601da45f816f1abe07a2857af428e319f5c5fbf977eb67a3f4775eb2867a845",
+		"total_length_m_default": 2.88207958973944,
+		"total_length_m_dyno_args": 3.32713273018599
+	},
+	"m276_de30la": {
+		"default": "ab9cdde95034a50c3038057b0cd570ebb4b346bb26f71ce58f8ee275b5d5a9dc",
+		"dyno_args": "6d8a2291f0e098e97866a10e5d748e483ca856380b63fd0bc0a333ffc589017d",
+		"total_length_m_default": 4.25990534685552,
+		"total_length_m_dyno_args": 4.84571679662913
+	},
+	"new_engine": {
+		"default": "177c292c12eac493f344a2f9bdab9e2e39f04e4ced9e70fe061d35d86e196e0f",
+		"dyno_args": "b0d304be109d061ad18e3e7c92330c53ee23b101e52da7124b305e281b454513",
+		"total_length_m_default": 1.19193418193609,
+		"total_length_m_dyno_args": 1.3086056670174
+	},
+	"yamaha_mt07": {
+		"default": "89d4c922f48049add27fe40c67e2197cce219c9516943833d20db5db3219302a",
+		"dyno_args": "6e3bbde80d51e3f90b41af7c847d2f9905b39fce2460fcb3e11f1b587f259dc2",
+		"total_length_m_default": 1.70191320590675,
+		"total_length_m_dyno_args": 1.93502291403711
+	},
+	"yamaha_rd350": {
+		"default": "58fedb008ded79c17c894d0efce3e767cc73b47ca7cdfd8858df580818292bc9",
+		"dyno_args": "414c138f8d82fbf757b619a330d6c87675ff911e40aa4c5a1026cf34deb0690f",
+		"total_length_m_default": 2.19999983534217,
+		"total_length_m_dyno_args": 2.1999998178333
+	},
+	"yamaha_yzf_r1m": {
+		"default": "c32fad990f356ae397c586099e384d8b6ecda067c6e09327750ba1d353161f3f",
+		"dyno_args": "d7a82d7a3c1f08d6165b25818fe3b91b7c1b69862409e34e73a6cf18f0374a29",
+		"total_length_m_default": 2.93085638545454,
+		"total_length_m_dyno_args": 3.38432217482477
+	},
+	"yamaha_yzf_r6": {
+		"default": "0ada0d237426be331d641c0c0e1db85385e22aded097b13c62a68cc8c36cb3ea",
+		"dyno_args": "44833ae5628aa7909f56640ebac4dd4bc217d3c1c2ea8ab75020729d0e6d543e",
+		"total_length_m_default": 2.9030564147979,
+		"total_length_m_dyno_args": 3.34935422893614
+	}
 }

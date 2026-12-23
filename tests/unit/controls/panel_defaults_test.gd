@@ -9,7 +9,7 @@ const FIELDS := ["cylinders", "bore_mm", "stroke_mm", "redline_rpm", "flywheel_k
 		"intake_centre_deg", "intake_duration_deg", "intake_lift_mm", "exhaust_centre_deg", "exhaust_duration_deg",
 		"exhaust_lift_mm", "ignition_offset_deg", "idle_target_rpm", "compression_ratio", "crossplane", "layout",
 		"vehicle_type", "transmission_type", "wheelbase_mm", "wheel_radius_m", "vehicle_length_mm", "vehicle_width_mm", "vehicle_height_mm", "front_track_mm", "rear_track_mm", "front_wheel_radius_m", "front_tire_width_mm", "rear_tire_width_mm", "fuel_capacity_l", "drag_area_m2", "max_boost_ratio", "has_quickshifter", "quickshifter_min_rpm", "quickshifter_down", "has_launch_control", "has_abs", "has_traction_control", "quickshifter", "launch_control", "abs_enabled", "traction_control_enabled", "speed_limit_enabled", "speed_limit_kmh",
-		"swingarm_style", "frame_style", "chain_side"] # t_44a38d68: the rear-layout options go through the panel like everything else — a wrong default_index silently un-singles the Panigale
+		"swingarm_style", "frame_style", "seat_style", "rear_suspension", "chain_side"] # t_44a38d68: the rear-layout options go through the panel like everything else — a wrong default_index silently un-singles the Panigale
 
 const VALVE_FIELDS := ["intake_centre_deg", "intake_duration_deg", "intake_lift_mm", "exhaust_centre_deg", "exhaust_duration_deg", "exhaust_lift_mm"]
 

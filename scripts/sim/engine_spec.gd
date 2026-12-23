@@ -16,6 +16,7 @@ extends Resource
 @export var swingarm_style := "double_sided"
 @export var frame_style := "standard" # model only: "standard" or a key of TYPES in scripts/model/bike/frames.gd
 @export var frame_color := "" # model only: html colour, empty for the frame type's own
+@export var seat_style := "bike_seat" # model only: "bike_seat" is the bike's own, the rest start with a Seat.STYLES name
 @export var rear_suspension := "link" # model only: "link", "frame_rocker", "horizontal_back_link" or "twin_shock"
 @export var fork_model := "standard_fork"
 # Front fork, model only; 0 where the bike's figure is not known. Sources: docs/front_suspension_references.md
@@ -39,6 +40,7 @@ extends Resource
 @export var clutch_spring_count := 6 # drawing only
 @export var chain_side := "left" # visual option: RIDER's side the chain, the swingarm and (single-sided) the rear brake sit on. "left" is world +X (the bike faces +Z) and is what the model has always drawn; "right" mirrors the plane. The engine's own crank stubs do not move.
 @export var cam_drive_style := "chain" # visual option for four-stroke engines
+@export var desmo_play_mm := 0.0 # sound only: total play between a desmo valve's two rockers; 0 means spring valves
 @export var cam_layout := "dohc" # visual/mechanical option for four-stroke engines: dohc | sohc | ohv (pushrods). Valve timing and lift are unchanged.
 @export var induction := "injection" # how the fuel gets in: "injection" (a nozzle per cylinder) | "carburettor" (a bell with a float bowl, two-strokes)
 @export var wheelbase_mm := 1310.0
@@ -105,6 +107,8 @@ extends Resource
 # own butterfly of throttle_bore_mm, the air upstream of them (the airbox) is at the supply pressure, and each body has its own small volume. Four-stroke
 # injected engines only; a carburettor or two-stroke engine keeps the shared manifold. Off by default; throttle_count then sets the shared inlet area.
 @export var individual_throttles := false
+## Share of the dynamic pressure a forward-facing intake duct keeps in the airbox while riding; 0 = no ram duct.
+@export var ram_air_recovery := 0.0
 @export var throttle_body_length_mm := 40.0 # throttle plate to runner, sets each body's volume with the bore; an estimate, set it when a bike's is known
 @export var manifold_volume_scale := 1.0
 @export var clutch_capacity_nm := 0.0
@@ -309,9 +313,11 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var intake_display := "stock" # visual option; stock stack dimensions are not verified
 @export var velocity_stack_length_mm := 70.0 # visual aftermarket stack length, not a factory dimension
 @export var wall_heat_scale := 1.0 # 1 keeps the generic wall-heat estimate. Lower keeps more of the burn as torque on an engine that publishes more than that estimate gives
-@export var valve_cd := 0.7 # discharge coefficient of the valve curtain. 0.7 is the small-single estimate
-@export var intake_port_throat_mm2 := 0.0 # four-stroke: total intake port throat area per cylinder, mm2 (both intake valves). 0 = model default 981.7 mm2 (small-engine estimate). Size from the valve heads: throat ~0.85-0.90 x valve diameter per valve.
-@export var intake_port_loss_k := 0.0 # four-stroke: dynamic-pressure loss coefficient of the intake port passage, dp = K*0.5*rho*v^2 at the throat. 0 = model default 1.5 (rough small-engine estimate). A shaped production port is ~0.5-1.0.
+@export var intake_seat_mm := 0.0 # one intake valve seat inner diameter, the flow area. 0 = Cylinder.SEAT_OF_HEAD x the head (estimate)
+@export var exhaust_seat_mm := 0.0 # the same for one exhaust valve
+@export var valve_cd := 0.7 # valve flow against the bench curve (Cylinder.VALVE_FLOW): 0.7 is the curve itself, 0.77 flows 10% more
+@export var intake_port_throat_mm2 := 0.0 # used only by native libraries older than 2026-12-23: the bench curve that replaced it includes the port
+@export var intake_port_loss_k := 0.0 # loss coefficient of the lumped runner, 0 = 1.5 (estimate). Older native libraries also charge it at the valve
 @export var exhaust_centre_deg := 255.0 # centre of the exhaust event
 @export var exhaust_duration_deg := 230.0 # exhaust valve open, degrees of crank
 @export var exhaust_lift_mm := 5.0 # exhaust peak lift

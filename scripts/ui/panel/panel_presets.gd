@@ -74,7 +74,7 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 				var kind_idx := FuelTank.KINDS.find(kind_str)
 				option.select(max(kind_idx, 0))
 			elif key == "intake_display":
-				var label: String = "Velocity stack" if str(value) == "velocity_stack" else "Stock"
+				var label: String = {"velocity_stack": "Velocity stack", "side_cleaner": "Side air cleaner"}.get(str(value), "Stock")
 				panel._select_text(option, label)
 			else:
 				if value != null:
@@ -109,6 +109,8 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 	# gearbox: K45R values unless the preset gives its own
 	panel.primary_ratio = p.get("primary_ratio", 3.26)
 	panel.exhaust_valve_mm = p.get("exhaust_valve_mm", 17.0)
+	panel.intake_seat_mm = p.get("intake_seat_mm", 0.0)
+	panel.exhaust_seat_mm = p.get("exhaust_seat_mm", 0.0)
 	panel.wall_heat_scale = p.get("wall_heat_scale", 1.0)
 	panel.valve_cd = p.get("valve_cd", 0.7)
 	panel.final_drive = p.get("final_drive", 3.0)

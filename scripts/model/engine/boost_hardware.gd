@@ -33,10 +33,25 @@ const CHAMBER_LITRES := 6.0
 const CHAMBER_DEPTH := 1.6 # depth over height, judged from the cutaway photo
 # Along the shaft from the impeller, read off the rear cutaway photo (about +-15 mm, no dimensioned drawing found)
 const RING_X := -1.27
-const SPROCKET_X := -2.0
+const SPROCKET_X := -1.94 # within the reading error, and clear of the gear on the 6th web
 const RING_PITCH_R := 0.40 # inside a 93 mm ring gear; 8x then sets the sun at 5 mm and the planets at 17.5 mm
-const SPROCKET_R := 0.295
 const CHAIN_PITCH := 0.08 # visual
+# The drive, after Kawasaki Technical Review 180 (2019) fig. 4: a gear on the crank's 6th web, an intermediate shaft, a chain, the planetary.
+# 46, 22 and 25 teeth are the Kawasaki parts catalogue's (ZX1000N 2015); 60 on the crank then gives the review's 9.18 in all.
+const CRANK_TEETH := 60
+const JACK_TEETH := 46
+const JACK_SPROCKET_TEETH := 22
+const SPROCKET_TEETH := 25
+const GEAR_MODULE := 0.02 # 2 mm, an estimate: no centre distance is published
+const SPROCKET_R := SPROCKET_TEETH * CHAIN_PITCH / TAU
+const JACK_SPROCKET_R := JACK_SPROCKET_TEETH * CHAIN_PITCH / TAU
+const IMPELLER_PER_CRANK := PLANETARY * CRANK_TEETH / JACK_TEETH * JACK_SPROCKET_TEETH / SPROCKET_TEETH
+const GEAR_CASE_R := 0.53
+const GEAR_WIDTH := 0.2
+const DRIVE_GEAR_WIDTH := 0.1 # crank and intermediate gears: visual, narrow enough to leave the chain beside them
+const SUN_TEETH := 10
+const PLANET_TEETH := 35
+const RING_TEETH := 80
 const VOLUTE_STEPS := 48
 const BLADE_STEPS := 10
 
@@ -180,6 +195,7 @@ static func make_turbo(part: Dictionary, blades := COMPRESSOR_BLADES) -> Node3D:
 	var cv := make_volute(c_tip * 0.5 + c_tip * 0.03, c_tip * 0.2, half_centre + c_tip * 0.08, c_glass, true)
 	cv.name = "compressor_housing"
 	turbo.add_child(cv)
+	_wheel_housing(turbo, "compressor", c_tip, c_eye, c_tip * 0.42, c_tip * 0.07, half_centre, 1.0, c_glass)
 	# inlet snout: the housing wall around the inducer, so the blades do not stand out in the air
 	_cylinder("compressor_inlet", c_eye * 0.54, c_eye * 0.54, c_tip * 0.35, Vector3(half_centre + c_tip * 0.6, 0.0, 0.0), c_glass, turbo, true)
 	# turbine wheel (-X), mirrored
@@ -191,6 +207,7 @@ static func make_turbo(part: Dictionary, blades := COMPRESSOR_BLADES) -> Node3D:
 	var tv := make_volute(t_tip * 0.5 + t_tip * 0.03, t_tip * 0.22, -half_centre - t_tip * 0.08, _material(Color(0.25, 0.22, 0.2), 0.3, 0.7, 0.4))
 	tv.name = "turbine_housing"
 	turbo.add_child(tv)
+	_wheel_housing(turbo, "turbine", t_tip, t_exit, t_tip * 0.35, t_tip * 0.1, half_centre, -1.0, tv.get_node("scroll").material_override)
 	# where the exhaust arrives (the end of the tangential inlet duct) and which way the gas leaves, in turbo space: a layout can attach to these
 	var rho_t := t_tip * 0.22
 	turbo.set_meta("turbine_inlet", tv.position + Vector3(0.0, 3.0 * rho_t, t_tip * 0.5 + t_tip * 0.03 + rho_t))
@@ -202,6 +219,23 @@ static func make_turbo(part: Dictionary, blades := COMPRESSOR_BLADES) -> Node3D:
 	_cylinder("turbine_outlet", t_exit * 0.56, t_exit * 0.56, t_tip * 0.5, Vector3(-half_centre - t_tip * 0.3, 0.0, 0.0), _material(Color(0.25, 0.22, 0.2), 0.3, 0.7, 0.4), turbo, true)
 	turbo.set_meta("turbine_outlet", Vector3(-half_centre - t_tip * 0.55, 0.0, 0.0))
 	return turbo
+
+
+# What carries a scroll: a back plate on the centre housing, a lip out to the scroll's inner edge, and the wall over the blades running from
+# there to the inlet or outlet snout. Its thickness is not drawn: no dimensioned section of this turbo was found. side = +1 compressor.
+static func _wheel_housing(turbo: Node3D, prefix: String, d_tip: float, d_eye: float, axial_len: float, exit_span: float, back: float, side: float, mat: Material) -> void:
+	var scroll_in := d_tip * 0.53 # make_volute's r_wheel
+	var rim := Vector2(exit_span + d_tip * 0.015, d_tip * 0.515) # where _shroud ends
+	var profile: Array[Vector2] = [Vector2(-d_tip * 0.02, d_tip * 0.2), Vector2(-d_tip * 0.02, scroll_in), Vector2(rim.x, scroll_in), rim]
+	_mesh_node(prefix + "_backplate", _grid(profile.size() - 1, 32, func(i: int, j: int) -> Vector3:
+		var a := TAU * float(j) / 32.0
+		return Vector3(side * (back + profile[i].x), profile[i].y * sin(a), profile[i].y * cos(a))), mat, turbo)
+	var wall := Node3D.new()
+	wall.name = prefix + "_shroud"
+	wall.position.x = side * back
+	wall.rotation.y = 0.0 if side > 0.0 else PI
+	turbo.add_child(wall)
+	_shroud(d_tip, d_eye, axial_len, exit_span, mat, wall)
 
 
 # A charge cooler: a finned core between two end tanks, each with a stub for the pipe. Core size is a visual choice. The long axis is X; the
@@ -251,11 +285,11 @@ static func load_part(path := PART_FILE) -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
-# The H2R's centrifugal blower: impeller and scroll, a planetary step-up behind it and the chain sprocket that drives it. duct_top is the height
-# of the discharge duct's end above the shaft, chain_foot where the chain enters the crankcase below it. The meta "covers" lists the
-# castings. Kawasaki does not say which planetary member is held: a held carrier is drawn, because then a crank turning forward, reversed once by
+# The H2R's centrifugal blower: impeller and scroll, a planetary step-up behind it and the drive down to the crank. duct_top is the height
+# of the discharge duct's end above the shaft, foot the top of the casing its mounts stand on, crank the crank gear's centre and jack (y, z)
+# the intermediate shaft's, all from the blower's shaft. The meta "covers" lists the castings. Kawasaki does not say which planetary member is held: a held carrier is drawn, because then a crank turning forward, reversed once by
 # the step gear, turns the impeller the way the photographed scroll is wound.
-static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, chain_foot := -1.2) -> Node3D:
+static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, foot := -1.2, crank := Vector3(-2.19, -1.98, 1.26), jack := Vector2(-1.14, 0.61)) -> Node3D:
 	var b := Node3D.new()
 	b.name = "CentrifugalBlower"
 	var d := d_impeller_mm * MM
@@ -266,7 +300,16 @@ static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, chain
 	var iw := make_wheel(d, BLOWER_EYE, BLOWER_BLADES, VISUAL_BACKSWEEP_DEG, d * 0.42, d * 0.07, bright, true)
 	iw.name = "impeller"
 	b.add_child(iw)
-	_cylinder("impeller_shaft", 0.03, 0.03, -RING_X, Vector3(RING_X * 0.5, 0.0, 0.0), steel, iw)
+	_cylinder("impeller_shaft", 0.06, 0.06, -RING_X, Vector3(RING_X * 0.5, 0.0, 0.0), steel, iw)
+	# its two bearings and the spring between them, in a casing on the back plate (Technical Review fig. 5, scaled against the 69 mm wheel)
+	_cylinder("bearing_casing", 0.127, 0.127, 0.42, Vector3(-0.26, 0.0, 0.0), cast, b, true)
+	for x in [-0.14, -0.42]:
+		_cylinder("impeller_bearing", 0.127, 0.127, 0.08, Vector3(x, 0.0, 0.0), bright, b)
+	_mesh_node("bearing_spring", _grid(72, 6, func(i: int, j: int) -> Vector3:
+		var t := float(i) / 72.0
+		var a := TAU * 4.0 * t
+		var r := 0.085 + 0.012 * cos(TAU * float(j) / 6.0)
+		return Vector3(-0.18 - 0.2 * t + 0.012 * sin(TAU * float(j) / 6.0), r * sin(a), r * cos(a))), steel, b)
 	# housing: scroll, the wall over the blades, the inlet ring on the open side and a back plate
 	var rho := d * 0.2
 	var r_scroll := d * 0.53
@@ -284,6 +327,10 @@ static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, chain
 	_shroud(d, BLOWER_EYE, d * 0.42, d * 0.07, cast, b)
 	covers.append(b.get_node("shroud"))
 	covers.append(_cylinder("inlet_ring", BLOWER_EYE * 0.53, BLOWER_EYE * 0.53, 0.12, Vector3(d * 0.42 + 0.06, 0.0, 0.0), cast, b, true))
+	var ring := ArrayMesh.new() # flat-ended: ClipCheck reads a CylinderMesh as a capsule, far longer than this short ring
+	ring.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, (covers[-1].mesh as PrimitiveMesh).get_mesh_arrays())
+	ring.surface_set_material(0, (covers[-1].mesh as PrimitiveMesh).material)
+	covers[-1].mesh = ring
 	_cylinder("back_plate", r_scroll + rho, r_scroll + rho, 0.03, Vector3(-0.05, 0.0, 0.0), cast, b)
 	for k in 9: # housing screws, round the rim
 		var a := TAU * (float(k) + 0.5) / 9.0
@@ -291,35 +338,55 @@ static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, chain
 	# planetary: the ring is driven, the planets turn on fixed pins, the sun is on the impeller shaft
 	var sun_r := RING_PITCH_R / PLANETARY
 	var planet_r := (RING_PITCH_R - sun_r) * 0.5
-	var tooth := sun_r * 2.0 / 10.0 # 10 / 35 / 80 teeth give the 8x; the real counts are not published
-	_gear(iw, "sun", 10, tooth, RING_X, steel)
-	(iw.get_node("sun") as Node3D).rotate_x(PI / 10.0) # half a tooth, so its teeth sit in the planets' gaps
+	var tooth := sun_r * 2.0 / SUN_TEETH # 10 / 35 / 80 teeth give the 8x; the real counts are not published
+	var sun_turn := PI / SUN_TEETH
+	_gear(iw, "sun", SUN_TEETH, tooth, RING_X, steel)
+	(iw.get_node("sun") as Node3D).rotate_x(sun_turn)
+	var carrier_x := RING_X + 0.18
+	var ring_turn := 0.0
 	for k in 3: # three is the most that fit round the sun at this ratio
 		var pin := Node3D.new()
 		pin.name = "planet_%d" % k
 		var a := TAU * float(k) / 3.0
 		pin.position = Vector3(0.0, sin(a), cos(a)) * (sun_r + planet_r)
 		b.add_child(pin)
-		_gear(pin, "teeth", 35, tooth, RING_X, steel)
-	_cylinder("carrier", sun_r + planet_r + 0.06, sun_r + planet_r + 0.06, 0.05, Vector3(RING_X + 0.18, 0.0, 0.0), cast, b)
+		_gear(pin, "teeth", PLANET_TEETH, tooth, RING_X, steel)
+		# phase: seen along the shaft the planet lies at `at`; a tooth of one gear meets a gap of the other
+		var at := PI - a
+		var planet_turn := at + PI - TAU / PLANET_TEETH * fposmod(0.5 - fposmod((at - sun_turn) * SUN_TEETH / TAU, 1.0), 1.0)
+		(pin.get_node("teeth") as Node3D).rotate_x(planet_turn)
+		ring_turn = at - TAU / RING_TEETH * fposmod((at - planet_turn) * PLANET_TEETH / TAU, 1.0) # the same for all three planets
+		var axle := carrier_x - RING_X + GEAR_WIDTH * 0.5
+		_cylinder("planet_pin_%d" % k, 0.04, 0.04, axle, pin.position + Vector3(carrier_x - axle * 0.5, 0.0, 0.0), bright, b)
+	# held: a plate for the pins, with three arms out to the gear case's wall
+	var plate_r := sun_r + planet_r + 0.06
+	_cylinder("carrier", plate_r, plate_r, 0.05, Vector3(carrier_x, 0.0, 0.0), cast, b)
+	for k in 3:
+		var a := TAU * (float(k) + 0.5) / 3.0
+		var reach := GEAR_CASE_R - plate_r + 0.05
+		_box("carrier_arm_%d" % k, Vector3(0.05, reach, 0.09), Vector3(carrier_x, sin(a), cos(a)) * Vector3(1.0, GEAR_CASE_R - reach * 0.5, GEAR_CASE_R - reach * 0.5), cast, b).rotation.x = PI * 0.5 - a
 	var drive := Node3D.new()
 	drive.name = "drive_shaft"
 	b.add_child(drive)
 	_cylinder("ring_gear", 0.465, 0.465, 0.24, Vector3(RING_X, 0.0, 0.0), steel, drive, true)
-	_cylinder("ring_bore", RING_PITCH_R, RING_PITCH_R, 0.24, Vector3(RING_X, 0.0, 0.0), steel, drive, true)
+	_ring_teeth(drive, tooth, ring_turn, steel)
 	_cylinder("ring_web", 0.465, 0.465, 0.03, Vector3(RING_X - 0.13, 0.0, 0.0), steel, drive)
 	_cylinder("input_shaft", 0.09, 0.09, RING_X - 0.13 - SPROCKET_X + 0.14, Vector3((RING_X - 0.13 + SPROCKET_X - 0.14) * 0.5, 0.0, 0.0), steel, drive)
-	EngineModel._timing_sprocket(drive, SPROCKET_R, 23, Vector3(SPROCKET_X, 0.0, 0.0), steel)
+	EngineModel._timing_sprocket(drive, SPROCKET_R, SPROCKET_TEETH, Vector3(SPROCKET_X, 0.0, 0.0), steel)
+	_add_crank_drive(b, crank, jack, covers, steel, cast, bright)
 	for x in [-1.52, -1.76]:
 		_cylinder("bearing", 0.21, 0.21, 0.1, Vector3(x, 0.0, 0.0), bright, b)
 	# castings round the drive: gear case, bearing carrier, and the chain case standing on the crankcase
 	covers.append(_cylinder("nose_case", 0.2, 0.36, 0.95, Vector3(-0.54, 0.0, 0.0), cast, b))
-	covers.append(_cylinder("gear_case", 0.53, 0.53, 0.5, Vector3(RING_X, 0.0, 0.0), cast, b))
+	covers.append(_cylinder("gear_case", GEAR_CASE_R, GEAR_CASE_R, 0.5, Vector3(RING_X, 0.0, 0.0), cast, b))
 	covers.append(_cylinder("bearing_case", 0.27, 0.27, 0.36, Vector3(-1.66, 0.0, 0.0), cast, b))
 	covers.append(_cylinder("chain_case_top", 0.4, 0.4, 0.3, Vector3(SPROCKET_X, 0.0, 0.0), cast, b))
-	covers.append(_box("chain_case", Vector3(0.3, -chain_foot, 0.8), Vector3(SPROCKET_X, chain_foot * 0.5, 0.0), cast, b))
-	covers.append(_box("gear_case_foot", Vector3(0.28, -chain_foot, 0.5), Vector3(RING_X, chain_foot * 0.5, 0.0), cast, b))
-	# the chain: up from the crankcase, over the sprocket and back. Its lower sprocket is inside the case and is not drawn: no source places it.
+	var down := Vector3(0.0, jack.x, jack.y)
+	var chain_case := _box("chain_case", Vector3(0.3, down.length(), 0.74), Vector3(SPROCKET_X, jack.x * 0.5, jack.y * 0.5), cast, b)
+	chain_case.rotation.x = atan2(-jack.y, -jack.x)
+	covers.append(chain_case)
+	covers.append(_box("gear_case_foot", Vector3(0.28, -foot, 0.5), Vector3(RING_X, foot * 0.5, 0.0), cast, b))
+	# the chain, round the two sprockets
 	var links := MultiMeshInstance3D.new()
 	links.name = "chain"
 	links.multimesh = MultiMesh.new()
@@ -327,10 +394,15 @@ static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, chain
 	var link := BoxMesh.new()
 	link.size = Vector3(0.1, 0.035, CHAIN_PITCH * 0.8)
 	links.multimesh.mesh = link
-	links.multimesh.instance_count = int((-2.0 * chain_foot + PI * SPROCKET_R) / CHAIN_PITCH)
+	var loop := _chain_loop(Vector2(jack.y, jack.x))
+	var length := 0.0
+	for i in loop.size():
+		length += loop[i].distance_to(loop[(i + 1) % loop.size()])
+	links.multimesh.instance_count = roundi(length / CHAIN_PITCH)
 	links.material_override = steel
 	links.position.x = SPROCKET_X
-	links.set_meta("foot", chain_foot)
+	links.set_meta("loop", loop)
+	links.set_meta("length", length)
 	b.add_child(links)
 	_pose_chain(links, 0.0)
 	b.set_meta("covers", covers)
@@ -338,15 +410,36 @@ static func make_centrifugal_blower(d_impeller_mm: float, duct_top := 1.3, chain
 	return b
 
 
-static func _gear(parent: Node3D, gear_name: String, teeth: int, tooth: float, x: float, mat: Material) -> void:
+static func _gear(parent: Node3D, gear_name: String, teeth: int, tooth: float, x: float, mat: Material, width := GEAR_WIDTH) -> void:
 	var gear := CSGPolygon3D.new()
 	gear.name = gear_name
 	gear.polygon = GearboxModel.gear_outline(teeth, tooth)
-	gear.depth = 0.2
+	gear.depth = width
 	gear.material = mat
 	gear.rotation.y = PI * 0.5
-	gear.position.x = x - gear.depth * 0.5
+	gear.position.x = x + gear.depth * 0.5 # it extrudes toward -X
 	parent.add_child(gear)
+
+
+# The ring gear's inward teeth: a disc with a RING_TEETH gear cut out of it.
+static func _ring_teeth(parent: Node3D, tooth: float, turn: float, mat: Material) -> void:
+	var ring := CSGCombiner3D.new()
+	ring.name = "ring_teeth"
+	ring.position.x = RING_X
+	parent.add_child(ring)
+	var disc := CSGCylinder3D.new()
+	disc.radius = 0.462 # just inside the drum
+	disc.height = GEAR_WIDTH
+	disc.sides = 64
+	disc.material = mat
+	disc.rotation.z = -PI * 0.5
+	ring.add_child(disc)
+	_gear(ring, "cut", RING_TEETH, tooth, 0.0, mat)
+	var cut := ring.get_node("cut") as CSGPolygon3D
+	cut.depth = GEAR_WIDTH * 1.2
+	cut.position.x = cut.depth * 0.5
+	cut.operation = CSGShape3D.OPERATION_SUBTRACTION
+	cut.rotate_x(turn)
 
 
 static func _torus(inner: float, outer: float) -> TorusMesh:
@@ -364,22 +457,79 @@ static func _box(node_name: String, size: Vector3, at: Vector3, mat: Material, p
 	return mi
 
 
+# The gear on the crank, the intermediate shaft it turns, and that shaft's sprocket. The gear phases put a tooth of one in a gap of the other.
+static func _add_crank_drive(b: Node3D, crank: Vector3, jack: Vector2, covers: Array[Node3D], steel: Material, cast: Material, bright: Material) -> void:
+	var at := atan2(jack.x - crank.y, crank.z - jack.y) # crank to jack, as the gear outlines measure angles
+	var turn := at + PI - TAU / JACK_TEETH * fposmod(0.5 - fposmod(at * CRANK_TEETH / TAU, 1.0), 1.0)
+	var on_crank := Node3D.new()
+	on_crank.name = "crank_gear"
+	on_crank.position = Vector3(0.0, crank.y, crank.z)
+	b.add_child(on_crank)
+	_gear(on_crank, "teeth", CRANK_TEETH, GEAR_MODULE, crank.x, steel, DRIVE_GEAR_WIDTH)
+	var shaft := Node3D.new()
+	shaft.name = "jack_shaft"
+	shaft.position = Vector3(0.0, jack.x, jack.y)
+	b.add_child(shaft)
+	_gear(shaft, "teeth", JACK_TEETH, GEAR_MODULE, crank.x, steel, DRIVE_GEAR_WIDTH)
+	(shaft.get_node("teeth") as Node3D).rotate_x(turn)
+	var from := crank.x - DRIVE_GEAR_WIDTH * 0.5 - 0.06
+	var to := SPROCKET_X + 0.15
+	_cylinder("shaft", 0.09, 0.09, to - from, Vector3((from + to) * 0.5, 0.0, 0.0), steel, shaft)
+	EngineModel._timing_sprocket(shaft, JACK_SPROCKET_R, JACK_SPROCKET_TEETH, Vector3(SPROCKET_X, 0.0, 0.0), steel)
+	for x in [from, to]: # the case's end walls hold the shaft's bearings
+		_cylinder("jack_bearing", 0.16, 0.16, 0.08, Vector3(x, jack.x, jack.y), bright, b)
+	var tip := JACK_TEETH * GEAR_MODULE * 0.5 + GEAR_MODULE
+	covers.append(_cylinder("jack_case", tip + 0.04, tip + 0.04, to - from, Vector3((from + to) * 0.5, jack.x, jack.y), cast, b))
+
+
+# The chain's path in (z, y) from the upper sprocket's centre: round both sprockets, the way a positive turn about X runs it backward.
+static func _chain_loop(jack: Vector2) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in 96:
+		points.append(Vector2.from_angle(TAU * i / 96.0) * SPROCKET_R)
+		points.append(jack + Vector2.from_angle(TAU * i / 96.0) * JACK_SPROCKET_R)
+	var hull := Geometry2D.convex_hull(points)
+	hull.resize(hull.size() - 1) # the first point is repeated at the end
+	var area := 0.0
+	for i in hull.size():
+		area += hull[i].cross(hull[(i + 1) % hull.size()])
+	if area < 0.0:
+		hull.reverse()
+	return hull
+
+
 # Lays the links along the chain's path, moved on by `travel` (scene units, wrapped to one pitch since the links are alike).
 static func _pose_chain(links: MultiMeshInstance3D, travel: float) -> void:
-	var straight := -float(links.get_meta("foot"))
-	var arc := PI * SPROCKET_R
-	for i in links.multimesh.instance_count:
-		var s := (float(i) + fposmod(travel / CHAIN_PITCH, 1.0)) * CHAIN_PITCH
-		var at := Vector3(0.0, s - straight, SPROCKET_R)
-		var turn := -PI * 0.5
-		if s > straight + arc:
-			at = Vector3(0.0, straight + arc - s, -SPROCKET_R)
-			turn = PI * 0.5
-		elif s > straight:
-			var a := (s - straight) / SPROCKET_R
-			at = Vector3(0.0, sin(a), cos(a)) * SPROCKET_R
-			turn = a - PI * 0.5
-		links.multimesh.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, -turn), at))
+	var loop: PackedVector2Array = links.get_meta("loop")
+	var spacing: float = float(links.get_meta("length")) / links.multimesh.instance_count
+	var next := fposmod(travel / spacing, 1.0) * spacing
+	var done := 0.0
+	var placed := 0
+	var at := PackedVector2Array() # (z, y) of every link, kept because a headless MultiMesh cannot be read back
+	for i in loop.size():
+		var a := loop[i]
+		var step := loop[(i + 1) % loop.size()] - a
+		while placed < links.multimesh.instance_count and next <= done + step.length():
+			var p := a + step.normalized() * (next - done)
+			links.multimesh.set_instance_transform(placed, Transform3D(Basis(Vector3.RIGHT, atan2(-step.y, step.x)), Vector3(0.0, p.y, p.x)))
+			placed += 1
+			next += spacing
+			at.append(p)
+		done += step.length()
+	links.set_meta("at", at)
+
+
+# Poses the H2R's whole drive from the crank's drawn angle (radians), so every frame shows the teeth in mesh.
+static func pose_blower(b: Node3D, crank: float) -> void:
+	var jack := -crank * CRANK_TEETH / JACK_TEETH
+	var ring := jack * JACK_SPROCKET_TEETH / SPROCKET_TEETH
+	(b.get_node("crank_gear") as Node3D).rotation.x = crank
+	(b.get_node("jack_shaft") as Node3D).rotation.x = jack
+	(b.get_node("drive_shaft") as Node3D).rotation.x = ring
+	for k in 3:
+		(b.get_node("planet_%d" % k) as Node3D).rotation.x = ring * RING_TEETH / PLANET_TEETH
+	(b.get_node("impeller") as Node3D).rotation.x = -ring * PLANETARY # the carrier is held
+	_pose_chain(b.get_node("chain") as MultiMeshInstance3D, -ring * SPROCKET_R)
 
 
 # A cast intake chamber with rounded edges, `width` across and CHAMBER_DEPTH times as deep as it is high, sized so the drawn mesh holds `litres` (1 scene unit cubed
@@ -473,22 +623,13 @@ static func make_roots_rotors(lobes: int, length_mm: float, rotor_radius_mm: flo
 	return root
 
 
-# Spin a part's rotating children (wheels, impeller, rotors) for rpm over dt seconds, about X. Visual only.
+# Spin a part's free rotating children (turbo wheels, rotors) for rpm over dt seconds, about X. Visual only; the H2R's blower uses pose_blower.
 static func spin(part: Node3D, rpm: float, dt: float) -> void:
 	var step := rpm * TAU / 60.0 * dt
 	for n in ["compressor_wheel", "turbine_wheel", "impeller"]:
 		var w := part.get_node_or_null(n) as Node3D
 		if w != null:
 			w.rotate_object_local(Vector3.RIGHT, step * (-1.0 if n == "turbine_wheel" else 1.0))
-	var drive := part.get_node_or_null("drive_shaft") as Node3D
-	if drive != null: # the blower's gear train: carrier held, so the ring runs backward at 1/8 and the planets follow it
-		var ring_step := -step / PLANETARY
-		drive.rotate_object_local(Vector3.RIGHT, ring_step)
-		for k in 3:
-			(part.get_node("planet_%d" % k) as Node3D).rotate_object_local(Vector3.RIGHT, ring_step * 80.0 / 35.0)
-		var travel := float(part.get_meta("chain_travel", 0.0)) - ring_step * SPROCKET_R
-		part.set_meta("chain_travel", fposmod(travel, CHAIN_PITCH))
-		_pose_chain(part.get_node("chain") as MultiMeshInstance3D, travel)
 	var r0 := part.get_node_or_null("rotor_0") as Node3D
 	var r1 := part.get_node_or_null("rotor_1") as Node3D
 	if r0 != null and r1 != null:

@@ -18,6 +18,26 @@ const SEAT_SPAN := 0.9 # radians of seat on each side of the roller's inward dir
 const SPOKES := 6 # an odd number, so no two arms line up across the axle
 const BOLTS := 6
 const HUB_RADIUS_SHARE := 0.34 # of the pitch radius
+# Six rear nuts on a circle of 0.82 pitch radius, both read off a CBR1000RR-R photo (docs/chain_sprocket_references.md).
+# shortcut: M10 nut, 14 mm across flats, from an aftermarket R6 listing and not an OEM figure; replace per bike when measured.
+const BOLT_CIRCLE_SHARE := 0.82
+const NUT_AF_MM := 14.0
+const NUT_HEIGHT_MM := 8.0
+
+
+# A hex nut lying on the X axis.
+static func hex_nut(across_flats: float, height: float) -> MeshInstance3D:
+	var nut := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = across_flats / sqrt(3.0)
+	mesh.bottom_radius = mesh.top_radius
+	mesh.height = height
+	mesh.radial_segments = 6
+	mesh.rings = 0
+	nut.mesh = mesh
+	nut.material_override = Materials.steel()
+	nut.rotation.z = PI * 0.5
+	return nut
 
 
 # Pitch circle radius of the sprocket, scene units.
@@ -159,29 +179,37 @@ static func build(teeth: int, thickness: float, mat: Material, carrier := true, 
 	bore.rotation.z = PI * 0.5
 	bore.operation = CSGShape3D.OPERATION_SUBTRACTION
 	carrier_node.add_child(bore)
-	for i in 6:
-		var angle := TAU * (float(i) + 0.5) / 6.0
-		var bolt_circle := radius * 0.46
-		var reach := bolt_circle - hub.radius * 0.6
+	var nut_h := NUT_HEIGHT_MM * Drivetrain.MM
+	var nut_r := NUT_AF_MM * Drivetrain.MM / sqrt(3.0)
+	# a small sprocket pulls the circle in so the nuts stay clear of the chain's plates
+	var bolt_circle := minf(radius * BOLT_CIRCLE_SHARE, radius - pitch * 0.6 - nut_r)
+	for i in BOLTS:
+		var angle := TAU * (float(i) + 0.5) / BOLTS
+		var reach := bolt_circle + nut_r - hub.radius * 0.6
 		var arm := MeshInstance3D.new()
 		arm.name = "CarrierArm%d" % i
 		var arm_mesh := BoxMesh.new()
-		arm_mesh.size = Vector3(thickness, reach, radius * 0.12)
+		arm_mesh.size = Vector3(thickness, reach, nut_r * 2.0)
 		arm.mesh = arm_mesh
 		arm.material_override = mat
 		arm.rotation.x = angle
-		arm.position = Vector3(inboard * thickness, cos(angle) * (bolt_circle - reach * 0.5), sin(angle) * (bolt_circle - reach * 0.5))
+		arm.position = Vector3(inboard * thickness * 0.95, cos(angle) * (bolt_circle + nut_r - reach * 0.5), sin(angle) * (bolt_circle + nut_r - reach * 0.5))
 		group.add_child(arm)
 		var bolt := MeshInstance3D.new()
 		bolt.name = "MountingBolt%d" % i
 		var bolt_mesh := CylinderMesh.new()
-		bolt_mesh.top_radius = radius * 0.035
+		bolt_mesh.top_radius = 5.0 * Drivetrain.MM
 		bolt_mesh.bottom_radius = bolt_mesh.top_radius
-		bolt_mesh.height = thickness * 3.0
-		bolt_mesh.radial_segments = 6
+		bolt_mesh.height = thickness * 2.0 + nut_h
+		bolt_mesh.radial_segments = 12
 		bolt.mesh = bolt_mesh
 		bolt.material_override = Materials.steel()
 		bolt.rotation.z = PI * 0.5
-		bolt.position = Vector3(inboard * thickness * 0.25, cos(angle) * bolt_circle, sin(angle) * bolt_circle)
+		# from the carrier arm, through the ring, out past its nut
+		bolt.position = Vector3(inboard * (thickness * 0.5 - nut_h * 0.5), cos(angle) * bolt_circle, sin(angle) * bolt_circle)
 		group.add_child(bolt)
+		var nut := hex_nut(NUT_AF_MM * Drivetrain.MM, nut_h)
+		nut.name = "SprocketNut%d" % i
+		nut.position = Vector3(-inboard * (thickness + nut_h) * 0.5, cos(angle) * bolt_circle, sin(angle) * bolt_circle)
+		group.add_child(nut)
 	return group

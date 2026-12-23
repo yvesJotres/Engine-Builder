@@ -13,6 +13,7 @@
     "clutch_spring_count": 3,
     "vehicle_mass_includes_rider": false,
     "throttle_bore_mm": 45.0,
+    "ram_air_recovery": 0.66,
     "throttle_count": 4,
     "individual_throttles": true,
     "runner_bore_mm": 45.0,
@@ -66,6 +67,7 @@
   },
   "drivetrain": {
       "frame_style": "deltabox",
+      "swingarm_style": "double_sided_braced",
       "electrical_load_w": 220.0,
       "redline_rpm": 14600.0,
       "primary_ratio": 1.634,

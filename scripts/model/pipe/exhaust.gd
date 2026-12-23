@@ -31,6 +31,16 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 	var muffler := _metal(Materials.colour_of("canister"), 0.4, 0.3)
 	var chrome := _metal(Materials.colour_of("chrome"), 0.25, 0.4)
 	var clamp_mat := _metal(Materials.colour_of("clamp"), 0.45, 0.3)
+	if layout.black:
+		header = _metal(Materials.colour_of("black"), 0.5, 0.2)
+		muffler = header
+		chrome = header
+		clamp_mat = header
+	elif not layout.cover_pipes.is_empty():
+		# bare stainless, straw-coloured by the heat, as in the photos of the real system
+		header = _metal(Color(0.68, 0.59, 0.48), 0.35, 0.5)
+		cat = _metal(Color(0.60, 0.53, 0.45), 0.4, 0.5)
+		muffler = _metal(Color(0.47, 0.43, 0.39), 0.5, 0.4)
 	var outlet_rings := {}
 	var low_chamber := false
 	var welded := false
@@ -49,7 +59,7 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 		var mat: Material = header
 		match pipe.kind:
 			"catalyst":
-				mat = cat
+				mat = muffler if pipe.style == "in_can" else cat
 			"muffler":
 				mat = muffler
 			"tail":
@@ -65,9 +75,15 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			welded = true
 			_add_pipe_mesh(pipe, _pressed_collector(pipe, false), mat)
 			_add_pipe_mesh(pipe, _pressed_collector(pipe, true), _bore_material(), "_Bore")
-			_weld(pipe.pts[-1], pipe.radii[-1], clamp_mat, "CollectorWeld")
+			var out_axis := pipe.pts[0].direction_to(pipe.pts[-1])
+			_weld(pipe.pts[-1], pipe.radii[-1], clamp_mat, "CollectorWeld", out_axis)
 			for index in pipe.feeders:
-				_weld(layout.pipes[index].pts[-1], pipe.socket_radius, clamp_mat, "SocketWeld%d" % index)
+				_weld(layout.pipes[index].pts[-1], pipe.socket_radius, clamp_mat, "SocketWeld%d" % index, out_axis)
+			continue
+		if not pipe.box.is_empty():
+			_add_pipe_mesh(pipe, _box_shell(pipe, 0.0, 0.0, 1.0, pipe == layout.pipes[-2]), mat)
+			for i in range(1, pipe.pts.size() - 1):
+				_box_seam(pipe, i, clamp_mat)
 			continue
 		var used_asset := false
 		if pipe.kind == "muffler" and pipe.oval == 1.0 and muffler_scene != null:
@@ -147,6 +163,9 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 				"%sClamp" % str(pipe.kind).capitalize())
 		if pipe.kind == "muffler" and pipe.style not in ExhaustLayout.CANLESS:
 			var axis: Vector3 = (pipe.pts[-1] - pipe.pts[0]).normalized()
+			if layout.black: # the Sportster's cans hang from behind; what shows is a plain tube with a closed end
+				_disc(pipe.pts[-1] - axis * 0.01, -axis, pipe.outer_radii()[-1], layout.pipes[-1].radii[0], muffler, "MufflerEndPlate")
+				continue
 			var straps := [0.3, 0.72]
 			for i in straps.size():
 				var s: float = straps[i]
@@ -243,7 +262,7 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 	# a muffler is a chambered can, not a straight-through tube, and a catalyst is packed with matrix: both stop the eye
 	# at a dark surface instead of letting it run out of the far end of the exhaust
 	for pipe in layout.pipes:
-		if pipe.kind == "muffler" and pipe.style not in ExhaustLayout.CANLESS and pipe.pts.size() >= 2:
+		if pipe.kind == "muffler" and pipe.style not in ExhaustLayout.CANLESS and pipe.pts.size() >= 2 and pipe.box.is_empty():
 			var baffle_at: Vector3 = pipe.pts[0].lerp(pipe.pts[-1], 0.45)
 			var baffle_axis: Vector3 = (pipe.pts[-1] - pipe.pts[0]).normalized()
 			_disc(baffle_at, baffle_axis, pipe.outer_radii()[2] * 0.94 / pipe.oval, 0.10, _metal(SOOT, 0.9, 0.0), "MufflerBaffle")
@@ -256,17 +275,19 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			core.mesh = _tube(PackedVector3Array([core_back, core_end]), PackedFloat32Array([0.26, 0.26]), false, WALL)
 			core.material_override = _metal(SOOT, 0.95, 0.0)
 			add_child(core)
-		if pipe.kind == "catalyst" and pipe.pts.size() >= 2:
+		if pipe.kind == "catalyst" and pipe.style != "in_can" and pipe.pts.size() >= 2:
 			var matrix_at: Vector3 = pipe.pts[0].lerp(pipe.pts[-1], 0.5)
 			var matrix_axis: Vector3 = (pipe.pts[-1] - pipe.pts[0]).normalized()
 			_disc(matrix_at, matrix_axis, pipe.radii[1] * 0.97, 0.0, _metal(SOOT, 0.95, 0.0), "CatalystMatrix")
 
 	# the catalyst gets a shield, as every real one does
 	for pipe in layout.pipes:
-		if pipe.kind == "catalyst" and pipe.pts.size() >= 2:
+		if pipe.kind == "catalyst" and pipe.style != "in_can" and pipe.pts.size() >= 2 and layout.cover_pipes.is_empty():
 			# the shield covers the whole body, so it is swept from the first point to the last, not along one segment
 			_shield(PackedVector3Array([pipe.pts[0], pipe.pts[-1]]), pipe.radii[0], 0.06, muffler, "CatalystShield")
 			break
+	if not layout.cover_pipes.is_empty():
+		_add_box_fittings(layout, clamp_mat)
 
 
 # Feeds the heat glow from the simulation's exhaust temperature, once per frame. Only a wall past its material's
@@ -299,7 +320,7 @@ func part_count() -> int:
 	return _heat.size()
 
 
-func _weld(at: Vector3, radius: float, steel: Material, label: String) -> void:
+func _weld(at: Vector3, radius: float, steel: Material, label: String, axis := Vector3.FORWARD) -> void:
 	var bead := TorusMesh.new()
 	bead.inner_radius = radius - WALL * 0.65
 	bead.outer_radius = radius + WALL * 1.25
@@ -310,8 +331,176 @@ func _weld(at: Vector3, radius: float, steel: Material, label: String) -> void:
 	seam.mesh = bead
 	seam.material_override = steel
 	seam.position = at
-	seam.rotation.x = PI * 0.5
+	seam.quaternion = Quaternion(Vector3.UP, axis)
 	add_child(seam)
+
+
+# The skin of a box silencer, or of a plate standing off it: from_turn..to_turn is the part of the way round it covers, 0 at the
+# left side and counted over the top. taper shrinks that part to a point at the front end.
+static func _box_shell(pipe: ExhaustLayout.Pipe, off: float, from_turn := 0.0, to_turn := 1.0, capped := false, taper := false) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := 96
+	var previous := PackedVector3Array()
+	for i in pipe.pts.size():
+		var outline := ExhaustLayout.box_ring(pipe.box[i] + Vector2(off, off), steps)
+		var grow := smoothstep(0.0, 1.0, minf(1.0, float(i) / 3.0)) if taper else 1.0
+		var mid := (from_turn + to_turn) * 0.5
+		var ring := PackedVector3Array()
+		for k in steps + 1:
+			var at := (mid + (lerpf(from_turn, to_turn, float(k) / steps) - mid) * grow) * steps
+			var a := outline[posmod(floori(at), steps)]
+			var b := outline[posmod(floori(at) + 1, steps)]
+			var q := a.lerp(b, at - floorf(at))
+			ring.append(pipe.pts[i] + Vector3(q.x, q.y, 0.0))
+		if i > 0:
+			for k in steps:
+				for v in [previous[k], previous[k + 1], ring[k], ring[k], previous[k + 1], ring[k + 1]]:
+					surface.add_vertex(v)
+		previous = ring
+	if capped:
+		for k in steps:
+			for v in [previous[k], previous[k + 1], pipe.pts[-1]]:
+				surface.add_vertex(v)
+	surface.index()
+	surface.generate_normals()
+	return surface.commit()
+
+
+func _box_seam(pipe: ExhaustLayout.Pipe, index: int, steel: Material) -> void:
+	var path := PackedVector3Array()
+	for q in ExhaustLayout.box_ring(pipe.box[index]):
+		path.append(pipe.pts[index] + Vector3(q.x, q.y, 0.0))
+	path.append(path[0])
+	_add_tube(path, 0.022, steel, "BoxSeam_%s%d" % [pipe.name.replace(" ", ""), index])
+
+
+func _add_tube(path: PackedVector3Array, radius: float, mat: Material, label: String) -> void:
+	var sizes := PackedFloat32Array()
+	sizes.resize(path.size())
+	sizes.fill(radius)
+	_add_mesh(_tube(path, sizes, false), mat, label)
+
+
+func _add_mesh(mesh: Mesh, mat: Material, label: String, at := Vector3.ZERO, up := Vector3.UP) -> void:
+	var node := MeshInstance3D.new()
+	node.name = label
+	node.mesh = mesh
+	node.material_override = mat
+	node.position = at
+	node.quaternion = Quaternion(Vector3.UP, up)
+	add_child(node)
+
+
+static func _drum(radius: float, height: float) -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 24
+	return mesh
+
+
+# What a stock Panigale V4 hangs on its box silencer: the polished shield down the right side, the slotted cover over the rear
+# headers, the mesh in the outlet, and the exhaust valve's pulley with two cables to its motor. Placed by eye from photos.
+func _add_box_fittings(layout: ExhaustLayout, steel: Material) -> void:
+	var fore: ExhaustLayout.Pipe = layout.pipes[-3]
+	var body: ExhaustLayout.Pipe = layout.pipes[-2]
+	var tail: ExhaustLayout.Pipe = layout.pipes[-1]
+	var plastic := _metal(Materials.colour_of("black"), 0.7, 0.0)
+	var polished := _metal(Color(0.86, 0.86, 0.88), 0.35, 0.4)
+	polished.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# one sheet over both lengths of the shell, from the bottom edge up the right side
+	var skin := ExhaustLayout.Pipe.new()
+	for i in range(1, fore.pts.size()):
+		skin.pts.append(fore.pts[i])
+		skin.box.append(fore.box[i])
+	skin.pts.append_array(body.pts.slice(1))
+	skin.box.append_array(body.box.slice(1))
+	_add_mesh(_box_shell(skin, 0.045, 0.475, 0.74, false, true), polished, "SilencerShield")
+
+	var flow := tail.pts[0].direction_to(tail.pts[-1])
+	var across := flow.cross(Vector3.UP).normalized()
+	var r := tail.radii[-1] - WALL
+	for k in range(-3, 4):
+		var off := k * r * 0.25
+		var half := sqrt(r * r - off * off)
+		for way in [[across, Vector3.UP], [Vector3.UP, across]]:
+			var c: Vector3 = tail.pts[-1] - flow * 0.04 + (way[1] as Vector3) * off
+			_add_tube(PackedVector3Array([c - way[0] * half, c + way[0] * half]), 0.012, steel,
+					"OutletMesh%s%d" % ["H" if way[0] == across else "V", k + 3])
+
+	for index in layout.cover_pipes:
+		_add_mesh(_slotted_cover(layout.pipes[index]), plastic, "HeaderCover%d" % layout.pipes[index].cyl)
+
+	var hub := Vector3(-fore.box[3].x - 0.08, fore.pts[3].y + fore.box[3].y * 0.45, fore.pts[3].z)
+	_add_mesh(_drum(0.07, 0.24), steel, "ValveShaft", hub, Vector3.LEFT)
+	_add_mesh(_drum(0.16, 0.05), steel, "ValvePulley", hub + Vector3.LEFT * 0.09, Vector3.LEFT)
+	_add_mesh(_drum(0.19, 0.012), steel, "ValvePulleyRim", hub + Vector3.LEFT * 0.12, Vector3.LEFT)
+	var motor := layout.valve_servo
+	var case := BoxMesh.new()
+	case.size = Vector3(0.34, 0.20, 0.26)
+	_add_mesh(case, plastic, "ValveMotor", motor)
+	var housing := ArrayMesh.new() # flat ends: ClipCheck would read the short drum as a longer capsule
+	housing.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _drum(0.10, 0.16).get_mesh_arrays())
+	_add_mesh(housing, plastic, "ValveMotorHousing", motor + Vector3(0.08, 0.16, 0.0))
+	_add_mesh(_drum(0.08, 0.04), steel, "ValveMotorPulley", motor + Vector3(-0.10, 0.12, 0.0))
+	var stay := BoxMesh.new()
+	stay.size = Vector3(0.05, motor.y - (fore.pts[-1].y + fore.box[-1].y), 0.18)
+	_add_mesh(stay, steel, "ValveMotorStay", motor - Vector3(0.0, stay.size.y * 0.5 + 0.05, 0.0))
+	var red := _metal(Color(0.62, 0.07, 0.06), 0.6, 0.0)
+	for side in [-1.0, 1.0]:
+		var start: Vector3 = hub + Vector3(-0.09, side * 0.16, 0.0)
+		var end := motor + Vector3(-0.10 + side * 0.08, 0.12, 0.0)
+		var path := PackedVector3Array()
+		for k in 25:
+			path.append(start.bezier_interpolate(start + Vector3(-0.05, 0.05, -0.55), end + Vector3(-0.42, 0.02, 0.05), end, k / 24.0))
+		var label := "Upper" if side > 0.0 else "Lower"
+		_add_tube(path, 0.012, steel, "ValveCable" + label)
+		_add_tube(path.slice(5, 14), 0.028, red, "ValveCableSleeve" + label)
+
+
+# A pressed cover standing 8 mm off a rear header where it arches over, open in slots along its middle.
+static func _slotted_cover(pipe: ExhaustLayout.Pipe) -> ArrayMesh:
+	var path := PackedVector3Array()
+	var top := -INF
+	for p in pipe.pts:
+		top = maxf(top, p.y)
+	var length := pipe.length_m() * Units.M_TO_SCENE
+	var run := 0.0
+	for i in range(1, pipe.pts.size()):
+		var a := pipe.pts[i - 1]
+		var b := pipe.pts[i]
+		var count := maxi(1, ceili(a.distance_to(b) / 0.05))
+		for k in count:
+			var at := run + a.distance_to(b) * k / count
+			if at > length * 0.36 and at < length * 0.80:
+				path.append(a.lerp(b, float(k) / count))
+		run += a.distance_to(b)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var across := 16
+	var r := pipe.radii[0] + 0.08
+	for wall in [0.0, 0.02]:
+		var previous := PackedVector3Array()
+		for i in path.size():
+			var t := (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
+			var out := (Vector3.LEFT - t * t.dot(Vector3.LEFT)).normalized()
+			var side := t.cross(out)
+			var ring := PackedVector3Array()
+			for k in across + 1:
+				var a := lerpf(-1.35, 1.35, float(k) / across)
+				ring.append(path[i] + (out * cos(a) + side * sin(a)) * (r + wall))
+			if i > 0:
+				for k in across:
+					if i % 4 == 3 and k >= 4 and k < 12 and i > 3 and i < path.size() - 3:
+						continue # a slot
+					for v in [previous[k], ring[k], previous[k + 1], ring[k], ring[k + 1], previous[k + 1]]:
+						surface.add_vertex(v)
+			previous = ring
+	surface.index()
+	surface.generate_normals()
+	return surface.commit()
 
 
 # Each inlet ring opens into one half of the common outlet. The two
@@ -322,6 +511,7 @@ static func _pressed_collector(pipe: ExhaustLayout.Pipe, inside: bool) -> ArrayM
 	var wall := WALL if inside else 0.0
 	var r := pipe.socket_radius - wall
 	var outlet := pipe.radii[-1] - wall
+	var turn := Quaternion(Vector3.FORWARD, pipe.pts[0].direction_to(pipe.pts[-1]))
 	for side in [-1.0, 1.0]:
 		var previous := PackedVector3Array()
 		for j in 13:
@@ -336,7 +526,7 @@ static func _pressed_collector(pipe: ExhaustLayout.Pipe, inside: bool) -> ArrayM
 				var end := Vector3(side * sin(angle), cos(angle), 0.0) * outlet
 				var offset := inlet.lerp(end, smoothstep(0.0, 0.86, t))
 				offset.y = lerpf(inlet.y, end.y, smoothstep(0.0, 0.53, t))
-				ring.append(centre + offset)
+				ring.append(centre + turn * offset)
 			if inside and j > 0 and j <= 3:
 				for point in [previous[0], previous[-1], ring[0], previous[-1], ring[-1], ring[0]]:
 					surface.add_vertex(point)

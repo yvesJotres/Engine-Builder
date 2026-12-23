@@ -46,5 +46,15 @@ func _init() -> void:
 	spec.oil_heat_capacity_j_k = c
 	spec.oil_cooler_conductance_w_k = g
 	check(spec.oil_thermal_enabled(), "a spec with both is on")
+	# A cold engine must still start and idle: the ZX-25R SE stalled before the cold fast idle.
+	var cold_spec := EngineSpec.new()
+	for key in Presets.PRESETS["kawasaki_zx25r_se"]:
+		cold_spec.set(key, Presets.PRESETS["kawasaki_zx25r_se"][key])
+	var cold := EngineSim.new()
+	cold.audio_enabled = false
+	cold.set_oil_temperature(27.0, cold_spec)
+	for frame in 600:
+		cold.step(1.0 / 60.0, cold_spec, 0.0, true, frame < 120, false, false, 1.0)
+	check(cold.running and cold.oil_c > 27.0 and cold.oil_c < 60.0, "a cold engine idles and its oil warms")
 	print("PASS oil_thermal_test" if _fails == 0 else "FAIL oil_thermal_test %d" % _fails)
 	quit(1 if _fails > 0 else 0)

@@ -9,6 +9,8 @@
 // tables below are mirrored by Cylinder.S_* / Cylinder.C_* in cylinder.gd; tests/unit/engine/cylinder_native_test.gd checks they agree.
 namespace godot {
 
+constexpr int PIPE_MAX_CELLS = 64;
+
 class CylinderKernel : public RefCounted {
 	GDCLASS(CylinderKernel, RefCounted)
 
@@ -28,7 +30,7 @@ public:
 		S_OUT_TORQUE, // out: average gas torque over dphi, N*m
 		S_OUT_DRAWN, // out: mass drawn from the manifold, kg
 		S_FILM_KG, // fuel on the port wall, kg (in and out)
-		// index 47 is unused: it held the last step's intake flow, which the port loss no longer reads. Kept so the layout matches built libraries.
+		S_NEW_AIR_KG = 47, // intake air of this cycle in the cylinder, kg: what overlap let in is air, not leftover gas
 		S_BINS = 48, // 90 exhaust flow bins start here
 		S_IVC_P = 138, // intake-closing pressure, volume and temperature (Woschni reference)
 		S_IVC_V = 139, S_IVC_T = 140,
@@ -47,7 +49,10 @@ public:
 		S_BURN_SCALE = 155, // this charge's burn length over the wide-open burn length
 		S_EXHAUST_Z = 156, // the exhaust pipe's wave impedance at the valve, Pa s/kg (in)
 		S_LEFT_AIR = 157, S_LEFT_FUEL = 158, // share of the gas at exhaust opening that is unburnt air and unburnt fuel
-		S_SIZE = 159
+		// The 1D intake runner's cells (IntakeRunnerGas): the count in use (0 restarts it), then density, momentum and energy,
+		// PIPE_MAX_CELLS of each. Trailing so older kernels stop before them.
+		S_PIPE_CELLS = 159, S_PIPE = 160,
+		S_SIZE = 352
 	};
 
 	// Config array layout (doubles), fixed for the life of a cylinder.
@@ -59,6 +64,8 @@ public:
 		C_PORT_THROAT_AREA, C_PORT_LOSS_K, // optional m2 / K; missing in older callers -> INTAKE_PORT_AREA / RUNNER_LOSS
 		C_NODE_VOLUME, // m3, this cylinder's ITB node gas volume; 0 = shared manifold (no node). Trailing, optional.
 		C_CCV_GAIN, // cycle-to-cycle burn-duration dispersion gain (t_ad4aa02f); 0 disables. Trailing, optional.
+		C_PIPE_CELLS, // cells of the 1D intake runner; 0 = the lumped runner and port. Trailing, optional.
+		C_INTAKE_SEAT_D, C_EXHAUST_SEAT_D, // seat inner diameters, m: what the valve flows on. Trailing, optional.
 		C_SIZE
 	};
 

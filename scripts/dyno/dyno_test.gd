@@ -10,7 +10,7 @@ signal shift_pedal_requested(up: bool)
 const BIN_RPM := 250.0 # rpm per point on the curve
 const MIN_SAMPLES := 2 # independent complete engine cycles per bin
 const START_LIMIT := 15.0 # s to start the engine
-const HOLDS_RPM := 1000.0 # rpm the engine must reach on its own before the starter is let go, or it stalls back down
+const HOLDS_RPM := 1000.0 # mean rpm over a whole engine cycle before the starter is let go: one cylinder's first kick can touch it and still stall
 const WARM_TIME := 1.5 # s at idle before first gear is selected
 const TAKEUP_LIMIT := 12.0 # s to get the clutch fully home in first without the engine flaring
 const SHIFT_LIMIT := 4.0 # s for one upshift: throttle shut, clutch open, click, clutch home
@@ -43,6 +43,8 @@ var _spec: EngineSpec
 var reference_id := "" # stable library ID, supplied by the source UI
 
 var _starter := false
+var _start_deg := 0.0 # crank degrees and time of the running engine's current cycle, for its mean speed
+var _start_t := 0.0
 var _phase_time := 0.0
 var _gear := 0 # the gear being run
 var _clicked := false # the upshift's drum click has happened, with the clutch already open
@@ -157,6 +159,8 @@ func start(spec: EngineSpec, sim: EngineSim) -> void:
 	_sent_throttle = 0.0
 	_sent_clutch = 0.0
 	_starter = true
+	_start_deg = 0.0
+	_start_t = 0.0
 
 
 # Stops the test where it stands. The curve so far stays on the screen.
@@ -297,7 +301,7 @@ func _control(dt: float, sim: EngineSim, spec: EngineSpec) -> void:
 			throttle = 0.0
 			clutch_pull = 0.0
 			_starter = true
-			if sim.running and sim.rpm >= HOLDS_RPM:
+			if _holds_speed(dt, sim, spec):
 				phase = Phase.WARM
 				_phase_time = 0.0
 				status = "Warming up at idle"
@@ -339,6 +343,22 @@ func _control(dt: float, sim: EngineSim, spec: EngineSpec) -> void:
 			clutch_pull = 0.0
 		Phase.UPSHIFT:
 			_upshift(dt, sim)
+
+
+# True once the running engine has averaged HOLDS_RPM over one whole cycle, so every cylinder has had its turn to fire.
+func _holds_speed(dt: float, sim: EngineSim, spec: EngineSpec) -> bool:
+	if not sim.running:
+		_start_deg = 0.0
+		_start_t = 0.0
+		return false
+	_start_deg += sim.rpm * 6.0 * dt
+	_start_t += dt
+	if _start_deg < (360.0 if spec.stroke_type == "two_stroke" else 720.0):
+		return false
+	var mean_rpm := _start_deg / 6.0 / _start_t
+	_start_deg = 0.0
+	_start_t = 0.0
+	return mean_rpm >= HOLDS_RPM
 
 
 # Closed throttle, and the lever comes out only while the engine is holding near idle. A sag opens it back up.

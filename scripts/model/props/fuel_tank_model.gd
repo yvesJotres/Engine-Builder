@@ -3,7 +3,9 @@ extends Node3D
 
 # Tank above the engine. Its shape and bounding dimensions are visual estimates, not a measured internal volume.
 
-const BASE_SIZE := Vector3(2.3, 1.45, 3.6) # scene units, 12 L
+# 12 L, width x height x length in scene units: a 12 L cafe-racer tank listed at 279 x 216 x 527 mm. No OEM sportbike tank
+# measurement was found (docs/frame_references.md).
+const BASE_SIZE := Vector3(2.8, 2.15, 5.3)
 
 var size := BASE_SIZE * pow(FuelTank.TANK_LITRES / 12.0, 1.0 / 3.0)
 
@@ -162,6 +164,7 @@ func fit_zx25r(keep_out: AABB) -> void:
 	if keep_out.size == Vector3.ZERO:
 		shell.mesh = _tank_mesh()
 		outlet.visible = true
+		outlet.position = Vector3(0, -size.y * 0.46, -size.z * 0.12)
 		_gauge_x = -size.x * 0.45
 		_gauge_scale = 1.0
 		_bottom = -size.y * 0.2
@@ -188,7 +191,7 @@ func fit_zx25r(keep_out: AABB) -> void:
 			var back: float = (sections[maxi(i - 1, 0)][0] * size.z + z) * 0.5
 			var front: float = (sections[mini(i + 1, sections.size() - 1)][0] * size.z + z) * 0.5
 			if front >= box.position.z - 0.25 and back <= box.end.z + 0.25:
-				bottom = maxf(bottom, box.end.y + 0.24) # room for the pump flange and nipple
+				bottom = maxf(bottom, box.end.y + 0.36) # room for the pump flange and nipple
 			var top: float = maxf(s[2] * size.y, bottom + 0.3)
 			_underside.append([z, bottom])
 			var ring := PackedVector3Array()
@@ -203,6 +206,7 @@ func fit_zx25r(keep_out: AABB) -> void:
 		_gauge_x = -size.x * 0.33 # against the knee recess, where the tank is shallow
 		_gauge_scale = 0.5
 		_build_pump()
+		outlet.position = _pump.position + Vector3(0, 0.3, 0) # unused here: parked inside the tank
 		_bottom = _underside[6][1] + 0.05 # the gauge stays above the raised floor
 	_gauge.scale.y = _gauge_scale
 	_gauge.position = Vector3(_gauge_x, _bottom + size.y * 0.15 * _gauge_scale, _gauge.position.z)
@@ -229,6 +233,10 @@ func _build_pump() -> void:
 		var part := MeshInstance3D.new()
 		part.name = p[0]
 		part.mesh = mesh
+		if p[0] == "Flange": # a flat disc: the clip check would read a CylinderMesh as a ball of its radius
+			var disc := ArrayMesh.new()
+			disc.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.get_mesh_arrays())
+			part.mesh = disc
 		part.material_override = metal
 		part.position = p[3]
 		_pump.add_child(part)
@@ -248,7 +256,7 @@ func set_capacity(litres: float) -> void:
 
 
 func place(bottom_y: float, centre_z: float) -> void:
-	position = Vector3(0.0, bottom_y + size.y * 0.46 * _size_factor, centre_z)
+	position = Vector3(0.0, bottom_y + size.y * 0.46 * _size_factor, minf(centre_z, 0.0)) # never ahead of the crank: the steering head is there
 
 
 func outlet_position() -> Vector3:

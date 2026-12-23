@@ -52,6 +52,11 @@ void ExhaustNative::build(const Dictionary &layout) {
 		}
 		pipe.channel_m = static_cast<float>(static_cast<double>(d.get("channel_m", 0.0)));
 		pipe.pack_m = static_cast<float>(static_cast<double>(d.get("pack_m", 0.0)));
+		PackedFloat64Array bend_k = d.get("bend_k", PackedFloat64Array());
+		ERR_FAIL_COND_MSG(!bend_k.is_empty() && bend_k.size() != pts.size(), "ExhaustNative.build: bend_k and pts must be the same length.");
+		for (int k = 0; k < bend_k.size(); k++) {
+			pipe.bend_k.push_back(static_cast<float>(bend_k[k]));
+		}
 		data.pipes.push_back(std::move(pipe));
 	}
 	gas.build(data);

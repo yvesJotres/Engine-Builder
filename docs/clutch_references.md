@@ -49,6 +49,9 @@ estimate fitted to the existing layout.
 
 ## Known gaps and simplifications
 
+- The basket and driven gear turn on the mainshaft with no needle bearing or sleeve modelled. No verified size yet.
+- Friction lug length, steel plate bore: set to reach the drawn basket fingers and hub splines, not measured, no photo overlay.
+- The primary gears turn by their drawn tooth counts, which can be half a tooth off the preset ratio.
 - Cable and hose routing: only the CBR250RR's path past the steering head has a source. The rest is chosen by the router
   (`_clutch_route`) as the straightest path that misses the frame, running gear and the engine covers it checks. It leaves
   a visible S past the steering head on most cable bikes.
@@ -62,8 +65,15 @@ estimate fitted to the existing layout.
 - CBR250RR: the left sprocket cover that carries the release shaft is not modelled; only the shaft, its boss, spring, arm
   and cable hook are. The installed arm angle and exact cable path are unconfirmed (the photographed cover was loose).
 - Harley: the real primary and clutch are on the left; the preset draws them on the right. Diaphragm slots are not drawn.
-- The clutch cover is the hull of the clutch and drive gear circles, not a casting. It encloses the large driven gear, so on
-  several presets it overlaps the rear brake pedal, exhaust pipes or swingarm pivot (`clutch_fit_test`). Moving the other
-  part clears it: exhaust down 4 mm (CBR250RR) or 30 mm (TRX520); brake toe pad 4-22 mm; Sportster pivot parts 2-10 mm
-  back; TRX520 pivot and rearset parts 6-18 mm (direction varies per part).
+- The clutch cover is the hull of the clutch and drive gear circles, not a casting. It encloses the large driven gear, so
+  it is bigger than a real cover, most visibly on the TRX520.
+- Brake pedal: the toe was shortened by 27 mm to stop behind the cover, as on an MC51 with
+  aftermarket rearsets (https://cdn.snsimg.carview.co.jp/minkara/note/000/007/267/367/7267367/p12.jpg). The amounts are
+  what clears the model, not a measurement. Used on every bike but the V3R900, whose cover sits where that would put it.
+- TRX520: the swingarm pivot sits 40 mm and the footrests 25 mm further back to clear its cover. No reference; it is an ATV
+  drawn as a motorcycle.
 - The return spring is drawn as stacked coils.
+
+## Panigale V4 hose behind the cam chain case (2026-12-23)
+
+No routing diagram or photo was consulted. The path (outside the frame, down, then in behind the leaning rear cam chain case) is chosen only so the hose clears the model. Treat it as unverified.

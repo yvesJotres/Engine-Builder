@@ -108,10 +108,10 @@ static double gp_temp_from_u(double burnt, double energy) {
 }
 constexpr double P0 = 101325.0;
 constexpr double CD_VALVE = 0.7; // reference coefficient, valve_cd is scaled against it
-// Discharge coefficient against L/D: low at small lift, rising to the knee (SAE 820154; SAE 962527). Mirrors cylinder.gd.
-constexpr double CD_CURVE_LOW = 0.30;
-constexpr double CD_CURVE_KNEE = 0.42;
-constexpr double LD_KNEE = 0.25;
+// Flow of a pair of poppet valves, port included, over their seat area: see VALVE_FLOW in cylinder.gd for the source.
+constexpr double VALVE_FLOW[] = { 0.0, 0.0852, 0.1728, 0.2630, 0.35, 0.42, 0.48, 0.525, 0.5625, 0.5775 };
+constexpr int VALVE_FLOW_LAST = 9;
+constexpr double VALVE_FLOW_STEP = 1.0 / 33.7;
 constexpr double COMBUSTION_EFFICIENCY = 0.95;
 // gas/fuel ratio where partial burning starts, warm engine (Shayler et al., SAE 2000-01-1208). Mirrors cylinder.gd.
 constexpr double MISFIRE_LAMBDA = 1.35; // too lean to light: fuel is not injected at all
@@ -152,14 +152,13 @@ constexpr int PROFILE_CUSTOM = 2;
 inline double deg_to_rad(double d) { return d * (PI_ / 180.0); }
 inline double clampf(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 inline double maxf(double a, double b) { return a > b ? a : b; }
-// shortcut: flat above L/D 0.25; SAE 820154 says Cd falls at high lift, upgrade when a measured curve is available
-inline double discharge_cd(double lift, double d) {
-	double ld = lift / maxf(d, 1e-6);
-	double t = clampf(ld / LD_KNEE, 0.0, 1.0);
-	return CD_CURVE_LOW + (CD_CURVE_KNEE - CD_CURVE_LOW) * t;
-}
 inline double minf(double a, double b) { return a < b ? a : b; }
 inline int maxi(int a, int b) { return a > b ? a : b; }
+inline double flow_coefficient(double lift, double d) {
+	double x = clampf(lift / maxf(d, 1e-6) / VALVE_FLOW_STEP, 0.0, double(VALVE_FLOW_LAST));
+	int i = x < VALVE_FLOW_LAST - 1 ? int(x) : VALVE_FLOW_LAST - 1;
+	return VALVE_FLOW[i] + (VALVE_FLOW[i + 1] - VALVE_FLOW[i]) * (x - i);
+}
 inline int mini(int a, int b) { return a < b ? a : b; }
 inline int ceili(double v) { return (int)std::ceil(v); }
 inline int floori(double v) { return (int)std::floor(v); }
@@ -187,7 +186,9 @@ struct Cfg {
 	double intake_open, intake_close, exhaust_open, exhaust_close, intake_lift, exhaust_lift;
 	double intake_valve_d, exhaust_valve_d, runner_length, wall_heat_scale, valve_cd, runner_area, wall_temp;
 	double port_throat_area, port_loss_k;
+	double intake_seat_d, exhaust_seat_d;
 	double node_volume = 0.0; // ITB node gas volume, m3; 0 = shared manifold (no node)
+	int pipe_cells = 0; // 1D intake runner cells; 0 = lumped runner and port
 	double ccv_gain = 0.6; // cycle-to-cycle burn-duration dispersion gain (t_ad4aa02f); 0 disables
 	int intake_profile, exhaust_profile;
 	double intake_open_ramp, intake_close_ramp, exhaust_open_ramp, exhaust_close_ramp, intake_dur050, exhaust_dur050;
@@ -217,6 +218,7 @@ struct Cyl {
 	uint32_t ccv_state = 2596069104u; // 0x9E3779B9, non-zero xorshift32 seed
 	double ccv_factor = 1.0;
 	double burn_scale = 1.0; // twin of cylinder.gd _burn_scale
+	double new_air = 0.0; // twin of cylinder.gd _new_air
 	double left_air = 0.0, left_fuel = 0.0; // twins of cylinder.gd _left_air, _left_fuel
 	double back_kg = 0.0; // twin of cylinder.gd _back_kg / _back_temp
 	double back_temp = 300.0;
@@ -340,52 +342,6 @@ inline double mass_flow(double area, double p1, double t1, double p2, double t2)
 	return -subsonic(area, p2, t2, p1);
 }
 
-constexpr int PORT_SOLVE_STEPS = 8;
-
-// Signed mass flow, kg/s, from the intake port into the cylinder through the port passage and the valve in series: the
-// passage's dynamic-pressure loss dp = K·m²/(2·rho·A²) opposes the flow in either direction and is solved together with
-// the valve flow. Mirrors Cylinder.port_valve_flow in scripts/engine/cylinder.gd operation for operation; see the
-// comment there and docs/engine_physics/06 section 6.6.
-double port_valve_flow(double area, double port_p, double tm, double p_cyl, double t_cyl, double throat, double loss_k) {
-	const double m0 = mass_flow(area, port_p, tm, p_cyl, t_cyl);
-	if (m0 == 0.0) {
-		return 0.0;
-	}
-	const double s = m0 > 0.0 ? 1.0 : -1.0;
-	const double c = s * loss_k * R * (m0 > 0.0 ? tm : t_cyl) / (2.0 * port_p * throat * throat);
-	double lo = 0.0;
-	double glo = -m0 * m0;
-	double hi = minf(m0 * m0, (port_p - p_cyl) / c);
-	double f = s * mass_flow(area, port_p - c * hi, tm, p_cyl, t_cyl);
-	double ghi = hi - f * std::fabs(f);
-	double x = hi;
-	int side = 0;
-	for (int i = 0; i < PORT_SOLVE_STEPS; i++) {
-		x = hi - ghi * (hi - lo) / (ghi - glo);
-		f = s * mass_flow(area, port_p - c * x, tm, p_cyl, t_cyl);
-		const double gx = x - f * std::fabs(f);
-		if (gx == 0.0) {
-			break;
-		}
-		if (gx > 0.0) {
-			hi = x;
-			ghi = gx;
-			if (side == 1) {
-				glo *= 0.5;
-			}
-			side = 1;
-		} else {
-			lo = x;
-			glo = gx;
-			if (side == -1) {
-				ghi *= 0.5;
-			}
-			side = -1;
-		}
-	}
-	return s * std::sqrt(x);
-}
-
 // ITB throttle-body node orifice (t_ca171b48): mirrors EngineAir._orifice_between / IntakeModel::orifice_between
 // (CD 0.8, charge temperature t), signed by pressure difference. Couples the node to the runner implicitly.
 constexpr double NODE_CD = 0.8;
@@ -405,6 +361,225 @@ inline double node_orifice(double area, double up, double down, double t) {
 inline double node_flow(double area, double upstream, double downstream, double t) {
 	return downstream <= upstream ? node_orifice(area, upstream, downstream, t) : -node_orifice(area, downstream, upstream, t);
 }
+
+// The intake runner as a one-dimensional air column, mirrors scripts/intake/intake_runner_gas.gd (see there for the model and sources).
+// The cells live in the state array.
+constexpr double PIPE_GAMMA = 1.4;
+constexpr double PIPE_R = 287.0;
+constexpr double PIPE_CFL = 0.8;
+constexpr double PIPE_MU = 1.8e-5;
+constexpr double PIPE_MIN_RE = 2000.0;
+
+// van Leer's limiter: the harmonic mean of the two one-sided differences, zero at an extremum.
+inline double limited(double a, double b) {
+	return a * b > 0.0 ? 2.0 * a * b / (a + b) : 0.0;
+}
+
+struct Pipe {
+	double *rho, *ru, *re;
+	int n;
+	double dx, area, diam;
+	double inflow = 0.0; // kg/s through the bellmouth, toward the valve
+	double bellmouth_kg = 0.0; // kg in through the bellmouth during this advance
+
+	double pressure(int i) const {
+		double r = maxf(rho[i], 1.0e-6);
+		double u = ru[i] / r;
+		return maxf((PIPE_GAMMA - 1.0) * (re[i] - 0.5 * r * u * u), 200.0);
+	}
+
+	void reset(double p, double t) {
+		for (int i = 0; i < n; i++) {
+			rho[i] = p / (PIPE_R * t);
+			ru[i] = 0.0;
+			re[i] = p / (PIPE_GAMMA - 1.0);
+		}
+	}
+
+	// twin of intake_runner_gas.gd _bellmouth_flux: see there
+	void bellmouth_flux(double p_res, double t_res, double &fm, double &fu, double &fe) const {
+		double rho0 = maxf(rho[0], 1.0e-6);
+		double u0 = ru[0] / rho0;
+		double p0 = pressure(0);
+		double c0 = std::sqrt(PIPE_GAMMA * p0 / rho0);
+		double z = rho0 * c0;
+		double kk = (PIPE_GAMMA - 1.0) / 2.0;
+		double u_b = 0.0, p_b = 0.0, rho_b = 0.0;
+		if (p_res - p0 + z * u0 > 0.0) {
+			double a2 = PIPE_GAMMA * PIPE_R * t_res;
+			double u_max = std::sqrt(a2 / (0.5 * (PIPE_GAMMA + 1.0)));
+			for (int it = 0; it < 4; it++) {
+				double x = 1.0 - kk * u_b * u_b / a2;
+				double px = p_res * x * x * x * std::sqrt(x);
+				u_b = clampf(u_b - (px - p0 - z * (u_b - u0)) / (-px * PIPE_GAMMA * u_b / (a2 * x) - z), 0.0, u_max);
+			}
+			double t_ratio = 1.0 - kk * u_b * u_b / a2;
+			p_b = p_res * t_ratio * t_ratio * t_ratio * std::sqrt(t_ratio);
+			rho_b = p_b / (PIPE_R * t_res * t_ratio);
+		} else {
+			double c_b = c0 * std::pow(p_res / p0, (PIPE_GAMMA - 1.0) / (2.0 * PIPE_GAMMA));
+			u_b = minf(u0 + (c_b - c0) / kk, 0.0);
+			p_b = p_res;
+			rho_b = PIPE_GAMMA * p_b / (c_b * c_b);
+		}
+		double e_b = p_b / (PIPE_GAMMA - 1.0) + 0.5 * rho_b * u_b * u_b;
+		fm = rho_b * u_b;
+		fu = rho_b * u_b * u_b + p_b;
+		fe = u_b * (e_b + p_b);
+	}
+
+	// speed, pressure and sound speed of every cell, worked out once per step
+	double u[PIPE_MAX_CELLS], p[PIPE_MAX_CELLS], a[PIPE_MAX_CELLS];
+
+	double cfl_dt() {
+		double fastest = 1.0;
+		for (int i = 0; i < n; i++) {
+			double r = maxf(rho[i], 1.0e-6);
+			u[i] = ru[i] / r;
+			p[i] = maxf((PIPE_GAMMA - 1.0) * (re[i] - 0.5 * r * u[i] * u[i]), 200.0);
+			a[i] = std::sqrt(PIPE_GAMMA * p[i] / r);
+			fastest = maxf(fastest, std::fabs(u[i]) + a[i]);
+		}
+		return PIPE_CFL * dx / fastest;
+	}
+
+	double taken_in_kg = 0.0, taken_in_kg_k = 0.0, rise = 0.0; // see intake_runner_gas.gd
+
+	// Twin of IntakeRunnerGas._valve_mass: the mass passed in dt, solved for the pressures it leaves on both sides.
+	template <typename Valve>
+	double valve_mass(const Valve &valve, double p_port, double t_port, double t_back, double v_cyl, double dt) const {
+		double hi = valve(p_port, t_port, rise) * dt;
+		if (hi == 0.0) return 0.0;
+		const double t_gas = hi > 0.0 || t_back <= 0.0 ? t_port : t_back;
+		const double k_pipe = PIPE_GAMMA * PIPE_R * t_gas / (area * dx);
+		const double k_cyl = PIPE_GAMMA * PIPE_R * t_gas / v_cyl;
+		const double tolerance = 0.01 * std::fabs(hi);
+		double lo = 0.0;
+		double f_lo = hi;
+		double f_hi = valve(maxf(p_port - k_pipe * hi, 200.0), t_port, rise + k_cyl * hi) * dt - hi;
+		double x = hi;
+		for (int i = 0; i < 8; i++) {
+			if (std::fabs(f_hi) <= tolerance) break;
+			x = hi - f_hi * (hi - lo) / (f_hi - f_lo);
+			double f = valve(maxf(p_port - k_pipe * x, 200.0), t_port, rise + k_cyl * x) * dt - x;
+			if ((f > 0.0) == (f_hi > 0.0)) {
+				f_lo *= 0.5;
+			} else {
+				lo = hi;
+				f_lo = f_hi;
+			}
+			hi = x;
+			f_hi = f;
+		}
+		return x;
+	}
+
+	// valve(p_port, t_port, rise) is the mass flow out of the last cell into the cylinder, kg/s. Call cfl_dt() first: it fills u, p and a.
+	template <typename Valve>
+	double step(double dt, double p_res, double t_res, const Valve &valve, double t_back, double v_cyl) {
+		double fm[PIPE_MAX_CELLS + 1], fu[PIPE_MAX_CELLS + 1], fe[PIPE_MAX_CELLS + 1];
+		// MUSCL-Hancock: limited slopes, both faces half a step ahead, Rusanov between the two sides (see intake_runner_gas.gd)
+		double lo_rho[PIPE_MAX_CELLS], lo_u[PIPE_MAX_CELLS], lo_p[PIPE_MAX_CELLS];
+		double hi_rho[PIPE_MAX_CELLS], hi_u[PIPE_MAX_CELLS], hi_p[PIPE_MAX_CELLS];
+		const double half = 0.5 * dt / dx;
+		for (int i = 0; i < n; i++) {
+			double r = maxf(rho[i], 1.0e-6), v = u[i], q = p[i];
+			double d_rho = 0.0, d_u = 0.0, d_p = 0.0; // the two end cells stay flat
+			if (i > 0 && i < n - 1) {
+				d_rho = limited(r - maxf(rho[i - 1], 1.0e-6), maxf(rho[i + 1], 1.0e-6) - r);
+				d_u = limited(v - u[i - 1], u[i + 1] - v);
+				d_p = limited(q - p[i - 1], p[i + 1] - q);
+			}
+			double rho_h = r - half * (v * d_rho + r * d_u);
+			double u_h = v - half * (v * d_u + d_p / r);
+			double p_h = q - half * (v * d_p + PIPE_GAMMA * q * d_u);
+			lo_rho[i] = maxf(rho_h - 0.5 * d_rho, 0.02);
+			lo_u[i] = u_h - 0.5 * d_u;
+			lo_p[i] = maxf(p_h - 0.5 * d_p, 200.0);
+			hi_rho[i] = maxf(rho_h + 0.5 * d_rho, 0.02);
+			hi_u[i] = u_h + 0.5 * d_u;
+			hi_p[i] = maxf(p_h + 0.5 * d_p, 200.0);
+		}
+		for (int f = 1; f < n; f++) {
+			int l = f - 1;
+			double rho_l = hi_rho[l], rho_r = lo_rho[f];
+			double u_l = hi_u[l], u_r = lo_u[f];
+			double p_l = hi_p[l], p_r = lo_p[f];
+			double e_l = p_l / (PIPE_GAMMA - 1.0) + 0.5 * rho_l * u_l * u_l;
+			double e_r = p_r / (PIPE_GAMMA - 1.0) + 0.5 * rho_r * u_r * u_r;
+			double s = maxf(std::fabs(u_l) + std::sqrt(PIPE_GAMMA * p_l / rho_l), std::fabs(u_r) + std::sqrt(PIPE_GAMMA * p_r / rho_r));
+			fm[f] = 0.5 * (rho_l * u_l + rho_r * u_r) - 0.5 * s * (rho_r - rho_l);
+			fu[f] = 0.5 * (rho_l * u_l * u_l + p_l + rho_r * u_r * u_r + p_r) - 0.5 * s * (rho_r * u_r - rho_l * u_l);
+			fe[f] = 0.5 * (u_l * (e_l + p_l) + u_r * (e_r + p_r)) - 0.5 * s * (e_r - e_l);
+		}
+		bellmouth_flux(p_res, t_res, fm[0], fu[0], fe[0]);
+		fm[n] = 0.0;
+		fu[n] = p[n - 1];
+		fe[n] = 0.0;
+		double k = dt / dx;
+		for (int i = 0; i < n; i++) {
+			rho[i] += k * (fm[i] - fm[i + 1]);
+			ru[i] += k * (fu[i] - fu[i + 1]);
+			re[i] += k * (fe[i] - fe[i + 1]);
+		}
+		inflow = fm[0] * area;
+		bellmouth_kg += inflow * dt;
+		int last = n - 1;
+		double cell_vol = area * dx;
+		double p_port = pressure(last);
+		double t_port = p_port / (maxf(rho[last], 1.0e-6) * PIPE_R);
+		// the valve draws from the stagnation state, see intake_runner_gas.gd
+		double ram = 1.0 + (PIPE_GAMMA - 1.0) * 0.5 * std::pow(maxf(ru[last] / maxf(rho[last], 1.0e-6), 0.0), 2.0) / (PIPE_GAMMA * PIPE_R * t_port);
+		double dm = valve_mass(valve, p_port * std::pow(ram, PIPE_GAMMA / (PIPE_GAMMA - 1.0)), t_port * ram, t_back, v_cyl, dt);
+		dm = clampf(dm, -0.5 * rho[last] * cell_vol, 0.5 * rho[last] * cell_vol);
+		double rho_c = maxf(rho[last], 1.0e-6);
+		double u_c = ru[last] / rho_c;
+		double h_c = (re[last] + p_port) / rho_c;
+		if (dm >= 0.0) {
+			rho[last] -= dm / cell_vol;
+			ru[last] -= dm * u_c / cell_vol;
+			re[last] -= dm * h_c / cell_vol;
+		} else {
+			rho[last] -= dm / cell_vol;
+			re[last] -= dm * (PIPE_GAMMA * PIPE_R / (PIPE_GAMMA - 1.0)) * (t_back > 0.0 ? t_back : t_port) / cell_vol;
+		}
+		rise += PIPE_GAMMA * PIPE_R * (dm >= 0.0 || t_back <= 0.0 ? t_port : t_back) * dm / v_cyl;
+		if (dm > 0.0) {
+			taken_in_kg += dm;
+			taken_in_kg_k += dm * t_port;
+		}
+		for (int i = 0; i < n; i++) {
+			double r = maxf(rho[i], 1.0e-6);
+			double u = ru[i] / r;
+			double re_num = maxf(r * std::fabs(u) * diam / PIPE_MU, PIPE_MIN_RE);
+			double fd = 0.3164 / std::sqrt(std::sqrt(re_num)); // Blasius, Re^-1/4
+			ru[i] = r * u / (1.0 + fd / (2.0 * diam) * std::fabs(u) * dt);
+		}
+		for (int i = 0; i < n; i++) {
+			rho[i] = maxf(rho[i], 0.02);
+		}
+		return dm;
+	}
+
+	// feed(h, inflow_kg_s) is the reservoir pressure after a step of h seconds that drew inflow_kg_s from it
+	template <typename Valve, typename Feed>
+	double advance(double dt, double p_res, double t_res, const Valve &valve, double t_back, const Feed &feed, double v_cyl) {
+		double taken = 0.0;
+		double left = dt;
+		taken_in_kg = 0.0;
+		taken_in_kg_k = 0.0;
+		rise = 0.0;
+		int guard = 0;
+		while (left > 1.0e-12 && guard < 4000) {
+			guard++;
+			double h = minf(cfl_dt(), left);
+			taken += step(h, p_res, t_res, valve, t_back, v_cyl);
+			p_res = feed(h, inflow);
+			left -= h;
+		}
+		return taken;
+	}
+};
 
 // Woschni (1967) gas-side heat transfer coefficient, W/(m²·K), mirrors woschni_h in scripts/engine/cylinder.gd.
 // Gas speed w = C1 Sp + C2 (Vd Tr)/(pr Vr) (p - p0); p0 is the motored pressure, isentropic from intake closing.
@@ -794,6 +969,7 @@ void load(const double *s, Cyl &y) {
 	y.back_kg = s[CylinderKernel::S_BACK_KG];
 	y.back_temp = s[CylinderKernel::S_BACK_TEMP];
 	y.burn_scale = s[CylinderKernel::S_BURN_SCALE];
+	y.new_air = s[CylinderKernel::S_NEW_AIR_KG];
 	y.left_air = s[CylinderKernel::S_LEFT_AIR];
 	y.left_fuel = s[CylinderKernel::S_LEFT_FUEL];
 }
@@ -859,6 +1035,7 @@ void store(double *s, const Cyl &y) {
 	s[CylinderKernel::S_BACK_KG] = y.back_kg;
 	s[CylinderKernel::S_BACK_TEMP] = y.back_temp;
 	s[CylinderKernel::S_BURN_SCALE] = y.burn_scale;
+	s[CylinderKernel::S_NEW_AIR_KG] = y.new_air;
 	s[CylinderKernel::S_LEFT_AIR] = y.left_air;
 	s[CylinderKernel::S_LEFT_FUEL] = y.left_fuel;
 }
@@ -899,6 +1076,8 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	c.exhaust_lift = k[C_EXHAUST_LIFT];
 	c.intake_valve_d = k[C_INTAKE_VALVE_D];
 	c.exhaust_valve_d = k[C_EXHAUST_VALVE_D];
+	c.intake_seat_d = cfg.size() > C_INTAKE_SEAT_D ? k[C_INTAKE_SEAT_D] : c.intake_valve_d;
+	c.exhaust_seat_d = cfg.size() > C_EXHAUST_SEAT_D ? k[C_EXHAUST_SEAT_D] : c.exhaust_valve_d;
 	c.runner_length = k[C_RUNNER_LENGTH];
 	c.runner_area = cfg.size() > C_RUNNER_AREA ? k[C_RUNNER_AREA] : RUNNER_AREA;
 	c.wall_heat_scale = k[C_WALL_HEAT_SCALE];
@@ -907,6 +1086,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	c.port_loss_k = cfg.size() > C_PORT_LOSS_K ? k[C_PORT_LOSS_K] : RUNNER_LOSS;
 	c.node_volume = cfg.size() > C_NODE_VOLUME ? k[C_NODE_VOLUME] : 0.0;
 	c.ccv_gain = cfg.size() > C_CCV_GAIN ? k[C_CCV_GAIN] : 0.0;
+	c.pipe_cells = cfg.size() > C_PIPE_CELLS ? (int)clampf(k[C_PIPE_CELLS], 0.0, (double)PIPE_MAX_CELLS) : 0;
 	c.valve_cd = k[C_VALVE_CD];
 	c.intake_profile = (int)k[C_INTAKE_PROFILE];
 	c.exhaust_profile = (int)k[C_EXHAUST_PROFILE];
@@ -951,6 +1131,20 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 	double previous_volume = volume_at(c, y.phi);
 	double ex_mass = 0.0;
 	double ex_energy = 0.0;
+	Pipe pipe;
+	if (c.pipe_cells > 0) {
+		pipe.n = c.pipe_cells;
+		pipe.rho = s + S_PIPE;
+		pipe.ru = s + S_PIPE + PIPE_MAX_CELLS;
+		pipe.re = s + S_PIPE + 2 * PIPE_MAX_CELLS;
+		pipe.dx = c.runner_length / c.pipe_cells;
+		pipe.area = c.runner_area;
+		pipe.diam = std::sqrt(4.0 * c.runner_area / PI_);
+		if ((int)s[S_PIPE_CELLS] != c.pipe_cells) {
+			pipe.reset(c.node_volume > 0.0 ? y.node_p : pm, tm);
+			s[S_PIPE_CELLS] = c.pipe_cells;
+		}
+	}
 	for (int i = 0; i < steps; i++) {
 		double p0 = y.phi;
 		double p1 = y.phi + sd;
@@ -966,10 +1160,34 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		double v_run = y.runner_q / (c.runner_area * 1.2);
 		double drag = 0.5 * c.port_loss_k * 1.2 * v_run * std::fabs(v_run);
 		double intake_lift_now = intake_lift_at(c, p0);
-		// gas through the intake port loses its dynamic pressure, in or out, solved together with the valve flow
-		double m_in = port_valve_flow(minf(2.0 * PI_ * c.intake_valve_d * intake_lift_now, 0.5 * PI_ * c.intake_valve_d * c.intake_valve_d) * c.valve_cd * discharge_cd(intake_lift_now, c.intake_valve_d) / (CD_VALVE * CD_VALVE),
-							  y.port_p, y.back_kg > 0.0 ? y.back_temp : tm, y.pressure, y.temp, c.port_throat_area, c.port_loss_k) *
-				sdt;
+		const double a_in = 0.5 * PI_ * c.intake_seat_d * c.intake_seat_d * c.valve_cd * flow_coefficient(intake_lift_now, c.intake_seat_d) / (CD_VALVE * CD_VALVE);
+		double m_in = 0.0;
+		double runner_in = 0.0; // kg the 1D runner took in at its open end this step
+		if (c.pipe_cells > 0) {
+			const double before = pipe.bellmouth_kg;
+			const double p_cyl = y.pressure, t_cyl = y.temp;
+			auto valve = [&](double pp, double tt, double rise) { return mass_flow(a_in, pp, tt, p_cyl + rise, t_cyl); };
+			// an individual throttle: the runner draws from the body's own volume, which the plate and bypass fill
+			auto feed = [&](double h, double m_runner) {
+				if (c.node_volume <= 0.0) {
+					return pm;
+				}
+				double pn = y.node_p;
+				double fp0 = node_flow(y.node_plate_area, y.node_supply, pn, tm);
+				double fb0 = node_flow(y.node_bypass_area, y.node_supply, pn, tm);
+				double sp = (node_flow(y.node_plate_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm) - fp0) / NODE_FLOW_PROBE_PA;
+				double sb = (node_flow(y.node_bypass_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm) - fb0) / NODE_FLOW_PROBE_PA;
+				double cn = R * tm / c.node_volume * h;
+				y.node_p = (pn + cn * (fp0 + fb0 - (sp + sb) * pn - m_runner)) / (1.0 - cn * (sp + sb));
+				y.node_plate_mass += (fp0 + sp * (y.node_p - pn)) * h;
+				y.node_bypass_mass += (fb0 + sb * (y.node_p - pn)) * h;
+				return y.node_p;
+			};
+			m_in = pipe.advance(sdt, c.node_volume > 0.0 ? y.node_p : pm, tm, valve, t_cyl, feed, previous_volume);
+			runner_in = pipe.bellmouth_kg - before;
+		} else {
+			m_in = mass_flow(a_in, y.port_p, y.back_kg > 0.0 ? y.back_temp : tm, y.pressure, y.temp) * sdt;
+		}
 		double exhaust_lift_now = exhaust_lift_at(c, p0);
 		// Hot gas takes more of the port than intake air does, as in cylinder.gd: m_port is m_in in kg of intake air.
 		double m_port = m_in + minf(maxf(m_in, 0.0), y.back_kg) * (y.back_temp / tm - 1.0);
@@ -979,42 +1197,47 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 			y.back_temp = (y.back_temp * y.back_kg - y.temp * m_in) / (y.back_kg - m_in);
 			y.back_kg -= m_in;
 		}
-		// Solve runner inertia and port pressure together, as in cylinder.gd.
-		double air_a = c.runner_area / c.runner_length * sdt;
-		double port_c = R * tm / (c.runner_area * c.runner_length); // runner gas volume A*L, as in cylinder.gd
-		double k = port_c * air_a * sdt;
-		// The runner+port solve is linear in the upstream boundary pressure pb: q' = Q0 + Qp*pb. For a shared
-		// manifold pb is the passed pm (bit-identical to before). For an ITB node pb is the node's NEW pressure,
-		// solved implicitly with the node filling-emptying equation so the node conserves mass at any throttle
-		// (t_ca171b48): denominator 1 - Cn*S_in + Cn*Qp > 1 (S_in<=0, Qp>0), unconditionally stable, no floor.
-		// The inflow linearization is f(pn_new) = fp0 + S_in*(pn_new - pn), so the numerator carries -S_in*pn
-		// (t_a23d6af3): without it the fixed point demands fp = Q + |S_in|*pn, a spurious source that choked
-		// WOT to ~0.75 supply while the booked plate mass no longer matched the runner draw.
-		double pb = pm;
-		if (c.node_volume > 0.0) {
-			double m_in_rate = sdt > 0.0 ? m_port / sdt : 0.0;
-			double Q0 = (y.runner_q - air_a * (y.port_p + drag) + k * m_in_rate) / (1.0 + k);
-			double Qp = air_a / (1.0 + k);
-			double pn = y.node_p;
-			double fp0 = node_flow(y.node_plate_area, y.node_supply, pn, tm);
-			double fb0 = node_flow(y.node_bypass_area, y.node_supply, pn, tm);
-			double fp1 = node_flow(y.node_plate_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm);
-			double fb1 = node_flow(y.node_bypass_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm);
-			double sp = (fp1 - fp0) / NODE_FLOW_PROBE_PA;
-			double sb = (fb1 - fb0) / NODE_FLOW_PROBE_PA;
-			double S_in = sp + sb;
-			double Cn = R * tm / c.node_volume * sdt;
-			double pn_new = (pn + Cn * (fp0 + fb0 - S_in * pn - Q0)) / (1.0 - Cn * S_in + Cn * Qp);
-			double d = pn_new - pn;
-			y.node_plate_mass += (fp0 + sp * d) * sdt;
-			y.node_bypass_mass += (fb0 + sb * d) * sdt;
-			y.node_p = pn_new;
-			pb = pn_new;
+		if (c.pipe_cells > 0) {
+			y.port_p = pipe.pressure(pipe.n - 1);
+			y.runner_q = pipe.inflow;
+		} else {
+			// Solve runner inertia and port pressure together, as in cylinder.gd.
+			double air_a = c.runner_area / c.runner_length * sdt;
+			double port_c = R * tm / (c.runner_area * c.runner_length); // runner gas volume A*L, as in cylinder.gd
+			double k = port_c * air_a * sdt;
+			// The runner+port solve is linear in the upstream boundary pressure pb: q' = Q0 + Qp*pb. For a shared
+			// manifold pb is the passed pm (bit-identical to before). For an ITB node pb is the node's NEW pressure,
+			// solved implicitly with the node filling-emptying equation so the node conserves mass at any throttle
+			// (t_ca171b48): denominator 1 - Cn*S_in + Cn*Qp > 1 (S_in<=0, Qp>0), unconditionally stable, no floor.
+			// The inflow linearization is f(pn_new) = fp0 + S_in*(pn_new - pn), so the numerator carries -S_in*pn
+			// (t_a23d6af3): without it the fixed point demands fp = Q + |S_in|*pn, a spurious source that choked
+			// WOT to ~0.75 supply while the booked plate mass no longer matched the runner draw.
+			double pb = pm;
+			if (c.node_volume > 0.0) {
+				double m_in_rate = sdt > 0.0 ? m_port / sdt : 0.0;
+				double Q0 = (y.runner_q - air_a * (y.port_p + drag) + k * m_in_rate) / (1.0 + k);
+				double Qp = air_a / (1.0 + k);
+				double pn = y.node_p;
+				double fp0 = node_flow(y.node_plate_area, y.node_supply, pn, tm);
+				double fb0 = node_flow(y.node_bypass_area, y.node_supply, pn, tm);
+				double fp1 = node_flow(y.node_plate_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm);
+				double fb1 = node_flow(y.node_bypass_area, y.node_supply, pn + NODE_FLOW_PROBE_PA, tm);
+				double sp = (fp1 - fp0) / NODE_FLOW_PROBE_PA;
+				double sb = (fb1 - fb0) / NODE_FLOW_PROBE_PA;
+				double S_in = sp + sb;
+				double Cn = R * tm / c.node_volume * sdt;
+				double pn_new = (pn + Cn * (fp0 + fb0 - S_in * pn - Q0)) / (1.0 - Cn * S_in + Cn * Qp);
+				double d = pn_new - pn;
+				y.node_plate_mass += (fp0 + sp * d) * sdt;
+				y.node_bypass_mass += (fb0 + sb * d) * sdt;
+				y.node_p = pn_new;
+				pb = pn_new;
+			}
+			double dp = (port_c * sdt * y.runner_q + k * (pb - y.port_p - drag) - port_c * m_port) / (1.0 + k);
+			y.runner_q += air_a * (pb - y.port_p - drag - dp);
+			y.port_p = clampf(y.port_p + dp, 1000.0, 3.0 * P0);
 		}
-		double dp = (port_c * sdt * y.runner_q + k * (pb - y.port_p - drag) - port_c * m_port) / (1.0 + k);
-		y.runner_q += air_a * (pb - y.port_p - drag - dp);
-		y.port_p = clampf(y.port_p + dp, 1000.0, 3.0 * P0);
-		double m_out = piped_flow(minf(2.0 * PI_ * c.exhaust_valve_d * exhaust_lift_now, 0.5 * PI_ * c.exhaust_valve_d * c.exhaust_valve_d) * c.valve_cd * discharge_cd(exhaust_lift_now, c.exhaust_valve_d) / (CD_VALVE * CD_VALVE),
+		double m_out = piped_flow(0.5 * PI_ * c.exhaust_seat_d * c.exhaust_seat_d * c.valve_cd * flow_coefficient(exhaust_lift_now, c.exhaust_seat_d) / (CD_VALVE * CD_VALVE),
 							   y.pressure, y.temp, p_ex, t_ex, exhaust_z) *
 				sdt;
 		if (sdt > 0.0 && std::isfinite(p0) && std::isfinite(p1)) {
@@ -1044,6 +1267,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		}
 
 		if (crossed(p0, p1, c.exhaust_open)) {
+			y.new_air = 0.0; // here, not at intake opening: without overlap the exhaust closes first, on the old charge
 			const double unburnt = quench(c, y);
 			y.left_air = y.last_fresh_kg * unburnt / maxf(y.mass, 1.0e-12);
 			y.left_fuel = y.fuel_unburnt_kg / maxf(y.mass, 1.0e-12);
@@ -1069,7 +1293,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 			y.exhaust_temp = y.temp;
 		}
 		if (crossed(p0, p1, c.exhaust_close)) {
-			y.residual_kg = y.mass;
+			y.residual_kg = y.mass - y.new_air;
 			// The gas left at exhaust closing is burnt products, not air, and it is hot. Carry its temperature, or the
 			// residual is later counted as cold fresh charge and the first cycles of a start read far too lean to light.
 			y.residual_temp = y.temp;
@@ -1111,8 +1335,15 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		y.wall_loss_j += q_loss;
 
 		double h_in = gp_h(y.burnt, m_in >= 0.0 ? tm : y.temp) * m_in;
-		if (m_in > 0.0 && y.back_kg > 0.0) { // last out, first back in
+		if (c.pipe_cells > 0) {
+			// the runner carries its own temperature: take what left the pipe at what it left with (cylinder.gd)
+			const double in_kg = pipe.taken_in_kg;
+			const double t_in = in_kg > 0.0 ? pipe.taken_in_kg_k / in_kg : tm;
+			h_in = gp_h(y.burnt, t_in) * in_kg + gp_h(y.burnt, y.temp) * (m_in - in_kg);
+			y.back_kg -= clampf(m_in, 0.0, y.back_kg);
+		} else if (m_in > 0.0 && y.back_kg > 0.0) { // last out, first back in
 			const double returned = minf(m_in, y.back_kg);
+			y.new_air -= returned; // burnt gas coming back, not air
 			h_in += (gp_h(y.burnt, y.back_temp) - gp_h(y.burnt, tm)) * returned;
 			y.back_kg -= returned;
 		}
@@ -1133,6 +1364,8 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 			const double slope = new_mass * gp_cv(y.burnt, t_new) + new_mass * half_dv_r;
 			t_new = clampf(t_new - f / maxf(slope, 1e-6), 200.0, 4000.0);
 		}
+		// what leaves takes the cylinder's own mix with it (perfect mixing)
+		y.new_air = clampf(y.new_air + maxf(m_in, 0.0) - y.new_air / maxf(y.mass, 1.0e-12) * (maxf(m_out, 0.0) + maxf(-m_in, 0.0)), 0.0, new_mass);
 		y.mass = new_mass;
 		y.temp = t_new;
 		y.u = y.mass * gp_u(y.burnt, y.temp);
@@ -1167,7 +1400,7 @@ PackedFloat64Array CylinderKernel::advance(PackedFloat64Array state, const Packe
 		double accel_term = std::cos(phi_r) + std::cos(2.0 * phi_r) / c.rod_ratio;
 		work += -c.recip_kg * crank_r * crank_r * w * w * accel_term * std::sin(phi_r) * dtheta;
 		theta += dtheta;
-		drawn += y.runner_q * sdt;
+		drawn += c.pipe_cells > 0 ? runner_in : y.runner_q * sdt;
 		y.phi = p1;
 		previous_volume = next_volume;
 	}

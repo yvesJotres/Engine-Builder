@@ -40,6 +40,7 @@ var split_spokes := false
 var front_axle_radius := 0.125
 var rear_axle_radius := 0.14
 var box_section_swingarm := false
+var braced_swingarm := false
 var chain_slider_on_drive_side := false
 var integral_front_reservoir := false
 var rear_suspension := "link" # "link", "frame_rocker", "horizontal_back_link" or "twin_shock": see RearSuspension
@@ -111,6 +112,7 @@ static func from_spec(spec: EngineSpec) -> BikeRunningGear:
 	if spec.swingarm_style == "single_sided":
 		parts.spring_color = Color(0.85, 0.66, 0.08) # the yellow of the Panigale's shock
 	parts.box_section_swingarm = spec.swingarm_style == "double_sided_box"
+	parts.braced_swingarm = spec.swingarm_style == "double_sided_braced"
 	parts.chain_slider_on_drive_side = parts.split_spokes or parts.box_section_swingarm
 	return parts
 

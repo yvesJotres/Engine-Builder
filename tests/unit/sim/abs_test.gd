@@ -67,6 +67,56 @@ func _init() -> void:
 	check(off[1] < -0.85, "without ABS the front wheel locks (%.2f)" % off[1])
 	check(off[0] > on[0] * 1.15, "locking it costs distance (%.1f m vs %.1f m)" % [off[0], on[0]])
 
+	# ---- factory ABS comes switched on ----
+	for id: String in Presets.PRESETS:
+		if Presets.PRESETS[id].get("has_abs", false):
+			check(Presets.PRESETS[id].get("abs_enabled", false), "%s: factory ABS is on by default" % id)
+
+	# ---- held brake beats the idling engine at walking pace ----
+	var creep_spec := spec_of("kawasaki_zx25r")
+	var creep := EngineSim.new()
+	for i in 240:
+		creep.step(1.0 / 60.0, creep_spec, 0.0, true, i < 90, true, false, 1.0)
+	creep.speed = 3.0
+	creep.gear.gear = 1
+	for i in 300:
+		creep.step(1.0 / 60.0, creep_spec, 0.0, true, false, false, true, 1.0)
+	check(creep.speed < 0.05, "full brake stops the bike in gear (%.2f m/s left)" % creep.speed)
+
+	# ---- the rear tyre spins under power, and traction control stops it ----
+	var runs := {}
+	for tc: bool in [false, true]:
+		var spin_spec := spec_of("honda_cbr1000rrr_sp")
+		spin_spec.traction_control_enabled = tc
+		var sim := EngineSim.new()
+		for i in 240:
+			sim.step(1.0 / 60.0, spin_spec, 0.0, true, i < 90, true, false, 1.0)
+		sim.gear.gear = 1
+		var spinning := 0
+		var peak_g := 0.0
+		var speeds: Array[float] = [0.0]
+		var cut := false
+		for i in 360:
+			sim.step(1.0 / 60.0, spin_spec, 1.0, true, false, false, false, 1.0)
+			# averaged over 0.1 s: a single firing pulse reaches the road before the slip model picks it up
+			speeds.push_back(sim.speed)
+			if speeds.size() > 7:
+				speeds.pop_front()
+				peak_g = maxf(peak_g, (speeds[-1] - speeds[0]) * 10.0 / 9.81)
+			if not sim.axle.all_stuck() and DrivenAxle.slip(sim.axle.carrier_omega(), sim.speed, sim.axle.radius_m) > 0.3:
+				spinning += 1
+			cut = cut or sim.traction_control_active()
+		runs[tc] = [spinning, sim.speed, peak_g, cut]
+		print("TC %s: %.2f s spinning, %.1f m/s after 6 s, peak %.2f g" % [tc, spinning / 60.0, sim.speed, peak_g])
+		check(peak_g < 1.2, "launch stays within tyre grip (%.2f g)" % peak_g)
+	check(runs[false][0] > 60, "without traction control full throttle spins the rear (%d frames)" % runs[false][0])
+	check(not runs[false][3], "and nothing intervenes")
+	check(runs[true][3] and runs[true][0] < runs[false][0] / 4, "traction control stops the spin (%d frames)" % runs[true][0])
+	check(runs[true][1] > runs[false][1], "and drives away faster (%.1f vs %.1f m/s)" % [runs[true][1], runs[false][1]])
+	for id: String in Presets.PRESETS:
+		if Presets.PRESETS[id].get("has_traction_control", false):
+			check(Presets.PRESETS[id].get("traction_control_enabled", false), "%s: factory traction control is on by default" % id)
+
 	# ---- the state the dash reads ----
 	var hsim := EngineSim.new()
 	hsim.speed = 20.0

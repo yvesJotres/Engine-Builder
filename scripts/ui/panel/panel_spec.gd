@@ -98,7 +98,8 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 					var induction: String = str(panel._vehicle_settings.get("induction", "injection"))
 					# F33: read the stored value through the display mapping, never the on-screen word
 					var stroke_type: String = PanelSchema.raw("stroke_type", panel._controls["stroke_type"].get_item_text(panel._controls["stroke_type"].selected))
-					value = "velocity_stack" if option.selected == 1 and induction == "injection" and stroke_type == "four_stroke" else "stock"
+					var chosen: String = ["stock", "velocity_stack", "side_cleaner"][option.selected]
+					value = chosen if induction == "injection" and stroke_type == "four_stroke" else "stock"
 				elif mode == "selected_eq_1":
 					value = option.selected == 1
 
@@ -157,6 +158,8 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 		spec.intake_lift_mm = panel._controls["in_lift"].value
 		spec.intake_valve_mm = panel._controls["intake_valve_mm"].value
 		spec.exhaust_valve_mm = panel.exhaust_valve_mm
+		spec.intake_seat_mm = panel.intake_seat_mm
+		spec.exhaust_seat_mm = panel.exhaust_seat_mm
 		spec.runner_length_m = panel._controls["runner_length_m"].value
 		spec.wall_heat_scale = panel.wall_heat_scale
 		spec.valve_cd = panel.valve_cd

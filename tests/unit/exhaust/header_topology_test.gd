@@ -131,7 +131,7 @@ func _init() -> void:
 	var real := ExhaustLayout.build(v4, ports, crank)
 	var sides: Array = []
 	for pipe in real.pipes:
-		if pipe.kind != "secondary":
+		if pipe.feeders.size() != 2 or real.pipes[pipe.feeders[0]].cyl < 0: # where a pair of headers joins
 			continue
 		var side := 0
 		var ok := true

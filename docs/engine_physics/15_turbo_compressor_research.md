@@ -318,8 +318,8 @@ In the sim the same path now exists as numbers: compressor -> heated charge -> c
 | Blower centred behind the cylinders | [K p.4] says "located centrally": the unit spans the middle, with the impeller at its left end | [K p.4], [C] |
 | Shaft position, ring gear and sprocket places along it | about +-15 mm | scaled from [C] against the 76 mm bore |
 
-- **Not sourced:** which planetary member is held (a held carrier is drawn, since it turns the impeller the way the scroll is wound), the chain's lower sprocket (not
-  drawn), any relief valve (not in [K], not drawn), scroll cross-sections, wall thickness, blade angles.
+- **Not sourced:** which planetary member is held (a held carrier is drawn, since it turns the impeller the way the scroll is wound), any relief
+  valve (not in [K], not drawn), scroll cross-sections, wall thickness, blade angles. The drive below the planetary is in 15.2.
 - The H2R's crank is now drawn turning forward, like its wheels: the crank gear and clutch gear are one mesh and the gearbox pair a second, so the
   directions match. The drawn wheels are capped at 120 rpm, since a faster chain or blade row seems to run backward at 60 frames a second.
 - The intake duct from the fairing to the inlet is not drawn. The four drawn funnels are the stock model's and open inside the chamber.
@@ -350,5 +350,34 @@ Crank, full dyno pull (GDScript/native dyno, peaks near 13,830 rpm); graphs in `
 
 - **The rest is not H2R-specific.** The same code gives the CBR1000RR-R 125 rear-wheel hp against a 199.8 hp reference and the R1M 106 against 178 (full pulls, this date). See section 14, "Where it probably is".
 - **Exhaust waves** (pipe solver on or off) barely change the fill at 9,000 to 13,500 rpm.
-- **The prototype 1D intake runner** (`intake_runner_gas.gd`, off in the game) adds, at a held 13,500 rpm with a shared throttle: H2R 167 to 175 kW, CBR1000RR-R 97 to 112 kW. It is GDScript only and not wired to individual throttles (with them on, the manifold starves).
+- **The 1D intake runner** is now in the game (chapter 6.10). Full pull, estimated rear wheel: H2R 208.0 to 212.3 hp and 112.4 to 113.2 N·m, CBR1000RR-R 128.5 to 130.6 hp. It closes little of the gap to Kawasaki and Honda.
 - **Cam timing source.** The H2R figures come from a search summary of a mirrored service manual (over 10 MB, not fetched). The sim also caps a duration at 300 degrees.
+
+### 15.2 Every part held, every moving part driven (2026-12-23)
+
+**Sources.** [R] Kawasaki, [Technical Review 180](https://global.kawasaki.com/en/corp/rd/magazine/180/pdf/n180en04.pdf) (2019), p. 4, figs. 4 and 5.
+[P] Kawasaki parts catalogue, [2015 ZX1000N "Super Charger"](https://www.kawasaki.com/en-us/owner-center/parts/259584/2015/ZX1000NFF) (read by a research
+agent, not opened again). Also `docs/reference_images/sectioned_garrett_turbocharger.jpg`.
+
+| Part | Value | Basis |
+|---|---|---|
+| Path | gear on the crank's 6th web, intermediate shaft, chain, planetary, impeller | [R] text and fig. 4 |
+| Sprockets | 22 teeth on the intermediate shaft, 25 on the supercharger | [P]; which is which follows from "drive" and "driven" |
+| Gears | 60 on the crank, 46 on the shaft | 46 from [P] (listed as the balancer gear); 60 gives [R]'s 9.18, an inference |
+| Gear module, chain pitch | 2 mm, 8 mm | estimates |
+| Intermediate shaft place | 106 mm from the crank (from the module), 55 degrees above horizontal-behind | estimate; fig. 4 fits about 40, but below 55 the cover crosses the drawn gearbox case |
+| Impeller bearings | two, with a spring, in a casing on the back plate | [R] fig. 5; sizes scaled against the 69 mm wheel |
+| Planets | on pins in a carrier held by three arms to the gear case | the held member is assumed |
+
+- The whole drive is posed from the drawn crank angle, so every frame shows the teeth in mesh.
+- Fixed: the sun and planet gears were drawn 30 mm to one side of the ring gear and meshed with nothing.
+- Turbos: each scroll now sits on a back plate and blade wall carried by the centre housing, and every turbine outlet has a duct back to its pipe.
+- Turbo cars: each row of intake mouths now ends in a plenum fed from the intercooler; before, the charge pipe ended at one throttle and the
+  other mouths were open. A Formula 1 plenum with runners to the heads and the cooler pipe into it is from Honda's
+  [power unit page](https://global.honda/en/tech/motorsports/Formula-1/Powertrain_V6_power_unit/) (read by a research agent, not opened again). For the
+  M276 and W16 no source fixed the layout. The drawn plenums are plain pipes sized from the drawn mouths, not the makers' manifolds, and each mouth
+  keeps its own drawn throttle.
+- **Gaps.** No chain tensioner or guide (in [R] fig. 4). The catalogue's chain (92057, "98XRH2020-78N2") may mean 78 links, which would need the shafts
+  about 218 mm apart; 129 mm is drawn. No turbo shaft bearings (inside the solid centre housing). The turbo scrolls are slimmer than the sectioned
+  photo's, which is a different turbo. The intercooler is still held by its pipes only: no source places a mount. The exhaust pipes and the sim's
+  exhaust still do not run through the turbine.

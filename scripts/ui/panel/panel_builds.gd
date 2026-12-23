@@ -148,7 +148,7 @@ static func write_build(panel: ControlPanel, build_name: String) -> void:
 	config.set_value(build_name, "controls", values)
 	config.set_value(build_name, "preset_data", panel._vehicle_settings)
 	config.set_value(build_name, "preset_id", panel._preset_ids[panel._preset_button.selected] if panel._preset_button.selected >= 0 else "")
-	for key in ["compression_ratio", "crossplane", "fire_deg", "bank_angle", "vehicle_kg", "primary_ratio", "exhaust_valve_mm", "wall_heat_scale", "valve_cd", "final_drive", "gear_ratios"]:
+	for key in ["compression_ratio", "crossplane", "fire_deg", "bank_angle", "vehicle_kg", "primary_ratio", "exhaust_valve_mm", "intake_seat_mm", "exhaust_seat_mm", "wall_heat_scale", "valve_cd", "final_drive", "gear_ratios"]:
 		config.set_value(build_name, key, panel.get(key))
 	var err := config.save(panel.builds_path)
 	panel._build_status.text = "Saved: " + build_name if err == OK else "Could not save build (error %d)." % err
@@ -209,7 +209,7 @@ static func load_build(panel: ControlPanel) -> void:
 		values["qs_enabled"] = values["quickshifter"]
 	for key in ["qs_enabled", "launch_control", "abs_enabled", "traction_control_enabled"]:
 		panel._controls[key].select(0)
-	for key in ["compression_ratio", "crossplane", "fire_deg", "bank_angle", "vehicle_kg", "primary_ratio", "exhaust_valve_mm", "wall_heat_scale", "valve_cd", "final_drive", "gear_ratios"]:
+	for key in ["compression_ratio", "crossplane", "fire_deg", "bank_angle", "vehicle_kg", "primary_ratio", "exhaust_valve_mm", "intake_seat_mm", "exhaust_seat_mm", "wall_heat_scale", "valve_cd", "final_drive", "gear_ratios"]:
 		var value: Variant = config.get_value(build_name, key, panel.get(key))
 		if typeof(value) == typeof(panel.get(key)):
 			panel.set(key, value)

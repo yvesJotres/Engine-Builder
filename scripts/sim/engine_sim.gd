@@ -52,6 +52,10 @@ const BRAKE_FORCE := 1800.0 # N, both brakes together, estimate (about 0.85 g on
 const BRAKE_APPLY_TIME := 0.2 # s, brake lever pulls on over this time
 const FRONT_STATIC_SHARE := 0.48 # share of the bike's weight on the front wheel at rest (GRAVITY is the 9.81 above)
 const CG_HEIGHT := 0.62 # m, for load transfer under braking
+const TC_SLIP_TARGET := 0.10 # driven-wheel slip traction control holds, just under the tyre's 0.12 peak
+const TC_SLIP_CUT := 0.20 # past this the throttle alone is too slow and the spark is cut too
+const TC_CLOSE_GAIN := 25.0 # throttle closed per second per unit of slip over the target, controller estimate
+const TC_OPEN_RATE := 1.5 # throttle handed back per second once the wheel grips, controller estimate
 const REAR_BRAKE_SHARE := 0.35 # rear caliper capacity as a share of the front
 # Slipper clutch: reduces clutch capacity during engine braking (negative gearbox load) to prevent rear wheel hop
 const SLIPPER_CLUTCH_RAMP := 0.5 # fraction of capacity retained during engine braking (0.5 = 50% capacity on overrun)
@@ -81,6 +85,8 @@ var rear_wheel := Wheel.new()
 var _front_abs := AbsController.new()
 var _rear_abs := AbsController.new()
 var _abs_key := "" # the spec's ABS settings last configured, so the counters are not reset every frame
+var _tc_throttle := 1.0 # share of the rider's throttle traction control is letting through
+var _tc_cut := false # traction control has the spark cut
 var _abs_on := false # spec.has_abs and spec.abs_enabled, refreshed by _sync_wheels
 var _wheels_ready := false # the wheels have been put on the road at least once
 var _accel_est := 0.0 # m/sÂ² from the last step, for the load transfer
@@ -387,6 +393,9 @@ func _sequential_air(spec: EngineSpec, h: float, throttle: float) -> float:
 		_start_air_active = not is_equal_approx(_start_air_log, requested)
 		if _start_air_active:
 			return exp(_start_air_log)
+	# The lead correction was set up on a warm engine; with cold-oil friction it pumps the idle until it stalls (W16, ZX-25R SE).
+	if oil_friction_scale(oil_c, spec.oil_operating_c) > 1.0:
+		return demand
 	return demand * exp(-2.0 * ECU.KP_AIR * _idle_lead / target)
 
 
@@ -400,6 +409,7 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		_airbox_sound = null
 	var is_two_stroke := spec.stroke_type == "two_stroke"
 	ecu.cycle_degrees = 360.0 if is_two_stroke else 720.0
+	throttle *= _tc_throttle # ride-by-wire: traction control closes the plate under the rider's hand
 	if is_two_stroke:
 		_reversion = null
 		_advance_two_stroke(delta, spec, throttle, ignition, starter_held, clutch_held, brake_held, lambda)
@@ -509,6 +519,8 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		calibrated_throttle = throttle_override if throttle_override >= 0.0 else throttle
 		var ecu_trim := ecu.trim
 		var idle_air := _sequential_air(spec, h, throttle) if spec.sequential_start else ecu.air_factor()
+		# Cold fast idle, as an ECU does it: extra idle air for the extra cold-oil friction. Exactly 1 once warm.
+		idle_air *= oil_friction_scale(oil_c, spec.oil_operating_c)
 		var ign := 720.0 - (base_advance + spec.ignition_offset_deg + ecu_trim)
 		var gas := 0.0
 		var step_deg := 0.0
@@ -554,7 +566,7 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 		var cut := (limiter and not spec.limiter_spark_cut) or overrun
 		# The overrun (decel) cut takes the fuel only, for the same reason. The quickshifter is the one that
 		# intentionally cuts the spark after fuelling: that unlit charge is the pop we want.
-		var spark_cut := qs_cut or (limiter and spec.limiter_spark_cut)
+		var spark_cut := qs_cut or _tc_cut or (limiter and spec.limiter_spark_cut)
 		# Power mode lambda multiplier
 		var mode_lambda := target_lambda * ecu.get_power_mode_lambda_mult()
 		# The same sub-steps in C++ (StepLoop) when nothing here needs the script between them; the loop below is its reference.
@@ -583,7 +595,7 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 				"afr": fuel.afr, "lhv": fuel.lhv, "mode_lambda": mode_lambda, "p0": Cylinder.P0, "flow_step": flow_step,
 				"running": running, "spark_cut": spark_cut, "cut": cut, "pipe_active": pipe_active, "itb": itb, "coupled": coupled,
 				"record_audio": audio_enabled, "use_airbox": use_airbox, "rpm": rpm, "throttle": calibrated_throttle,
-				"ride_speed": speed if cell_mass_kg <= 0.0 else 0.0, "bypass_area": bypass, "turbine_gauge": turbine_gauge_pa,
+				"ride_speed": _ram_speed(), "bypass_area": bypass, "turbine_gauge": turbine_gauge_pa,
 				"backpressure_gauge": backpressure_gauge_pa, "enthalpy_zero": Cylinder.PIPE_ENTHALPY_ZERO,
 				"throttle_count": spec.throttle_count, "tank_kg": fuel.mass_kg, "last_total_drawn": _last_total_drawn,
 				"carb_air": _carb_air_kg_s, "unlit_kg_total": unlit_kg_total, "unlit_j_total": unlit_j_total})
@@ -638,7 +650,7 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 				_node_p.fill(0.0)
 				# Supply head first (boost/cooler/ram), then push each body's supply + orifice areas into its cylinder.
 				intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * idle_air
-				intake.supply_update(sub_h, calibrated_throttle, _last_total_drawn, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+				intake.supply_update(sub_h, calibrated_throttle, _last_total_drawn, rpm, running, _ram_speed())
 				# supply_update reports the combined opening of throttle_count
 				# butterflies. Each ITB node sees just one, as in individual_update.
 				var plate_each := intake.node_plate_area / maxi(spec.throttle_count, 1)
@@ -728,9 +740,9 @@ func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, s
 			if coupled:
 				intake.individual_book(_plate_mass, _bypass_mass, _drawn_each, _node_p, sub_h)
 			elif itb:
-				intake.individual_update(sub_h, calibrated_throttle, _drawn_each, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+				intake.individual_update(sub_h, calibrated_throttle, _drawn_each, rpm, running, _ram_speed())
 			else:
-				intake.manifold_update(sub_h, calibrated_throttle, drawn / sub_h, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+				intake.manifold_update(sub_h, calibrated_throttle, drawn / sub_h, rpm, running, _ram_speed())
 			if use_airbox:
 				# Port flows were just booked by the throttle model. Convert
 				# their sum to volume at the upstream acoustic reservoir.
@@ -860,10 +872,10 @@ func _advance_two_stroke(delta: float, spec: EngineSpec, throttle: float, igniti
 				exhaust.advance(sub_h)
 		
 		# Intake manifold update with 2-stroke crankcase pumping
-		intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * ecu.air_factor() # idle air, as the four-stroke
+		intake.bypass_area = EngineAir.BYPASS_AREA * spec.displacement_cc / 149.2 * spec.idle_air_scale * ecu.air_factor() * oil_friction_scale(oil_c, spec.oil_operating_c) # idle air, as the four-stroke
 		intake.exhaust_pa = backpressure_pa()
 		_note_air_draw(drawn / h, h, 1.0)
-		intake.manifold_update(h, throttle, drawn / h, rpm, running, speed if cell_mass_kg <= 0.0 else 0.0)
+		intake.manifold_update(h, throttle, drawn / h, rpm, running, _ram_speed())
 		
 		gas *= 1.0 - knock_loss
 		_gas_torque = gas
@@ -1129,7 +1141,22 @@ func backpressure_pa() -> float:
 # Charge temperature leaving the compressor and intercooler. An older native library (the Android build is rebuilt separately) has no such property, and
 # then the charge is ambient, as it was before the charge loop existed; the explicit type also keeps the script compiling against that library.
 func _intake_charge_k() -> float:
-	return float(intake.get("charge_temp_k")) if "charge_temp_k" in intake else EngineAir.T0
+	var charge: float = float(intake.get("charge_temp_k")) if "charge_temp_k" in intake else EngineAir.T0
+	if last_spec != null and last_spec.ram_air_recovery > 0.0:
+		var v := _ride_speed()
+		charge += v * v / (2.0 * 1005.0) # air brought to rest against the bike warms: T0 = T + v^2 / 2cp
+	return charge
+
+
+# The speed of the air at the duct mouth: none on a dyno, where the bike stands still.
+func _ride_speed() -> float:
+	return speed if cell_mass_kg <= 0.0 else 0.0
+
+
+# The intake models (script and native) recover a fixed share of 0.5*rho*v^2, so the spec's own share goes in as an equivalent speed.
+# shortcut: needs no native rebuild; give the models a recovery argument when the native library is next rebuilt.
+func _ram_speed() -> float:
+	return 0.0 if last_spec == null else _ride_speed() * sqrt(last_spec.ram_air_recovery / EngineAir.RAM_AIR_RECOVERY)
 
 
 # The share of the valve-side intake pulsation that reaches the intake mouth, where the intake sound is radiated: the open area of the
@@ -1425,7 +1452,7 @@ func _update_limiter(dt: float, redline: float) -> void:
 # Builds one Cylinder per cylinder, each started at its own firing angle. Rebuilt only when the geometry changes.
 func _build_cylinders(spec: EngineSpec) -> void:
 	var is_two_stroke := spec.stroke_type == "two_stroke"
-	var key := "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [is_two_stroke, spec.cylinders, spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.twin_pin_deg, spec.crossplane, spec.rod_ratio, spec.header, str(FiringOrders.for_spec(spec)), str([spec.intake_centre_deg, spec.intake_duration_deg, spec.intake_lift_mm, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.exhaust_lift_mm, spec.cam_lobe_profile, spec.intake_lobe_profile, spec.exhaust_lobe_profile, spec.intake_open_ramp_deg, spec.intake_close_ramp_deg, spec.exhaust_open_ramp_deg, spec.exhaust_close_ramp_deg, spec.intake_duration_050_deg, spec.exhaust_duration_050_deg]), str([spec.intake_valve_mm, spec.exhaust_valve_mm, spec.runner_length_m, spec.runner_bore_mm, spec.wall_heat_scale, spec.valve_cd])]
+	var key := "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [is_two_stroke, spec.cylinders, spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.twin_pin_deg, spec.crossplane, spec.rod_ratio, spec.header, str(FiringOrders.for_spec(spec)), str([spec.intake_centre_deg, spec.intake_duration_deg, spec.intake_lift_mm, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.exhaust_lift_mm, spec.cam_lobe_profile, spec.intake_lobe_profile, spec.exhaust_lobe_profile, spec.intake_open_ramp_deg, spec.intake_close_ramp_deg, spec.exhaust_open_ramp_deg, spec.exhaust_close_ramp_deg, spec.intake_duration_050_deg, spec.exhaust_duration_050_deg]), str([spec.intake_valve_mm, spec.exhaust_valve_mm, spec.intake_seat_mm, spec.exhaust_seat_mm, spec.runner_length_m, spec.runner_bore_mm, spec.wall_heat_scale, spec.valve_cd])]
 	key += "|%s" % spec.sequential_start
 	if key == _cyl_key:
 		return
@@ -1467,6 +1494,14 @@ static func oil_friction_scale(oil_temp_c: float, operating_c: float) -> float:
 # Degrees the knock margin loses once the coolant is hotter than 95 Â°C. None at a normal 90 Â°C operating point.
 static func coolant_knock_penalty_deg(coolant_temp_c: float) -> float:
 	return maxf(coolant_temp_c - 95.0, 0.0) * 0.04
+
+
+# Sets the oil temperature by hand: ambient for a cold start in the game, operating for a dyno pull.
+func set_oil_temperature(temp_c: float, spec: EngineSpec) -> void:
+	if not _fluids_set:
+		coolant_c = spec.coolant_temp_c
+		_fluids_set = true
+	oil_c = temp_c
 
 
 # First-order warm-up. Combustion heat only counts while the fluid is still below its operating temperature, so a hot start stays put.
@@ -1637,10 +1672,37 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 		speed = maxf(free_speed + transfer * ratio / radius * efficiency * dt / effective_mass, 0.0)
 		if gear.gear > 0:
 			gearbox_input_omega = speed / radius * spec.final_drive * gear.ratio()
+	_update_traction_control(dt, spec, radius)
 	_accel_est = (speed - speed_before) / maxf(dt, 1e-6) # the load transfer reads last step's acceleration
 	# A refused shift latched a fork-pressure attempt: re-press it against this substep's fresh torque/slip. A
 	# quickshifter's cut, a clutch pull or a blip match collapses the force balance and the SAME attempt goes in.
 	gear.tick(dt)
+
+
+# Traction control: the driven wheel's speed against the road's, answered with less throttle and, on a big spike, no spark.
+func _update_traction_control(dt: float, spec: EngineSpec, radius: float) -> void:
+	var slip := 0.0
+	# an engine dragged near idle has no torque to spare: cutting it there stalls the launch
+	if spec.traction_control_enabled and not axle.all_stuck() and rpm > spec.idle_target_rpm * 2.0:
+		slip = DrivenAxle.slip(axle.carrier_omega(), speed, radius)
+	_tc_cut = slip > TC_SLIP_CUT
+	var rate := (TC_SLIP_TARGET - slip) * TC_CLOSE_GAIN if slip > TC_SLIP_TARGET else TC_OPEN_RATE
+	_tc_throttle = clampf(_tc_throttle + rate * dt, 0.0, 1.0)
+
+
+# The driven wheel's own speed: it spins under power and stops when its brake locks it, and the chain, both sprockets
+# and the countershaft turn with it.
+func rear_wheel_rpm(spec: EngineSpec) -> float:
+	var omega_rear := speed / tire_radius_m(spec)
+	if rear_wheel.brake_torque > 0.0:
+		omega_rear = rear_wheel.omega
+	elif not axle.all_stuck():
+		omega_rear = axle.carrier_omega()
+	return omega_rear * 60.0 / TAU
+
+
+func traction_control_active() -> bool:
+	return _tc_cut or _tc_throttle < 0.99
 
 
 # True while the driven axle is running its own wheel speeds. It starts when the drive force the rigid driveline would push into the road
@@ -1648,15 +1710,21 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 # ends when both wheels roll with the road again. Inactive for a spec that does not give its load figures, so every other vehicle
 # keeps the rigid driveline exactly.
 func _axle_slipping(spec: EngineSpec, in_gear: bool, demand_force: float, mass: float, radius: float) -> bool:
-	if not spec.driven_axle_given() or not in_gear:
+	# a motorcycle's one rear wheel is the same model as a locked axle carrying half of it on each side; never on the dyno drum
+	var bike := spec.vehicle_type == "motorcycle" and cell_mass_kg <= 0.0
+	if not (bike or spec.driven_axle_given()) or not in_gear:
 		axle.resync(speed)
 		return false
-	axle.kind = spec.differential_type
+	axle.kind = "locked" if bike else spec.differential_type
 	axle.radius_m = radius
-	axle.inertia_kgm2 = spec.wheel_equivalent_kg() * radius * radius
+	axle.inertia_kgm2 = spec.wheel_inertia_kgm2 * 0.5 if bike else spec.wheel_equivalent_kg() * radius * radius
 	var weight := mass * GRAVITY
-	var shift := _accel_est * mass * spec.cg_height_m / maxf(spec.wheelbase_m(), 0.5) # accelerating loads the rear
-	var rear_load := maxf(weight * spec.rear_load_share + shift, 0.0)
+	var cg_height := CG_HEIGHT if bike else spec.cg_height_m
+	var share := 1.0 - FRONT_STATIC_SHARE if bike else spec.rear_load_share
+	var shift := _accel_est * mass * cg_height / maxf(spec.wheelbase_m(), 0.5) # accelerating loads the rear
+	# the rear can carry no more than the whole machine: past that the front is in the air
+	# shortcut: no wheelie pitch model, so a short bike drives at up to tyre grip instead of lifting its front first
+	var rear_load := clampf(weight * share + shift, 0.0, weight)
 	axle.load_n = [rear_load * 0.5, rear_load * 0.5]
 	axle.grip = [surface_grip_left, surface_grip_right]
 	if not axle.all_stuck() or absf(demand_force) > axle.capacity():
@@ -1701,6 +1769,12 @@ func _brake_force(dt: float, spec: EngineSpec, radius: float) -> float:
 	rear_wheel.load_n = maxf(weight * (1.0 - FRONT_STATIC_SHARE) - transfer, 0.0)
 	var front_capacity := brake * spec.brake_torque_nm
 	var rear_capacity := brake * spec.brake_torque_nm * REAR_BRAKE_SHARE
+	if speed < Wheel.MIN_SPEED:
+		# too slow to measure slip: the discs still hold the wheels, up to what the tyres can carry
+		front_wheel.resync(speed)
+		rear_wheel.resync(speed)
+		front_wheel.brake_torque = 0.0
+		return minf((front_capacity + rear_capacity) / maxf(radius, 1e-6), Wheel.TYRE_MU_PEAK * weight)
 	var front_torque := front_capacity
 	var rear_torque := rear_capacity
 	if _abs_on:

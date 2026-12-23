@@ -11,6 +11,9 @@ const MM := Units.MM_TO_SCENE
 # H2R blower shaft from the crank centre, in cylinder bores: behind it, above it and toward the rider's left. Read off the cutaway photos
 # (docs/engine_physics/15_turbo_compressor_research.md, section 15) with the 76 mm bore as the scale, about +-15 mm.
 const H2R_BLOWER_BORES := Vector3(1.9, 2.6, -1.66)
+# The intermediate shaft's direction from the crank, above horizontal-behind (degrees): an estimate, read off Kawasaki Technical Review 180
+# fig. 4 and clear of the gearbox. No dimension is published.
+const H2R_JACK_DEG := 55.0
 const EXHAUST_COLOR := Color(0.55, 0.5, 0.46)
 
 
@@ -65,7 +68,7 @@ static func _attach_h2r_blower(m: Node3D, spec: EngineSpec) -> void:
 	var upright := Basis(Vector3.RIGHT, -deg_to_rad(spec.slant_deg)) # upright directions in the leaning engine's space
 	var crank: Vector3 = m._crank_node.position
 	var shaft := H2R_BLOWER_BORES * spec.bore_mm * MM # from the crank, upright
-	var case_top := GearboxModel.mainshaft_position(Vector3.ZERO, spec).y + maxf(GearboxModel.main_tip_radius(spec), GearboxModel.counter_tip_radius(spec)) + GearboxModel.CASE_GAP
+	var case_top := GearboxModel.mainshaft_position(Vector3.ZERO, spec).y + maxf(GearboxModel.main_tip_radius(spec), GearboxModel.counter_tip_radius(spec)) + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL # outer face of the case's top: the blower's feet stand on it
 	var mouths: Array[Vector3] = []
 	var middle := Vector3.ZERO
 	var reach := 0.0
@@ -80,7 +83,16 @@ static func _attach_h2r_blower(m: Node3D, spec: EngineSpec) -> void:
 		var funnel := spec.throttle_bore_mm * 0.5 * MM * 1.6 # room round the outer funnels
 		chamber = BoostHardware.make_intake_chamber(2.0 * (reach + funnel), BoostHardware.CHAMBER_LITRES)
 		duct_top = middle.y + 0.2 # the duct ends inside the chamber, level with the funnels
-	var blower := BoostHardware.make_centrifugal_blower(69.0, duct_top, case_top - shaft.y)
+	var webs: Array[float] = []
+	for lobe in (m._crank_node as Crankshaft).counterweights:
+		webs.append((lobe.get_parent() as Node3D).position.x + lobe.position.x - lobe.depth * 0.5)
+	webs.sort()
+	webs.reverse() # from the rider's left
+	var web_x: float = webs[5] # the 6th web
+	var reach_jack := (BoostHardware.CRANK_TEETH + BoostHardware.JACK_TEETH) * BoostHardware.GEAR_MODULE * 0.5
+	var jack := Vector2.from_angle(deg_to_rad(H2R_JACK_DEG)) * reach_jack # (behind the crank, above it)
+	var blower := BoostHardware.make_centrifugal_blower(69.0, duct_top, case_top - shaft.y,
+		Vector3(web_x - shaft.x, -shaft.y, -shaft.z), Vector2(jack.y - shaft.y, -jack.x - shaft.z))
 	blower.set_meta("boost_kind", "blower")
 	if chamber != null:
 		var duct: Vector3 = blower.get_meta("duct_end")
@@ -140,14 +152,24 @@ static func place(m: Node3D, layout: ExhaustLayout) -> void:
 			for start in starts: # one turbine takes the gas of both banks
 				var top := world * inlet
 				ducts.append(PackedVector3Array([start.pts[0], Vector3(start.pts[0].x, top.y + 0.3, start.pts[0].z), top + Vector3.UP * 0.3, top]))
-		elif x_axis.dot(flow) > -0.5: # the turbine blows inboard: an elbow back to its own pipe
-			var exit: Vector3 = world * (turbo.get_meta("turbine_outlet") as Vector3)
-			ducts.append(PackedVector3Array([exit, exit - x_axis * 0.4 + flow * 0.2, pipe.pts[0] + flow * 1.6 - x_axis * 0.3, pipe.pts[0] + flow * 2.0]))
+		var exit: Vector3 = world * (turbo.get_meta("turbine_outlet") as Vector3)
+		var back := _pipe_point(pipe, pipe.pts[0].distance_to(exit) + 1.0)
+		ducts.append(PackedVector3Array([exit, exit - world.basis.x * 0.4, back])) # every turbine's gas goes back into its own pipe
 		turbo.transform = inverse * world
 	build_charge_loop(m)
 	var loop := m.get_node("ChargeLoop")
 	for i in ducts.size():
 		charge_pipe(loop, "ExhaustDuct%d" % i, inverse * ducts[i], 0.25, hot)
+
+
+# The point `along` scene units down a pipe from its start, or its end.
+static func _pipe_point(pipe: ExhaustLayout.Pipe, along: float) -> Vector3:
+	for i in range(1, pipe.pts.size()):
+		var step := pipe.pts[i - 1].distance_to(pipe.pts[i])
+		if along <= step:
+			return pipe.pts[i - 1].lerp(pipe.pts[i], along / maxf(step, 1e-6))
+		along -= step
+	return pipe.pts[pipe.pts.size() - 1]
 
 
 # On the crank's plane of symmetry with the shaft along the crank, as article 5.1.4 requires. No published drawing places it fore and aft or
@@ -159,10 +181,10 @@ static func _f1_turbo_position(m: Node3D, crank: Vector3, flow: Vector3) -> Vect
 	return Vector3(at.x, crank.y + CarDrivetrain.BELL_R + 0.6, at.z) # 0.6: the scroll below the shaft
 
 
-# The compressed-air side: a pipe from each compressor outlet to the intercooler (only when the spec has one), and from there to the throttle
-# body; without a cooler the pipe runs straight from the outlet to the throttle. Each leaves the compressor upward, the way its outlet points.
-# The cooler's place is a guess: above the engine, in front of the throttle. The drawn path matches the sim's: compressor -> cooler ->
-# throttle -> manifold.
+# The compressed-air side: a pipe from each compressor outlet to the intercooler (only when the spec has one), from there into the plenums
+# over the intake mouths, and so through the drawn throttles to the ports; without a cooler the outlet pipes run straight to the plenums. Each
+# leaves the compressor upward, the way its outlet points. The cooler's place is a guess, above the engine.
+# shortcut: a plenum is a plain pipe over a row of mouths, not the maker's manifold; model that when its drawings are sourced.
 static func build_charge_loop(m: Node3D) -> void:
 	var old := m.get_node_or_null("ChargeLoop")
 	if old != null:
@@ -173,20 +195,62 @@ static func build_charge_loop(m: Node3D) -> void:
 	loop.name = "ChargeLoop"
 	m.add_child(loop)
 	var pipe_mat := BoostHardware._material(Color(0.6, 0.62, 0.66), 0.8, 0.35)
-	var throttle: Vector3 = m._throttle_local
-	var target := throttle
-	var pipe_name := "ToThrottle%d"
+	var feeds := _plenums(m, loop, pipe_mat) # the -X end of each
+	var turbos: int = m.boost_model.get_child_count()
 	if m._spec.intercooler_effectiveness > 0.0:
 		var cooler := BoostHardware.make_intercooler(3.0, 1.3, 0.6)
-		cooler.position = throttle + Vector3(0.0, 1.8, 1.4)
+		var throttle: Vector3 = m._throttle_local
+		var top := throttle.y + 1.8
+		for feed in feeds:
+			top = maxf(top, feed.y + 1.3) # clear of the plenums
+		cooler.position = Vector3(throttle.x, top, throttle.z + 1.4)
 		loop.add_child(cooler)
-		target = cooler.position + (cooler.get_meta("inlet") as Vector3)
-		pipe_name = "ToCooler%d"
-		charge_pipe(loop, "CoolerToThrottle", PackedVector3Array([cooler.position + (cooler.get_meta("outlet") as Vector3), throttle]), 0.2, pipe_mat)
-	for k in m.boost_model.get_child_count():
-		var turbo := m.boost_model.get_child(k) as Node3D
-		var outlet: Vector3 = turbo.transform * (turbo.get_meta("compressor_outlet") as Vector3)
-		charge_pipe(loop, pipe_name % k, PackedVector3Array([outlet, Vector3(outlet.x, lerpf(outlet.y, target.y, 0.7), outlet.z), target]), 0.2, pipe_mat)
+		var from: Vector3 = cooler.position + (cooler.get_meta("outlet") as Vector3)
+		for i in feeds.size():
+			charge_pipe(loop, "CoolerToPlenum%d" % i, PackedVector3Array([from, Vector3(feeds[i].x - 0.5, feeds[i].y, lerpf(from.z, feeds[i].z, 0.7)), feeds[i]]), 0.2, pipe_mat)
+		var inlet: Vector3 = cooler.position + (cooler.get_meta("inlet") as Vector3)
+		for k in turbos:
+			_outlet_pipe(loop, "ToCooler%d" % k, m.boost_model.get_child(k) as Node3D, inlet, pipe_mat)
+	else:
+		for k in maxi(turbos, feeds.size()):
+			_outlet_pipe(loop, "ToPlenum%d" % k, m.boost_model.get_child(k % turbos) as Node3D, feeds[k % feeds.size()], pipe_mat)
+
+
+static func _outlet_pipe(loop: Node3D, pipe_name: String, turbo: Node3D, to: Vector3, mat: Material) -> void:
+	var outlet: Vector3 = turbo.transform * (turbo.get_meta("compressor_outlet") as Vector3)
+	charge_pipe(loop, pipe_name, PackedVector3Array([outlet, Vector3(outlet.x, lerpf(outlet.y, to.y, 0.7), outlet.z), to]), 0.2, mat)
+
+
+# Without these the charge pipe would feed one throttle and leave the other mouths open to the air. One per row of mouths, rows that would
+# overlap sharing one; the stacks end inside. Returns the middle of each one's -X end.
+static func _plenums(m: Node3D, loop: Node3D, mat: Material) -> Array[Vector3]:
+	var mouth_r: float = m._spec.throttle_bore_mm * 0.5 * MM * 1.45 # IntakeModel.STACK_FLARE
+	var rows: Array[Array] = []
+	for mouth: Vector3 in m._intake_mouths:
+		var found := false
+		for row in rows:
+			if Vector2(row[0].y - mouth.y, row[0].z - mouth.z).length() < 2.6 * mouth_r:
+				row.append(mouth)
+				found = true
+				break
+		if not found:
+			rows.append([mouth])
+	var feeds: Array[Vector3] = []
+	for i in rows.size():
+		var low: Vector3 = rows[i][0]
+		var high: Vector3 = rows[i][0]
+		for mouth: Vector3 in rows[i]:
+			low = low.min(mouth)
+			high = high.max(mouth)
+		var centre := (low + high) * 0.5
+		var radius := mouth_r * 1.3 + Vector2(high.y - low.y, high.z - low.z).length() * 0.5
+		var a := Vector3(low.x - mouth_r * 1.5, centre.y, centre.z)
+		var b := Vector3(high.x + mouth_r * 1.5, centre.y, centre.z)
+		charge_pipe(loop, "Plenum%d" % i, PackedVector3Array([a, b]), radius, mat)
+		for end in [a, b]:
+			BoostHardware._cylinder("Plenum%dEnd%d" % [i, int(end == b)], radius, radius, 0.02, end, mat, loop)
+		feeds.append(a)
+	return feeds
 
 
 # A round pipe swept through the points; more than two points make a smooth bend.
@@ -207,11 +271,10 @@ static func charge_pipe(parent: Node3D, pipe_name: String, points: PackedVector3
 		return path[i] + rings[i] * Vector3(cos(a), 0.0, sin(a)) * radius), mat, parent)
 
 
-# Turns the drawn wheels. A turbo follows shaft_rpm; a blower its own drive ratio x crank speed. The drawn speed is capped (DRAWN_RPM_CAP).
+# Turns a turbo's drawn wheels with shaft_rpm, capped (DRAWN_RPM_CAP).
 static func update(m: Node3D, shaft_rpm: float, crank_rpm: float, dt: float) -> void:
 	if m.boost_model == null:
 		return
-	var turbo := is_turbo_set(m)
-	var rpm := minf(shaft_rpm if turbo else crank_rpm * m._spec.supercharger_drive_ratio, BoostHardware.DRAWN_RPM_CAP)
-	for part in (m.boost_model.get_children() if turbo else [m.boost_model]):
-		BoostHardware.spin(part, rpm, dt)
+	if is_turbo_set(m): # a blower is geared to the crank and is posed with it, in EngineModel.update_crank
+		for part in m.boost_model.get_children():
+			BoostHardware.spin(part, minf(shaft_rpm, BoostHardware.DRAWN_RPM_CAP), dt)

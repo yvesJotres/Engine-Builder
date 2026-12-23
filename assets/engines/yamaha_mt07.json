@@ -52,15 +52,17 @@
     "header_primary_mm": 37.0,
     "runner_length_m": 0.167,
     "intake_valve_mm": 31.5,
+    "intake_seat_mm": 27.45,
+    "exhaust_seat_mm": 21.5,
     "exhaust_valve_mm": 26.5,
-    "intake_centre_deg": 480.0,
-    "intake_duration_deg": 251.0,
-    "intake_lift_mm": 10.0,
-    "exhaust_centre_deg": 240.0,
-    "exhaust_duration_deg": 251.0,
-    "exhaust_lift_mm": 10.0,
-    "intake_duration_050_deg": 220.0,
-    "exhaust_duration_050_deg": 220.0
+    "intake_centre_deg": 471.0,
+    "intake_duration_deg": 267.0,
+    "intake_lift_mm": 7.6,
+    "exhaust_centre_deg": 248.0,
+    "exhaust_duration_deg": 256.0,
+    "exhaust_lift_mm": 7.6,
+    "intake_duration_050_deg": 205.0,
+    "exhaust_duration_050_deg": 206.0
   },
   "drivetrain": {
     "frame_style": "backbone",
@@ -96,7 +98,7 @@
     "source": "https://global.yamaha-motor.com/jp/news/2014/0707/mt-07.html (2014 Japanese engine dimensions and gearing; remaining unverified simulation inputs retain estimates)",
     "year": 2014,
     "region": "JP",
-    "notes": "2014 Japanese reference: 80.0 x 68.5 mm, compression 11.5, primary 1.925, final 2.687 and gear ratios from Yamaha's launch specification. 182 kg is the ABS model curb mass; road calculation adds rider separately. Valve heads 31.5/26.5 mm are nominal midpoints of the 2014 Yamaha service manual tolerances; 38 mm throttle model inferred from EHDW38-1 type, with two bores. Rod ratio, limiter, valve timing/lift and flywheel remain estimates. Firing intervals 270/450 degrees. Power, speed and transient validation remain incomplete."
+    "notes": "2014 Japanese reference: 80.0 x 68.5 mm, compression 11.5, primary 1.925, final 2.687 and gear ratios from Yamaha's launch specification. 182 kg is the ABS model curb mass; road calculation adds rider separately. Valve heads 31.5/26.5 mm are nominal midpoints of the 2014 Yamaha service manual tolerances; 38 mm throttle model inferred from EHDW38-1 type, with two bores. Rod ratio, limiter and flywheel remain estimates. Firing intervals 270/450 degrees. Power, speed and transient validation remain incomplete. Cams (2026-12-23): FIA homologation form 2023-06-XCAR-MT07, MT07 2016-2023, art. 325/326: lobe centres 111/112 deg from TDC, valve lift 7.6/7.6 mm, durations worked out from its cam lift table for the flat buckets and 0.10/0.24 mm clearance (tools/diagnostics/mt07_fia_cam.py). The seat duration is taken at 0.1 mm valve lift. The form starts at 2016; the 2014 cams are assumed the same."
   },
-  "notes": " [2026-11-16] Cam and runner values come from the owner's ATG file yamaha/mt07.mr, NOT from Yamaha: lift 10 mm intake and exhaust, duration 220 deg at 0.050 in (the sim's seat duration 251 = 220 x 1.14 rounded to the panel step), lobe separation 120 deg (intake centre 480, exhaust centre 240), runner 10 cm2 per cylinder (35.7 mm equivalent bore; the file writes 10 x 2 cm2 for the head, read here as two cylinders). The previous 470/240/6 and 255/230/5 were the generic placeholders shared with the V3R900. Estimates in the ATG file itself (a generic 10 mm lift template); no Yamaha cam data was found."
+  "notes": " [2026-11-16] Runner bore comes from the owner's ATG file yamaha/mt07.mr, NOT from Yamaha: 10 cm2 per cylinder (35.7 mm equivalent bore; the file writes 10 x 2 cm2 for the head, read here as two cylinders). Its cams were replaced on 2026-12-23, see metadata."
 }

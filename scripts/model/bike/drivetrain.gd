@@ -240,6 +240,7 @@ var airbox := AABB() # what the frame, tank rails and seat pass outside of: Engi
 var tank_box := AABB() # Seat.tank_box(), set before build()
 var tank_paint: Material # the tail is painted like the tank
 var seat_id := "" # the preset, for its seat height and tail shape
+var seat_style := "" # EngineSpec.seat_style
 var seat := {} # Seat.plan(), built with the chassis
 var engine_boxes: Array[AABB] = [] # Frames.engine_boxes(), set before build(); empty falls back to the covers' width
 
@@ -312,6 +313,19 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	if not _belt_drive:
 		(_front_sprocket.get_node("Teeth") as CSGPolygon3D).position.x = tooth_width * 0.5
 	_front_pivot.add_child(_front_sprocket)
+	if not _belt_drive:
+		# held on the countershaft by a lock washer and one nut, both turning with it
+		# shortcut: no maker's nut size was found; sized off the model's shaft, replace when measured
+		var out := signf(_chain_x)
+		var washer := Sprocket.hex_nut(GearboxModel.SHAFT_RADIUS * 3.4, 2.0 * MM)
+		washer.name = "LockWasher"
+		(washer.mesh as CylinderMesh).radial_segments = 24
+		washer.position.x = out * (tooth_width * 0.5 + 1.0 * MM)
+		_front_pivot.add_child(washer)
+		var nut := Sprocket.hex_nut(GearboxModel.SHAFT_RADIUS * 3.0, 8.0 * MM)
+		nut.name = "SprocketNut"
+		nut.position.x = out * (tooth_width * 0.5 + 6.0 * MM)
+		_front_pivot.add_child(nut)
 
 	rear_axle = axle
 	_wheel_pivot = Node3D.new()
@@ -370,10 +384,12 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	BikeAxles.add_axle(axles, _wheel_pivot.position, rear_axle_span, _running_gear.rear_axle_radius,
 		steel, dark, rear_nut_side, "Rear")
 	seat_id = preset_id
-	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body"), _preset_scene(preset_id, "headlight"))
+	seat_style = spec.seat_style if spec != null else ""
+	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body") if not BikeChassis.Seat.STYLES.has(BikeChassis.Seat.chosen_style(seat_style)) else null, _preset_scene(preset_id, "headlight"))
 	BikeCockpit.build_cockpit(self, _head, steel, alu, black) # the yokes, the clip-ons and the levers that work them
 	# pegs sit off the pivot plates, outboard of the chain
 	BikeChassis.build_foot_controls(self, crank, maxf(BikeChassis.RearSuspension.pivot_half(_chain_x), absf(_chain_x) + 0.14), steel, dark)
+	preload("res://scripts/model/bike/ram_duct.gd").build(self, preset_id, dark)
 	BikeBrakes.build_brakes(self, axle, _front_wheel.position, crank, frame_half_width, has_abs, steel, dark)
 	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, tooth_width, BikeMaterials.make(Color(0.12, 0.13, 0.15), 0.35), true, -signf(_chain_x), pitch, _dims.roller_r)
 	rear.position = Vector3(_chain_x, 0.0, 0.0)
@@ -492,7 +508,7 @@ func add_v3r_bodywork(tank_bottom: Vector3) -> void:
 		body.add_child(panel)
 
 
-func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.0, throttle: float = 0.0, clutch: float = 0.0) -> void:
+func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.0, throttle: float = 0.0, clutch: float = 0.0, rear_rpm := -1.0) -> void:
 	if _front_pivot == null:
 		return
 	if is_instance_valid(_brake_pedal):
@@ -511,13 +527,14 @@ func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.
 		_throttle_grip.rotation.y = clampf(throttle, 0.0, 1.0) * THROTTLE_TWIST
 	if is_instance_valid(_shift_pedal):
 		_shift_pedal.rotation.x = move_toward(_shift_pedal.rotation.x, 0.0, SHIFT_PEDAL_RETURN_RATE * maxf(delta, 0.0))
-	_wheel_angle = fmod(_wheel_angle + wheel_rpm * 6.0 * delta, 360.0)
-	_front_angle = fposmod(_front_angle + wheel_rpm * 6.0 * delta * float(_rear_teeth) / _front_teeth, 360.0)
+	var driven := rear_rpm if rear_rpm >= 0.0 else wheel_rpm # wheelspin and a locked wheel are the chain's, not the road's
+	_wheel_angle = fmod(_wheel_angle + driven * 6.0 * delta, 360.0)
+	_front_angle = fposmod(_front_angle + driven * 6.0 * delta * float(_rear_teeth) / _front_teeth, 360.0)
 	_front_pivot.rotation.x = deg_to_rad(_front_angle)
 	_wheel_pivot.rotation.x = deg_to_rad(_wheel_angle)
 	_front_wheel.rotation.x = fmod(_front_wheel.rotation.x + deg_to_rad(wheel_rpm * 6.0 * delta) * _rear_tire_radius / _front_tire_radius, TAU)
 	if not _belt_drive:
-		var travel := wheel_rpm * delta / 60.0 * _rear_teeth * (_path_total / _chain_links)
+		var travel := driven * delta / 60.0 * _rear_teeth * (_path_total / _chain_links)
 		_chain_offset = fposmod(_chain_offset - travel, _path_total)
 		_place_links()
 

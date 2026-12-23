@@ -33,15 +33,19 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		upper.y = maxf(upper.y, engine_bounds.end.y + 0.25)
 		upper.z = minf(upper.z, engine_bounds.position.z - 0.25)
 		pivot.z = upper.z
+	if host.seat_id == "honda_trx520":
+		pivot.z -= 0.4 # its clutch cover reaches back past the engine envelope the pivot is placed from
 	Drivetrain.swingarm_pivot_z = pivot.z
 	# the rails run outside the engine down to a shoulder, then close in to the pivot plates
 	var shoulder_y := pivot.y + RearSuspension.SHOULDER_RISE
 	var pivot_half := RearSuspension.pivot_half(host._chain_x)
+	if host.seat_id == "harley_sportster_883":
+		pivot_half = 0.6 # the Sportster's pivot sits inside its primary drive, clear of the clutch cover
 	var seat := {}
 	var seat_rear := Vector3.ZERO
 	if tank_bottom.is_finite():
 		var tank: AABB = host.tank_box if host.tank_box.has_volume() else AABB(tank_bottom + Vector3(-1.2, 0.0, -1.4), Vector3(2.4, 1.4, 3.6))
-		seat = Seat.plan(host.seat_id, tank, host.airbox, rear, host._rear_tire_radius)
+		seat = Seat.plan(host.seat_id, host.seat_style, tank, host.airbox, rear, host._rear_tire_radius)
 		seat_rear = Seat.under(seat, 0.7, Seat.bottom(seat, 0.7) + 0.02, 0.0)
 		host.seat = seat
 	var parts: BikeRunningGear = host._running_gear
@@ -80,7 +84,7 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 	RearSuspension.build_plates(chassis, pivot, pivot_half, shoulder_half, parts.pivot_plate_setback, steel, frame_material, frame.get("foot_front", 0.1))
 	BikeSwingarm.build(chassis, pivot, rear, host._rear_half, pivot_half, steel, dark,
 		drive_clear, host._single_sided_arm, parts.box_section_swingarm, parts.chain_slider_on_drive_side,
-		rear.z + host._rear_tire_radius)
+		rear.z + host._rear_tire_radius, parts.braced_swingarm)
 	var rear_span: float = maxf(host._rear_axle_span, host._rear_half + 0.3)
 	if host._single_sided_arm:
 		# The axle is a cantilever: it leaves the one arm and ends at the wheel's open face. The hub nut on that face is drawn
@@ -118,6 +122,12 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		headlight.name = "AuthoredHeadlight"
 		headlight.position = head
 		chassis.add_child(headlight)
+		# two stays off the steering head carry it: nothing hangs in the air
+		for mesh: MeshInstance3D in headlight.find_children("*", "MeshInstance3D", true, false):
+			var middle: Vector3 = headlight.transform * (headlight.global_transform.affine_inverse() * (mesh.global_transform * mesh.get_aabb().get_center()))
+			for side: float in [-1.0, 1.0]:
+				add_member(chassis, "HeadlightStay%d" % int(side), head + Vector3(side * 0.2, 0, 0), middle + Vector3(side * 0.2, 0, 0), 0.04, steel)
+			break
 	if tank_bottom.is_finite() and body_scene != null:
 		var body := body_scene.instantiate() as Node3D
 		body.name = "AuthoredBody"
@@ -178,6 +188,35 @@ static func add_front_fender(parent: Node3D, axle: Vector3, tire_radius: float, 
 	parent.add_child(fender)
 
 
+# A flat plate 6 mm thick in a plane of constant x: the band between `outline` and the same outline shrunk about its
+# middle to `opening` of its size, which leaves the lightening slot.
+static func _add_plate(parent: Node3D, part_name: String, outline: Array, opening: float, material: Material) -> void:
+	var middle := Vector3.ZERO
+	for point: Vector3 in outline:
+		middle += point / outline.size()
+	var inner := outline.map(func(point: Vector3) -> Vector3: return middle.lerp(point, opening))
+	var thick := Vector3(0.03, 0.0, 0.0)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_smooth_group(-1)
+	for i in outline.size():
+		var j := (i + 1) % outline.size()
+		for quad in [[outline[i] + thick, outline[j] + thick, inner[j] + thick, inner[i] + thick],
+				[outline[i] - thick, inner[i] - thick, inner[j] - thick, outline[j] - thick],
+				[outline[i] - thick, outline[j] - thick, outline[j] + thick, outline[i] + thick],
+				[inner[i] + thick, inner[j] + thick, inner[j] - thick, inner[i] - thick]]:
+			for k in [0, 1, 2, 0, 2, 3]:
+				surface.add_vertex(quad[k])
+	surface.generate_normals()
+	var plate := MeshInstance3D.new()
+	plate.name = part_name
+	plate.mesh = surface.commit()
+	plate.material_override = material.duplicate()
+	if plate.material_override is BaseMaterial3D:
+		plate.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	parent.add_child(plate)
+
+
 # radius is at start; radius_end, when given, tapers the tube to that radius at end.
 static func add_member(parent: Node3D, member_name: String, start: Vector3, end: Vector3, radius: float, material: Material, radius_end: float = -1.0) -> void:
 	var member := MeshInstance3D.new()
@@ -205,16 +244,31 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 	controls.name = "FootControls"
 	host.add_child(controls)
 	for side in [-1, 1]:
-		var mount := countershaft + Vector3(side * (half_width + 0.06), 0.0, -0.7)
+		var set_back := 0.25 if host.seat_id == "honda_trx520" else 0.0 # clear of its long clutch cover
+		var mount := countershaft + Vector3(side * (half_width + 0.06), 0.0, -0.7 - set_back)
 		var peg_base := mount + Vector3(side * 0.14, -0.38, -0.25)
 		var peg_end := peg_base + Vector3(side * 0.85, 0.0, 0.0)
 		var plate_x: float = side * (RearSuspension.pivot_half(host._chain_x) - 0.05)
 		var upper_mount := mount + Vector3(0.0, 0.45, -0.1)
 		# hanger bosses off the pivot plate, passing between the chain's two runs
-		BikeChassis.add_member(controls, "RearsetBoss%d" % side, Vector3(plate_x, mount.y, mount.z), mount, 0.06, steel)
+		var web: float = peg_base.x - side * 0.10 # the hanger plate, just inboard of the peg hinge
+		# where the pivot is set back, the boss leans back to reach the plate
+		var pivot_boss := host.find_child("PivotBoss%d" % side, true, false) as Node3D
+		var foot_z: float = minf(mount.z, pivot_boss.position.z + 0.1) if pivot_boss != null else mount.z
+		BikeChassis.add_member(controls, "RearsetBoss%d" % side, Vector3(plate_x, mount.y, foot_z), mount, 0.06, steel)
 		BikeChassis.add_member(controls, "RearsetBossUpper%d" % side, Vector3(plate_x, upper_mount.y, upper_mount.z), upper_mount, 0.035, steel)
-		BikeChassis.add_member(controls, "RearsetUpper%d" % side, mount, peg_base, 0.07, steel)
-		BikeChassis.add_member(controls, "RearsetBrace%d" % side, upper_mount, peg_base, 0.06, steel)
+		# one cast hanger with a slotted heel guard, outline from a Honda OEM rider rearset (docs/frame_references.md)
+		var at := func(point: Vector3, up: float, back: float) -> Vector3:
+			return Vector3(web, point.y + up, point.z - back)
+		var bolt: Vector3 = at.call(mount, 0.0, 0.0)
+		var top: Vector3 = at.call(upper_mount, 0.0, 0.0)
+		var hinge: Vector3 = at.call(peg_base, 0.0, 0.0)
+		_add_plate(controls, "RearsetHanger%d" % side, [bolt, top, hinge], 0.35, steel)
+		_add_plate(controls, "HeelGuard%d" % side, [top, at.call(upper_mount, 0.18, 0.35), at.call(upper_mount, 0.30, 0.85),
+			at.call(peg_base, 0.25, 0.45), hinge], 0.55, steel)
+		BikeChassis.add_member(controls, "RearsetHinge%d" % side, hinge, peg_base, 0.09, steel)
+		for point: Vector3 in [mount, upper_mount]:
+			BikeChassis.add_member(controls, "RearsetBolt%d_%d" % [int(point.y * 100.0), side], point, Vector3(web + side * 0.07, point.y, point.z), 0.07, steel)
 		BikeChassis.add_member(controls, "Footpeg%d" % side, peg_base, peg_end, 0.11, rubber)
 		BikeChassis.add_member(controls, "PegEnd%d" % side, peg_end, peg_end + Vector3(side * 0.06, 0, 0), 0.12, steel)
 		var pedal := Node3D.new()
@@ -222,8 +276,13 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 		pedal.name = "RearBrakePedal" if is_brake else "ShiftPedal"
 		pedal.position = peg_base + Vector3(side * 0.2, -0.08, 0.0)
 		controls.add_child(pedal)
-		BikeChassis.add_member(pedal, "Lever", Vector3.ZERO, Vector3(0, -0.04, 0.92), 0.055, steel)
-		BikeChassis.add_member(pedal, "ToePad", Vector3(0, -0.04, 0.92), Vector3(side * 0.3, -0.04, 0.92), 0.09, rubber)
+		# the brake toe stops behind the clutch cover (docs/clutch_references.md). The V3R900's own cover sits
+		# where that would put it, so it keeps the straight pedal.
+		var toe := Vector3(0, -0.04, 0.92)
+		if is_brake and host.seat_id != "honda_v3r900":
+			toe = Vector3(0, -0.04, 0.65)
+		BikeChassis.add_member(pedal, "Lever", Vector3.ZERO, toe, 0.055, steel)
+		BikeChassis.add_member(pedal, "ToePad", toe, toe + Vector3(side * 0.3, 0, 0), 0.09, rubber)
 		BikeChassis.add_member(pedal, "Pivot", Vector3(-0.08, 0, 0), Vector3(0.08, 0, 0), 0.10, steel)
 		if is_brake:
 			host._brake_pedal = pedal

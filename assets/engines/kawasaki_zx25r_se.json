@@ -11,7 +11,7 @@
     "front_brake_model": "radial_310",
     "rear_brake_model": "sliding_220",
     "wheel_model": "split_spoke",
-    "throttle_link_model": "push_pull",
+    "throttle_link_model": "ride_by_wire",
     "final_drive_chain_links": 114,
     "wheelbase_mm": 1380,
     "front_tire_width_mm": 110,
@@ -23,6 +23,7 @@
     "cylinders": 4,
     "throttle_count": 4,
     "throttle_bore_mm": 30.0,
+    "ram_air_recovery": 0.66,
     "individual_throttles": true,
     "displacement_cc": 249.6,
     "bore_mm": 50.0,
@@ -57,13 +58,13 @@
   "valvetrain": {
     "header_primary_mm": 27.0,
     "runner_length_m": 0.103,
-    "intake_centre_deg": 470.0,
-    "intake_duration_deg": 240.0,
-    "intake_lift_mm": 6.0,
+    "intake_centre_deg": 476.0,
+    "intake_duration_deg": 205.0,
+    "intake_lift_mm": 8.67,
     "intake_valve_mm": 21.0,
-    "exhaust_centre_deg": 255.0,
-    "exhaust_duration_deg": 230.0,
-    "exhaust_lift_mm": 5.0,
+    "exhaust_centre_deg": 244.0,
+    "exhaust_duration_deg": 205.0,
+    "exhaust_lift_mm": 7.54,
     "exhaust_valve_mm": 18.5
   },
   "drivetrain": {
@@ -103,6 +104,7 @@
       "clutch_capacity_nm": 0,
       "drag_area_m2": 0.4,
       "has_abs": true,
+      "abs_enabled": true,
       "has_quickshifter": true,
       "quickshifter": true,
       "quickshifter_cut_time": 0.05,
@@ -122,6 +124,6 @@
     "year": 2020,
     "region": "ID",
     "revision": 6,
-    "notes": "Special Edition: Quickshifter, Launch Control, Slipper Clutch, Power Modes (F/M/L), Ram-air. Includes Öhlins rear shock, Brembo calipers, quickshifter, launch control, colored wheels."
+    "notes": "Special Edition: Quickshifter, Launch Control, Slipper Clutch, Power Modes (F/M/L), Ram-air. Includes Öhlins rear shock, Brembo calipers, quickshifter, launch control, colored wheels. Cams (2026-12-23): from the owner's engine-sim file zx_25r.mr, an ESTIMATE, not Kawasaki data: lift 8.67/7.54 mm, 180 deg at 0.050 in (seat 205 = 180 x 1.14), lobe separation 116 deg. They replace generic placeholders shared with the CBR150R (6/5 mm, 240/230 deg)."
   }
 }

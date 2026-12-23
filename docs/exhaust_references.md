@@ -20,7 +20,7 @@ case), megaphone (open cone), and no muffler.
 ## Gaps and known limits
 
 - No OEM routing drawing for the Sportster, Panigale V4, V3R900 or Bugatti W16. Those routes are inferred from the photos above and clearance in the model.
-- Panigale V4: the stock underbody chamber does not fit between the model's swingarm pivot and rear tyre, so it is drawn with a side can.
+- Panigale V4: stock box silencer built from photos, see "Owner's photos" below. Other silencer types on it are drawn as a side can.
 - Bugatti W16: the two port rows of a bank sit closer than the pipe diameter, so neighbouring runners overlap by about 3 cm at the port.
 - Check with `tools/diagnostics/exhaust_audit.gd` (joint angles, overlaps, clipping; `-- --shots=<tag>` renders).
 
@@ -41,8 +41,7 @@ muffler type.
 
 ## Known departures from the real machines
 
-- V bikes keep a raised side can. The real Panigale V4 carries its silencer under the engine, but with the rear headers
-  joining rearward (behind the swingarm pivot) only about 70 mm is left ahead of the tyre, too little for a chamber.
+- V bikes other than the stock Panigale V4 and Sportster keep a raised side can.
 - Bugatti: the outer half of each bank merges further forward and passes over the inner half's merge to stay between
   the rear tyres. A layout choice for clearance, not taken from a reference. Its stacked port pairs still touch (24-31 mm).
 
@@ -58,3 +57,24 @@ muffler type.
 - Gaps: no dimensions taken from any photo. Arch height, slope (0.5 back per 1 down), header spacing and silencer positions
   are layout estimates fitted for clearance. The Sportster's hidden crossover pipe is not built. V3R900 follows the same
   slope by inference. Silencer shapes are the selected muffler type, not the OEM can.
+
+## Owner's photos: stock Panigale V4 and Sportster (2026-12-23)
+
+Four photos supplied by the owner, not published here; no source link or model year came with them.
+
+- Panigale V4, whole system off the bike, and the same system in pieces. Supports: rear pair dips out of the head, rises,
+  arches over and comes down side by side into a 2-into-1 cone, clamp and neck on the rear top of a box silencer; front pair
+  drops with staggered bends, 2-into-1 collector with sensor bosses, clamp, wide canister, box nose; pressed shell with weld
+  seams; bright shield low on the right, pointed at the front; valve pulley with two red-sleeved cables to a black motor.
+- Panigale V4 on the bike, right side. Supports: black slotted cover over the rear arch behind the head; box under the
+  engine ending just ahead of the tyre; meshed outlet, nearly flush, at its lower right rear corner.
+- Sportster Iron 883, right side. Supports: black throughout; two long plain silencers with a tapered nose and square end,
+  nearly in line, the front one starting under the engine, the rear one carrying on past the axle.
+- 4-2-1-2 layout, two catalysts and two lambda probes for the 2020 V4: https://www.bikez.com/motorcycles/ducati_panigale_v4_s_2020.php
+- ESTIMATES, no measurement behind them: box 335 x 260 x 100 mm and its inside (modelled as one empty chamber), arch height,
+  cone lengths, valve, cable and motor positions, Sportster can 90 mm across and up to 570 mm long (scaled by eye against
+  the wheelbase).
+- Gaps: only the right outlet is shown, so the second one of the 4-2-1-2 is not built. The photos do not show where the
+  second catalyst sits; it is placed in the rear neck. The exhaust valve is drawn but does not move or act on the gas: no
+  schedule found. The arch is shorter than the real one because the model leaves less room between head and tyre. The Sportster's catalysts
+  are assumed to sit in the silencer noses.

@@ -39,7 +39,9 @@
   },
   "drivetrain": {
     "frame_style": "backbone_cradle",
+    "intake_display": "side_cleaner",
     "rear_suspension": "twin_shock",
+    "wheelbase_mm": 1515.0,
     "electrical_load_w": 220.0,
     "redline_rpm": 6000.0,
     "primary_ratio": 1.88,
@@ -62,6 +64,7 @@
   "metadata": {
     "source": "https://www.motodealers.co.uk/bikes/harley-davidson/sportster-iron-883/2018/specs (bore x stroke, compression 9.0:1, about 53 hp and 52 lb-ft)",
     "year": 2018,
+    "revision": 1,
     "region": "US",
     "notes": "Bore 76.2 x 96.8 mm, about 883 cc, compression 9.0:1 and about 53 hp / 52 lb-ft are from the Iron 883 listing. Rod ratio, redline (estimate), valve timing and lift, gear ratios, primary and final drive, masses and flywheel are simulator estimates. 45 degree V-twin with one shared crank pin: firing at 0 and 315 degrees, so the pulses are uneven (315 and 405)."
   }

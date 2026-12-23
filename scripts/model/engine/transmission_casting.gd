@@ -113,18 +113,77 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 			_strip(edge[0], edge[1], shoulder, signf(drive) * (half - offset), Vector3.BACK if inside else Vector3.FORWARD)
 		else:
 			_band(loop, low, high, inside, INF)
+	if spec.layout == "inline" and spec.cylinders > 1:
+		_split_line(outer, split, recess, signf(drive), half, stations)
+		_sump_fins(outer, split, recess, signf(drive), half)
 	_surface.index()
 	return _surface.commit()
+
+
+# The flange where the upper and lower case halves meet at the crank, its through bolts in line with
+# the main bearings. Horizontal as on a ZX-25R engine photo; sizes are estimates.
+func _split_line(outer: PackedVector2Array, split: float, recess: float, drive: float, half: float, stations: int) -> void:
+	var crossings: Array[float] = []
+	for i in outer.size():
+		var a := outer[i - 1]
+		var b := outer[i]
+		if (a.x < 0.0) != (b.x < 0.0):
+			crossings.append(lerpf(a.y, b.y, -a.x / (b.x - a.x)))
+	for z in crossings:
+		var out := signf(z)
+		var low := -half
+		var high := half
+		if z < split and recess < half:
+			low = -half if drive > 0 else -recess
+			high = recess if drive > 0 else half
+		_box(Vector3((low + high) * 0.5, 0, z + out * 0.008), Vector3(high - low, 0.03, 0.028))
+		for i in stations + 1:
+			var x := lerpf(low + 0.05, high - 0.05, float(i) / stations)
+			_box(Vector3(x, -0.02, z + out * 0.012), Vector3(0.055, 0.09, 0.036))
+			_box(Vector3(x, 0.035, z + out * 0.014), Vector3(0.03, 0.022, 0.026))
+
+
+# Cooling fins under the sump floor.
+func _sump_fins(outer: PackedVector2Array, split: float, recess: float, drive: float, half: float) -> void:
+	var floor_y := INF
+	for p in outer:
+		floor_y = minf(floor_y, p.x)
+	var front := -INF
+	var back := INF
+	for p in outer:
+		if p.x < floor_y + 0.01:
+			front = maxf(front, p.y)
+			back = minf(back, p.y)
+	if front - back < 0.1:
+		return
+	var reach := minf(half, recess) if back < split else half
+	for i in 7:
+		var x := lerpf(-reach, reach, (i + 0.5) / 7.0)
+		_box(Vector3(x, floor_y - 0.014, (front + back) * 0.5), Vector3(0.018, 0.03, front - back))
+
+
+func _box(at: Vector3, size: Vector3) -> void:
+	for axis in 3:
+		for side in [-1.0, 1.0]:
+			var normal := Vector3.ZERO
+			normal[axis] = side
+			var u := Vector3.ZERO
+			u[(axis + 1) % 3] = size[(axis + 1) % 3] * 0.5
+			var v := Vector3.ZERO
+			v[(axis + 2) % 3] = size[(axis + 2) % 3] * 0.5
+			var c := at + normal * size[axis] * 0.5
+			_triangle(c - u - v, c + u - v, c + u + v, normal)
+			_triangle(c - u - v, c + u + v, c - u + v, normal)
 
 
 # Side tunnel on the same shaft axis as the main casting. The inboard
 # plate has three bores. Only the crank continues through the outer face.
 func timing_shell(path: PackedVector2Array, obstacles: Array, shafts: Array, x: float,
-		half: float, link_radius: float) -> ArrayMesh:
+		half: float, link_radius: float, walls := PackedVector2Array()) -> ArrayMesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_to_local = Basis.IDENTITY
 	_wall = GearboxModel.CASE_WALL
-	var points := PackedVector2Array()
+	var points := walls.duplicate()
 	for p in path:
 		for j in 12:
 			points.append(p + Vector2.from_angle(TAU * j / 12) * link_radius / cos(PI / 12))

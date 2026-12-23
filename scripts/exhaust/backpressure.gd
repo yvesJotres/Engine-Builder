@@ -3,14 +3,15 @@ extends RefCounted
 
 # Mean exhaust backpressure from the geometry of the pipe, not from a number picked to feel right.
 #
-# A pipe resists flow in three ways, and each has a closed form:
+# A pipe resists flow in four ways, and each has a closed form:
 #
 #   1. Friction along the wall:  dp = f * (L / D) * (rho * v^2 / 2),  Darcy-Weisbach, f = 0.045 for a rough steel or
 #      aluminium exhaust tube at the Reynolds numbers an engine runs at (10^4..10^5, rough-wall regime).
 #   2. Sudden area changes:      dp = K * (rho * v^2 / 2), with K = (1 - A1/A2)^2 for an expansion into a wider box (the
 #      collector, the catalyst shell, the muffler can) and K = 0.5 * (1 - A2/A1) for a contraction back down to tube size.
 #      These are the standard Borda-Carnot and entrance-loss coefficients, so the size of the muffler sets its own loss.
-#   3. The exit to still air:    dp = 1.0 * (rho * v^2 / 2): the jet has to be accelerated into the atmosphere and the
+#   3. Bends:                    dp = K * (rho * v^2 / 2), K from each bend's angle and radius (ExhaustLayout.bend_loss).
+#   4. The exit to still air:    dp = 1.0 * (rho * v^2 / 2): the jet has to be accelerated into the atmosphere and the
 #      momentum is lost.
 #
 # Velocity comes from the mass flow and the local area, v = mdot / (rho * A), and the density from the gas temperature,
@@ -49,13 +50,18 @@ static func mean_gauge_pa(layout: ExhaustLayout, mean_mdot_kg_s: float, gas_temp
 		var area := maxf(PI * radius_m * radius_m, MIN_AREA_M2)
 		# the primaries each carry one cylinder's share of the flow; everything downstream carries all of it
 		var share := 1.0 / float(branches) if pipe.kind == "primary" else 1.0 / float(outlets)
-		var weight := 1.0 if pipe.kind == "primary" else 1.0 / float(outlets)
+		if pipe.kind in ["collector", "catalyst"]: # one of several side by side carries only its own cylinders' gas
+			share = float(_cylinders_into(layout, pipe)) / float(branches)
+		var weight := 1.0 if pipe.kind == "primary" else share
 		var mdot := mean_mdot_kg_s * share
 		var velocity := mdot / (rho * area)
 		var dynamic := 0.5 * rho * velocity * velocity
 		# friction along this pipe's own length
 		var friction_k := FRICTION_F * pipe.length_m() / maxf(2.0 * radius_m, 1.0e-4)
-		total += weight * friction_k * dynamic
+		var bend_k := 0.0
+		for k in pipe.bend_k():
+			bend_k += k
+		total += weight * (friction_k + bend_k) * dynamic
 		# the area change where this pipe meets the previous one
 		if previous_area > MIN_AREA_M2:
 			if area > previous_area:
@@ -70,6 +76,15 @@ static func mean_gauge_pa(layout: ExhaustLayout, mean_mdot_kg_s: float, gas_temp
 		var tail_velocity := tail_mdot / (rho * previous_area)
 		total += EXIT_K * 0.5 * rho * tail_velocity * tail_velocity
 	return maxf(total, 0.0)
+
+
+static func _cylinders_into(layout: ExhaustLayout, pipe: ExhaustLayout.Pipe) -> int:
+	if pipe.cyl >= 0:
+		return 1
+	var count := 0
+	for index in pipe.feeders:
+		count += _cylinders_into(layout, layout.pipes[index])
+	return count
 
 
 static func _cylinders_fed(layout: ExhaustLayout) -> int:

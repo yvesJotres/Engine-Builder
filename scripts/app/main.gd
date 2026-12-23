@@ -309,7 +309,9 @@ func _ready() -> void:
 	_panel.camera_requested.connect(_on_camera_requested)
 	_panel.engine_cover_changed.connect(func(assembled: bool) -> void:
 		_model.set_assembled_view(assembled)
-		_clutch.set_cover_assembled(assembled))
+		_clutch.set_cover_assembled(assembled)
+		_apply_parts())
+	_panel.parts_changed.connect(_apply_parts)
 	_panel.dyno_pressed.connect(_on_dyno_pressed)
 	_panel.render_pressed.connect(_on_render_pressed)
 	_stats = ENGINE_STATS_SCRIPT.new()
@@ -823,7 +825,7 @@ func _process(delta: float) -> void:
 	var basket_angle := _gearbox.advance_primary(_sim.rpm, 0.0 if _paused else delta, spec.primary_ratio, _model._rotation_direction)
 	if spec.vehicle_type != "car":
 		var output_wheel_rpm := _sim.speed / EngineSim.tire_radius_m(spec) * 60.0 / TAU
-		_gearbox.advance_transmission(output_wheel_rpm, 0.0 if _paused else delta, _sim.gear.gear, float(_drivetrain._rear_teeth) / _drivetrain._front_teeth, _sim.gearbox_input_omega * 60.0 / TAU, -_model._rotation_direction)
+		_gearbox.advance_transmission(output_wheel_rpm if spec.vehicle_type == "car" else _sim.rear_wheel_rpm(spec), 0.0 if _paused else delta, _sim.gear.gear, float(_drivetrain._rear_teeth) / _drivetrain._front_teeth, _sim.gearbox_input_omega * 60.0 / TAU, -_model._rotation_direction)
 		if is_instance_valid(_drivetrain._shift_pedal):
 			_gearbox.set_shift_angle(_drivetrain._shift_pedal.rotation.x)
 	_clutch.update(basket_angle, _sim.clutch_engage, _gearbox._mainshaft_angle)
@@ -987,7 +989,7 @@ func _update_vehicle_wheels(delta: float) -> void:
 		_car.update(wheel_rpm, delta, rear_rpm)
 	else:
 		# the bars move with the rider's inputs: lever in, twist grip round, clutch lever pulled
-		_drivetrain.update(_crank, wheel_rpm, delta, _sim.brake, _throttle, 1.0 - _sim.clutch_engage)
+		_drivetrain.update(_crank, wheel_rpm, delta, _sim.brake, _throttle, 1.0 - _sim.clutch_engage, _sim.rear_wheel_rpm(spec))
 	_update_cell(delta)
 
 
@@ -1247,6 +1249,7 @@ func _on_dyno_pressed() -> void:
 	_pending_shift = 0
 	var selected_preset: int = _panel._preset_button.selected
 	_dyno.reference_id = str(_panel._preset_ids[selected_preset]) if selected_preset >= 0 else ""
+	_sim.set_oil_temperature(spec.oil_temp_c, spec) # a dyno pull is run on a warmed engine
 	_dyno.start(spec, _sim)
 	_dyno_view.open()
 	_dyno_view.refresh(_dyno)
@@ -1585,6 +1588,7 @@ func _rebuild_scene() -> void:
 	# any unsaved edits of the previous one (t_3342ec92). Deep copy: the editor mutates what it holds.
 	if selected_id != _selected_preset_id:
 		_selected_preset_id = selected_id
+		_sim.set_oil_temperature(spec.ambient_temp_k - 273.15, spec) # a newly loaded bike is cold
 		if _placement != null:
 			_placement.on_preset_changed(EngineLibrary.get_instance().get_library().get(selected_id, {}))
 	_model.build_yield = has_meta("staged_start")
@@ -1649,6 +1653,12 @@ func _rebuild_scene() -> void:
 		await get_tree().process_frame
 
 
+# Re-applied after every rebuild: new parts come in on the normal layer.
+func _apply_parts() -> void:
+	ControlPanel.PartsFilter.apply(_panel.hidden_parts, {"engine": [_model], "exhaust": [_exhaust, _exhaust_fume, _backfire_flame],
+		"fuel": [_tank, _fuel_line], "driveline": [_clutch, _gearbox]}, _drivetrain)
+
+
 # The exhaust tail of a rebuild, callable on its own: the placement editor re-routes through here on every
 # keypress, which is what makes the preview live without a restart (t_3342ec92 scope item 2). Same calls,
 # same order as inside _rebuild_scene — one render path, not a second one forked for the editor.
@@ -1660,6 +1670,7 @@ func _reroute_exhaust() -> ExhaustLayout:
 		if ResourceLoader.exists(muffler_path, "PackedScene"):
 			muffler_scene = load(muffler_path) as PackedScene
 	_exhaust.build(layout, muffler_scene)
+	_apply_parts()
 	_tail_tip = _tailpipe_tip(layout)
 	# Both the pipe response and the outlet velocity depend on cross-section.
 	var path_key := []

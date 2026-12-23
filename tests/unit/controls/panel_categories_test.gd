@@ -51,11 +51,11 @@ func _init() -> void:
 	_pick(panel, "honda_cbr150r")
 	check(panel._category == 0, "leaving for a bike without Forced induction returns to the Engine page, got %d" % panel._category)
 
-	# ABS is shown on every bike now that the wheel physics exists; traction control stays hidden until it has physics
+	# ABS and traction control are shown on every bike: both have physics
 	for name in Presets.PRESETS:
 		_pick(panel, name)
 		check(panel._controls["abs_enabled"].visible == ControlPanel.ABS_AVAILABLE, "%s: ABS visibility follows ABS_AVAILABLE" % name)
-		check(not panel._controls["traction_control_enabled"].visible, "%s: traction control is hidden until it is built" % name)
+		check(panel._controls["traction_control_enabled"].visible == ControlPanel.TRACTION_AVAILABLE, "%s: traction control visibility follows TRACTION_AVAILABLE" % name)
 
 	# a reset puts back only its own category
 	_pick(panel, "kawasaki_zx25r")

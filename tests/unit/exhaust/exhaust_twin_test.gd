@@ -33,26 +33,30 @@ func _init() -> void:
 					moved = true
 					break
 		per_outlet[index] = per_outlet.get(index, 0) + 1
-		# this cylinder alone must be audible, whichever side it is on
-		for solver in ["gd", "native"]:
-			var gas: Object = ExhaustGas.new() if solver == "gd" else ClassDB.instantiate("ExhaustNative")
-			if solver == "gd":
-				gas.build(layout)
-			else:
-				gas.build(layout.to_native_dict())
-			var peak := 0.0
-			for s in 200:
-				var mdot := 0.02 if s < 30 else 0.0
-				gas.apply_valve(cyl, mdot, mdot * 6.0e5)
-				gas.advance(DT)
-				peak = maxf(peak, absf(gas.tail_volume_flow()))
-			_check(peak > 1.0e-4, "%s: cylinder %d is silent (peak %s m3/s)" % [solver, cyl + 1, peak])
+		_heard(layout, cyl, "six")
 	_check(per_outlet.values() == [3, 3], "three cylinders into each outlet, got %s" % [per_outlet.values()])
 	spec.exhaust_outlets = "single"
 	_check(not ExhaustLayout.twin_outlets(spec), "single overrides auto")
 	await _stacked()
 	print("exhaust_twin_test: %s" % ("PASSED" if failures == 0 else "FAILED (%d problems)" % failures))
 	quit(0 if failures == 0 else 1)
+
+
+# This cylinder alone must be audible, whichever way its gas goes.
+func _heard(layout: ExhaustLayout, cyl: int, bike: String) -> void:
+	for solver in ["gd", "native"]:
+		var gas: Object = ExhaustGas.new() if solver == "gd" else ClassDB.instantiate("ExhaustNative")
+		if solver == "gd":
+			gas.build(layout)
+		else:
+			gas.build(layout.to_native_dict())
+		var peak := 0.0
+		for s in 200:
+			var mdot := 0.02 if s < 30 else 0.0
+			gas.apply_valve(cyl, mdot, mdot * 6.0e5)
+			gas.advance(DT)
+			peak = maxf(peak, absf(gas.tail_volume_flow()))
+		_check(peak > 1.0e-4, "%s, %s: cylinder %d is silent (peak %s m3/s)" % [bike, solver, cyl + 1, peak])
 
 
 # The Sportster: two separate systems, both down the right side, the rear cylinder's silencer above the front's.
@@ -71,6 +75,20 @@ func _stacked() -> void:
 	report = ExhaustClearance.flow_report(built.layout)
 	_check(report.tangles.is_empty(), "Panigale: pipes touch: %s" % [report.tangles])
 	_check(report.joint_deg < 50.0, "Panigale: sharp join %d deg at %s" % [report.joint_deg, report.joint_at])
+	# the stock box silencer: a pair of headers into each of two collectors, both ending in the box
+	var spec: EngineSpec = built.spec
+	for cat in [true, false]:
+		spec.catalytic_converter = cat
+		var layout := ExhaustLayout.build(spec, built.engine.exhaust_ports(), built.engine.crank_position(), Ground.Y, built.drivetrain.rear_axle,
+				built.engine.exhaust_port_directions(), built.drivetrain._rear_axle_span)
+		var bricks := layout.pipes.filter(func(p): return p.kind == "catalyst").size()
+		_check(bricks == (2 if cat else 0), "Panigale: %d catalysts, fitted %s" % [bricks, cat])
+		_check(layout.pipes.filter(func(p): return p.socket_radius > 0.0 and p.feeders.size() == 2).size() == 2, "Panigale: two pairs")
+		built.layout = layout
+		var clips := Scene.clips(built)
+		_check(clips.is_empty(), "Panigale: catalyst %s clips %s" % [cat, clips])
+		for cyl in 4:
+			_heard(layout, cyl, "Panigale")
 
 
 func _check(ok: bool, what: String) -> void:

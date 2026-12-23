@@ -59,3 +59,55 @@ Every wet-sump four-stroke now draws an oil pan (box with six ribs a side) under
 ## Unified crankcase and gearbox casting — 2026-11-17
 
 For every motorcycle preset that draws its gearbox case (all but those in GearboxModel.CASE_CONFLICTS, and not the cars), the crankcase shell now wraps back round the gearbox: its outline is the hull of the old rounded box and three circles about the crank centre, the mainshaft and countershaft gear tips (each with GearboxModel's CASE_GAP and CASE_WALL) and the selector drum below them. The deck above the cylinders stays open; behind the crank the top is closed. The gearbox's own translucent walls and end plates are unchanged inside it. The outline is a hull of circles, so it is rounder than a real casting and has no split line or bosses behind the crank; all sizes follow the drawn gears and are illustrative. tests/unit/drivetrain/gearbox_case_fit_test.gd now requires the crankcase casting to contain the gearbox case instead of counting it as another part passing through the walls.
+
+## Deck holes, water jacket (2026-12-23)
+
+- Source: photo of a genuine Kawasaki ZX-25R head gasket (shop listing), https://down-id.img.susercontent.com/file/sg-11134201-22120-gjoj5ctqzklvbf
+- Supported: ten stud holes on an inline four (a pair at each end and at each bore boundary), coolant holes beside each bore, cam chain slot at one end.
+- Estimated, not measured: hole diameters and positions, jacket radius (0.515-0.54 x bore), jacket and rim heights. The jacket is narrower than a real one so it stays inside the drawn outer wall.
+- Applied to the other presets as a generic liquid-cooled four-stroke layout (air-cooled finned blocks get stud holes only). No per-model evidence.
+- Not built: oil galleries and drains (the photo does not identify which holes are oil), two-stroke barrels, a full head water jacket.
+
+## Crankcase exterior (2026-12-23)
+
+- Source: photo of a displayed ZX-25R engine, https://www.motorival.com/wp-content/uploads/2020/02/2020-kawasaki-zx-25r-engine01.jpg
+- Supported: horizontal split between the crankcase halves with bolt bosses along it, finned sump floor.
+- Estimated, not measured: split at the crank axis, boss count (one per main bearing station plus one), every size.
+- Applied to inline twins and fours with a unit case. Singles (vertical split) and V engines unchanged.
+- Not built: engine mount lugs, side cover bolt flanges, gearbox upper case shape.
+
+## Oil and cooling system parts — review 2026-12-23
+
+No new oil or cooling geometry was built in this pass. The references found do not give the dimensions the AGENTS.md rule requires, so nothing was invented.
+
+Sources checked:
+- Honda CBR250R/RR service manual, model code MC14 (inline four, `honda_cbr250rr_mc14`), extracted at `docs/manuals/cbr250rr_extracted/pages/`. Pages 97 and 99 (cooling system: maintenance, radiator inspection and removal), 102 (radiator cap and pressure test), 105 to 106 (water pump). The manual gives:
+  - radiator cap valve opening 0.75 to 1.05 kg/cm²;
+  - thermostat opening 80 to 84 °C, fully open 95 °C, full-open lift stated as "8 mm or more" (the OCR reads "Smm or more", so the digit is unconfirmed);
+  - cooling water capacity 1,300 cc total, radiator side about 1,100 cc, reservoir tank 200 cc;
+  - tightening torques: radiator upper stay 1.0 to 1.4 kg·m, radiator grill 0.8 to 1.2 kg·m, thermostat cover 1.0 to 1.4 kg·m.
+  - Applies to MC14 only. The manual does not give radiator core size, fin area, pump housing or hose dimensions. A search of all extracted pages for millimetre figures near radiator, water pump, oil pump or oil filter returned no match.
+- Honda CBR250RR MC51 (twin, `honda_cbr250rr`, `_2020`, `_sp_qs`): the 2017 and 2020 parts catalogues list the oil pan, oil pump, strainer and water pump as parts, but no dimensions. The existing pump, strainer and pan shapes remain illustrative.
+- Web search (MC51 radiator core dimensions, water pump): no MC51 dimensions found. The only MC51-relevant hit was a Yoshimura radiator core protector manual, which gives no core dimensions.
+
+Searches for the other motorcycle presets, 2026-12-23 (ZX-25R, H2R, Ninja 300, MT-07, R1M, R6, CBR1000RR-R SP, CBR250RR MC51, Panigale V4; the Sportster 883 for its oil filter only). Delegated web research; the figures were not independently checked, so none is used:
+- Radiators and oil coolers: no stock core size found on a page that states model years and stock or oversize. The R1M and R6 core figures seen exist only as search snippets on pages that refused fetching. No front-on radiator photo found.
+- Oil filters: sizes come almost entirely from search snippets (K&N, Hiflofiltro, retailers), with conflicts for the R1M and Ninja 300. No source found states where a filter sits or which way it points, so there is nothing to overlay.
+
+Existing parts that fail the 2026-12-23 "nothing floats, nothing spins by itself" rule (CBR250RR twins; code unchanged):
+- `OilPumpRotor` turns at 21/43 of crank speed with no drive gear, driven gear or shaft drawn. The catalogue gives only the tooth counts, not module or positions, so the drive cannot be built to scale. `tests/unit/engine/mc51_oil_parts_test.gd` checks the rotation.
+- The pump housing, pickup strainer and schematic water pump have no mounts drawn; their positions are illustrative.
+- Open choice: keep these as schematic inspection aids, or remove them until measurements exist.
+
+Gaps, so none of these parts can be built to scale yet:
+- Radiator core size, fin area and mounting points, for any preset.
+- Water pump housing and impeller dimensions, and its connection positions, for any preset.
+- Oil cooler and oil filter dimensions and mounting positions. The MC14 manual covers the filter's torque and removal only.
+- Hose routing and diameters.
+- Whether the MC14 four or any other preset has an oil cooler at all.
+
+What would settle it: a dimensioned radiator and water pump drawing or measurement from the MC14 or MC51 engine, or the Honda genuine MC51 service manual (not the MC22 or multi-model scan).
+
+## Panigale V4 firing order (2026-12-23)
+
+Sources (launch coverage repeating Ducati's timing diagram): https://www.motorcycle.com/manufacturer/ducati/ducati-desmosedici-stradale-v-4-engine-revealed.html and https://www.asphaltandrubber.com/bikes/ducati-desmosedici-stradale-engine/ . 90 deg V, crankpins offset 70 deg, firing at 0/90/290/380 deg. `fire_deg` in the preset is now [0, 630, 290, 200]. Which cylinder number is front-left is not verified. The fallback table for `split_pin_v4` without `fire_deg` (firing_orders.gd/.cpp) still holds the old engine-sim values.

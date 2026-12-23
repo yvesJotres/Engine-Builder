@@ -60,11 +60,14 @@ func _init() -> void:
 	sim.set_audio_layout(layout, spec.cylinders)
 	for i in 240:
 		sim.step(DT, spec, 0.0, true, i < 60, false, false, 1.0)
-	var idle_bp := sim.backpressure_pa() - Cylinder.P0
+	var idle_bp := 0.0
+	for i in 4800: # averaged over a second: one instant is a wave, not the backpressure
+		sim.step(1.0 / 4800.0, spec, 0.0, true, false, false, false, 1.0)
+		idle_bp += (sim.backpressure_pa() - Cylinder.P0) / 4800.0
 	for i in 600:
 		sim.step(DT, spec, 1.0, true, false, false, false, 1.0)
 	var wot_bp := 0.0
-	for i in 4800: # averaged over a second: one instant is a wave, not the backpressure
+	for i in 4800:
 		sim.step(1.0 / 4800.0, spec, 1.0, true, false, false, false, 1.0)
 		wot_bp += (sim.backpressure_pa() - Cylinder.P0) / 4800.0
 	print("engine, live path: idle %.0f Pa gauge (%.0f rpm), wide open %.0f Pa gauge (%.0f rpm)"

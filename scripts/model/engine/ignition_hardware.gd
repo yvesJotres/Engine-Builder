@@ -45,7 +45,7 @@ static func cover_top(m: Node3D, deck: float, head_h: float) -> float:
 	var spec: EngineSpec = m._spec
 	var lift: float = maxf(spec.intake_lift_mm, spec.exhaust_lift_mm) * 0.01
 	var top: float = deck + head_h * 1.1 + 2.0 * m._cam_base() + lift + 0.05
-	if spec.casting_profile == "ribbed_primary":
+	if m._twin_crown():
 		top -= m._cam_base() + lift # the plug gallery sits between the two cam crowns
 	return top
 
@@ -269,6 +269,17 @@ static func _ecu(m: Node3D, root: Node3D, plugs: Array[Node3D], bore: float, bla
 	for i in m._injector_points.size():
 		var p: Vector3 = m._injector_points[i] + Vector3(0, 0.07, -0.11)
 		CableMesh.add(root, "InjectorWire%d" % i, PackedVector3Array([couplers[0] + Vector3(0.1, 0, 0), Vector3(p.x, couplers[0].y - 0.3, z - 0.12), p]), 0.018, black)
+	# the intake sensors report to the ECU too
+	var sensors: Array[Vector3] = []
+	var box := m.get_node_or_null("AirCleaner") as Node3D
+	if box:
+		sensors.append(box.position + (box.get_node("IntakeAirTempSensor") as Node3D).position)
+	for i in 2:
+		var map := m.get_node_or_null("ThrottleRack/MapSensor%d" % i) as Node3D
+		if map:
+			sensors.append(map.position)
+	for i in sensors.size():
+		CableMesh.add(root, "SensorWire%d" % i, PackedVector3Array([couplers[1] + Vector3(-0.1, 0, 0), Vector3(sensors[i].x, couplers[1].y - 0.2, z - 0.06), sensors[i]]), 0.018, black)
 	var pickup := root.get_node("PickupCoil") as Node3D
 	var from := Vector3(pickup.position.x + 0.025, m._crank_y - 0.14, float(pickup.get_meta("rotor_radius")) + 0.18)
 	var outside := left - bore * 0.8

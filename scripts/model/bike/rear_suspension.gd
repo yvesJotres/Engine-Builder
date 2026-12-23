@@ -27,17 +27,17 @@ static func build_plates(chassis: Node3D, pivot: Vector3, half: float, frame_hal
 		steel: Material, material: Material, foot_front := 0.1) -> void:
 	var inner := half - PLATE_T * 0.5
 	var front := 0.1 if setback <= 0.0 else -setback
-	var back := minf(-0.38, front - 0.27)
+	var back := minf(-0.62, front - 0.51) # a deep casting round the pivot, not a strip
 	for side in [-1.0, 1.0]:
 		# rows from the frame shoulder down to the link bracket: [x centre, y, z front, z back]
 		var rows := [
-			[side * frame_half_width, pivot.y + SHOULDER_RISE + 0.08, pivot.z + foot_front, pivot.z + minf(-0.22, back)],
-			[side * frame_half_width, pivot.y + SHOULDER_RISE - 0.06, pivot.z + front, pivot.z + minf(-0.22, back)],
+			[side * frame_half_width, pivot.y + SHOULDER_RISE + 0.08, pivot.z + maxf(foot_front, front + 0.25), pivot.z + back],
+			[side * frame_half_width, pivot.y + SHOULDER_RISE - 0.06, pivot.z + front + (0.25 if setback <= 0.0 else 0.0), pivot.z + back],
 			[side * inner, pivot.y + 0.45, pivot.z + front, pivot.z + back],
-			[side * inner, pivot.y + 0.2, pivot.z + front, pivot.z - 0.38],
-			[side * inner, pivot.y + 0.17, pivot.z + 0.1, pivot.z - 0.38],
-			[side * inner, pivot.y - 0.2, pivot.z + 0.1, pivot.z - 0.38], # no further forward: the crankcase is there
-			[side * inner, pivot.y - 0.75, pivot.z + 0.08, pivot.z - 0.24]]
+			[side * inner, pivot.y + 0.2, pivot.z + front, pivot.z + back],
+			[side * inner, pivot.y + 0.17, pivot.z + 0.1, pivot.z + back],
+			[side * inner, pivot.y - 0.2, pivot.z + 0.1, pivot.z + back], # no further forward: the crankcase is there
+			[side * inner, pivot.y - 0.75, pivot.z + 0.08, pivot.z + back + 0.22]]
 		var lower := []
 		var upper := []
 		for row in rows:
@@ -94,8 +94,8 @@ static func _arm_lugs(chassis: Node3D, mount: Vector3, eye: Vector3, dark: Mater
 
 
 # The frame end of a linkage: a cross tube between the plates, and two lugs from it to the eye.
-static func _frame_lugs(chassis: Node3D, pivot: Vector3, eye: Vector3, half: float, dark: Material) -> void:
-	var tube := Vector3(0.0, eye.y, maxf(eye.z, pivot.z - 0.14))
+static func _frame_lugs(chassis: Node3D, pivot: Vector3, eye: Vector3, half: float, dark: Material, lift := 0.0) -> void:
+	var tube := Vector3(0.0, eye.y + lift, maxf(eye.z, pivot.z - 0.14))
 	var reach := Vector3(half - PLATE_T * 0.5, 0.0, 0.0)
 	BikeChassis.add_member(chassis, "LinkCrossmember", tube - reach, tube + reach, 0.07, dark)
 	for side in [-1.0, 1.0]:
@@ -133,7 +133,7 @@ static func _frame_rocker(chassis: Node3D, pivot: Vector3, mount: Vector3, half:
 	# the top leans no further forward than the foot, so the spring stays off the swingarm's front tube
 	var top := pivot + Vector3(0.0, 2.3, minf(-0.8, shock_eye.z - pivot.z))
 	_arm_lugs(chassis, mount, arm_eye, dark)
-	_frame_lugs(chassis, pivot, frame_eye, half, dark)
+	_frame_lugs(chassis, pivot, frame_eye, half, dark, 0.15) # the tube passes above the Panigale's exhaust valve motor
 	_rocker(chassis, [frame_eye, shock_eye, rod_eye], false, steel)
 	_rods(chassis, rod_eye, arm_eye, steel)
 	_top_mount(chassis, top, frame_half_width, frame_z, dark)
@@ -165,11 +165,16 @@ static func _twin(chassis: Node3D, pivot: Vector3, rear: Vector3, frame_half_wid
 		var tag := str(int(side))
 		var arm_x := BikeSwingarm.axle_centre(rear_half, drive_clear, side, single_sided)
 		var x: float = arm_x + side * (BikeSwingarm.AXLE_W * BikeSwingarm.arm_scale_of(single_sided).x * 0.5 + COIL_RADIUS + COIL_WIRE)
-		var bottom := Vector3(x, lerpf(pivot.y, rear.y, TWIN_AT) + 0.2, lerpf(pivot.z, rear.z, TWIN_AT))
-		var top := bottom + Vector3(0.0, cos(0.5), sin(0.5)) * TWIN_LENGTH # leaning forward, as on the Sportster
+		var top := twin_top(pivot, rear) + Vector3(x, 0.0, 0.0)
+		var bottom := top - Vector3(0.0, cos(0.5), sin(0.5)) * TWIN_LENGTH
 		BikeChassis.add_member(chassis, "ShockStudLower" + tag, Vector3(arm_x, bottom.y - 0.12, bottom.z), bottom, 0.07, steel)
 		BikeChassis.add_member(chassis, "ShockStudUpper" + tag, Vector3(side * frame_half_width, top.y, frame_z.call(top.y)), top, 0.1, dark)
 		_shock(chassis, tag, top, bottom, steel, dark, spring)
+
+
+# The twin shocks' upper eyes, at x 0: they lean forward from the arm, as on the Sportster.
+static func twin_top(pivot: Vector3, rear: Vector3) -> Vector3:
+	return Vector3(0.0, lerpf(pivot.y, rear.y, TWIN_AT) + 0.2, lerpf(pivot.z, rear.z, TWIN_AT)) + Vector3(0.0, cos(0.5), sin(0.5)) * TWIN_LENGTH
 
 
 static func _top_mount(chassis: Node3D, eye: Vector3, frame_half_width: float, frame_z: Callable, material: Material) -> void:
@@ -258,7 +263,7 @@ static func _shock(chassis: Node3D, tag: String, top: Vector3, bottom: Vector3, 
 	BikeChassis.add_member(chassis, "ShockRod" + tag, top + axis * 0.5, top + axis * 0.8, 0.07, steel)
 	BikeChassis.add_member(chassis, "ShockFoot" + tag, top + axis * 0.77, bottom - axis.normalized() * 0.06, 0.16, dark, 0.09)
 	for eye in [["ShockEyeTop", top], ["ShockEyeBottom", bottom]]:
-		BikeChassis.add_member(chassis, eye[0] + tag, eye[1] - Vector3(0.085, 0, 0), eye[1] + Vector3(0.085, 0, 0), 0.09, steel)
+		BikeChassis.add_member(chassis, eye[0] + tag, eye[1] - Vector3(0.07, 0, 0), eye[1] + Vector3(0.07, 0, 0), 0.09, steel)
 	for seat in [["ShockSeatTop", 0.12], ["ShockSeatBottom", 0.77]]:
 		var at: Vector3 = top + axis * float(seat[1])
 		var half := axis.normalized() * 0.03

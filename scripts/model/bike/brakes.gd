@@ -188,6 +188,9 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 		reservoir.position = item[1]
 		brakes.add_child(reservoir)
 		BikeChassis.add_member(brakes, "%sCap" % item[0], item[1] + Vector3(0, 0.12, 0), item[1] + Vector3(0, 0.16, 0), 0.14, dark)
+	var lug := rear_master + Vector3(-BikeChassis.REAR_BRAKE_PEDAL_SIDE * 0.12, 0.45, 0) # bolted to the heel guard
+	BikeChassis.add_member(brakes, "RearReservoirBracket", rear_master + Vector3(0, 0.45, 0), lug, 0.045, dark)
+	BikeChassis.add_member(brakes, "RearMasterBracket", rear_master, rear_master + Vector3(-BikeChassis.REAR_BRAKE_PEDAL_SIDE * 0.12, 0, 0), 0.05, dark)
 	BikeChassis.add_member(brakes, "RearReservoirHose", rear_master, rear_master + Vector3(0, 0.34, 0), 0.025, dark)
 	# the line runs down the fork leg to the caliper banjo: a real hose follows the leg, it does not cut across the wheel
 	var behind := Vector3(0.0, 0.0, -parts.fork_stanchion_radius * 1.5 - 0.12) # clear of the seal collar, on the caliper's side

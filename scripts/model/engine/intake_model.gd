@@ -13,6 +13,10 @@ const HEAD_TO_THROTTLE := 0.3 # scene units, the throttle body sits this close t
 
 const STACK_FLARE := 1.45 # the stack mouth is this many times the throttle bore
 
+const CLEANER_X := -0.95 # scene units, where the Sportster's manifold reaches its air cleaner
+const CLEANER_RADIUS := 0.8
+const CLEANER_WIDTH := 0.45
+
 const CARB_DIR := Vector3(0.0, 0.0, -1.0) # the carburettor bell faces straight back
 
 const RUNNER_DIR := Vector3(0.0, 0.4, -0.917) # the intake runs up and back from the rear of the head, toward the airbox
@@ -22,6 +26,7 @@ const RUNNER_DIR := Vector3(0.0, 0.4, -0.917) # the intake runs up and back from
 # the 60 mm bar it was drawn as. Set from that proportion rather than as a fixed length so a 45 mm body (R1) stays
 # proportional to a 32 mm one (CBR250RR). Real castings for sale quote the bore, not the length, so this is the ratio a
 # parts-bin dimension check lands on, not a measured part: ESTIMATE.
+const DRAWN_INTAKE_MAX := 0.6 # scene units, 60 mm from throttle body to the stack: ESTIMATE from photos
 const OPEN_TUBE_WALL := 0.035 # scene units, 3.5 mm: the wall of a cast aluminium throttle body at its bore
 const BODY_LENGTH_FACTOR := 1.2 # body length over bore, 1.2 bores
 const BODY_LENGTH_MIN := 0.30 # scene units, 30 mm: even a tiny body has room for the shaft and plate
@@ -53,8 +58,15 @@ static func build_runner(model: EngineModel, bank: Node3D, x: float, bore: float
 	var rubber := EngineModel._mat(Color(0.06, 0.06, 0.07), 0.8)
 	var body_end := at + dir * body_length * 0.5
 	var stack_length := model._spec.velocity_stack_length_mm * MM if model._spec.intake_display == "velocity_stack" else STOCK_STACK_LENGTH
-	var manifold_end := at + dir * (model._spec.runner_length_m * Units.M_TO_SCENE + stack_length)
+	var drawn := model._spec.runner_length_m * Units.M_TO_SCENE
+	if EngineModel.AirCleaner.has(model._preset_id):
+		drawn = minf(drawn, DRAWN_INTAKE_MAX) # the tuned length runs on inside the head and air box, so it is not drawn as pipe
+	var manifold_end := at + dir * (drawn + stack_length)
 	var manifold_start := manifold_end - dir * stack_length
+	if _has_side_cleaner(model): # both manifolds meet in the valley and turn out to the right; the physics runner length is not drawn
+		var mid: Vector3 = xf * at
+		manifold_start = xf.affine_inverse() * Vector3(mid.x, mid.y, 0.0)
+		manifold_end = xf.affine_inverse() * Vector3(CLEANER_X, mid.y, 0.0)
 	_open_joint(bank, body_end, manifold_start, throttle_r + 0.04, rubber).name = "IntakeManifold%d" % index
 	var stack_material := alu if model._spec.intake_display == "velocity_stack" else rubber
 	_open_joint(bank, manifold_start, manifold_end, throttle_r + 0.04, stack_material, throttle_r * STACK_FLARE).name = "IntakeStack%d" % index
@@ -199,6 +211,26 @@ static func build_airbox(model: EngineModel, _spec: EngineSpec, steel: Material)
 		_tube(model, duct_start, duct_end, 0.1, steel)
 		EngineModel._add_cyl(model, 0.12, 0.04, duct_end, steel) # the mouth of the duct
 	_tag_intake(model, intake_mark)
+
+# A V-twin's round air cleaner, as on the Sportster, on the right side between the heads. Size and position are ESTIMATE from photographs.
+static func build_side_cleaner(model: EngineModel, steel: Material) -> void:
+	var intake_mark := model.get_child_count()
+	var at := model._intake_mouths[0] * 0.5 + model._intake_mouths[1] * 0.5
+	var out := Vector3(CLEANER_WIDTH, 0.0, 0.0)
+	_tube(model, at + out * 0.1, at - out, CLEANER_RADIUS, EngineModel._mat(Color(0.07, 0.07, 0.08), 0.5))
+	_tube(model, at - out, at - out * 1.2, CLEANER_RADIUS * 0.8, steel)
+	# as ArrayMesh: ClipCheck reads a CylinderMesh as a capsule, which puts a ball of this radius past each face
+	for i in range(intake_mark, model.get_child_count()):
+		var part := model.get_child(i) as MeshInstance3D
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, (part.mesh as PrimitiveMesh).get_mesh_arrays())
+		part.mesh = mesh
+	_tag_intake(model, intake_mark)
+
+
+static func _has_side_cleaner(model: EngineModel) -> bool:
+	return model._spec.intake_display == "side_cleaner" and model._spec.layout == "V" and model._spec.cylinders == 2
+
 
 # A tube along the node's Y axis with its bore open at both ends, built as a real wall: an outer skin, an inner bore
 # and a rim at each mouth, so the end reads as a 3.5 mm casting edge instead of a paper edge. Two-sided, so the bore

@@ -183,7 +183,7 @@ func update(sim: EngineSim, spec: EngineSpec, clutch_held: bool, throttle: float
 	# below this fuel flow the ratio is just noise (it divides by almost nothing), so the readout shows no value
 	var economy := "%.1f km/L" % minf(kml, 999.0) if kmh > 3.0 and kml > 0.0 and sim.fuel_flow > 0.05 else "-- km/L"
 	# ABS wins over the plain BRAKE hint while it is modulating: that is the moment the rider needs to see
-	var hint := "ABS" if sim.abs_active() else ("CLUTCH IN" if clutch_held else ("BRAKE" if sim.brake > 0.0 else ""))
+	var hint := "ABS" if sim.abs_active() else "TC" if sim.traction_control_active() else ("CLUTCH IN" if clutch_held else ("BRAKE" if sim.brake > 0.0 else ""))
 	var state := "RUNNING" if sim.running else ("CRANKING" if sim.rpm > 1.0 else "STOPPED")
 	# the engine page shows the compression ratio as the gas sees it: late intake closing throws swept volume back out,
 	# so the effective figure sits under the geometric one

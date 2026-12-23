@@ -20,6 +20,7 @@
     "rod_ratio": 2.0,
     "fire_deg": [0.0, 180.0, 540.0, 360.0],
     "throttle_bore_mm": 52.0,
+    "ram_air_recovery": 0.66,
     "throttle_count": 4,
     "individual_throttles": true,
     "runner_bore_mm": 52.0,
@@ -67,6 +68,7 @@
   },
   "drivetrain": {
     "frame_style": "twin_spar",
+    "swingarm_style": "double_sided_braced",
     "electrical_load_w": 220.0,
     "redline_rpm": 15000.0,
     "speed_limit_enabled": true,
@@ -87,10 +89,10 @@
     "has_launch_control": true,
     "launch_control": false,
     "has_abs": true,
-    "abs_enabled": false,
+    "abs_enabled": true,
     "brake_torque_nm": 1100.0,
     "has_traction_control": true,
-    "traction_control_enabled": false,
+    "traction_control_enabled": true,
     "slipper_clutch": true,
     "ve_scale": 1.0,
     "ignition_offset_deg": 0.0

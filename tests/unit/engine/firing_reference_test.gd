@@ -11,7 +11,8 @@ const EXPECTED := {
 	"kawasaki_zx25r": ["kawasaki/zx_25r.mr", [0.0, 180.0, 540.0, 360.0], [1, 2, 4, 3]],
 	"yamaha_yzf_r1m": ["yamaha/yzf_r1.mr", [0.0, 450.0, 270.0, 540.0], [1, 3, 2, 4]],
 	"honda_trx520": ["atg-video-1/01_honda_trx520.mr", [0.0], [1]],
-	"ducati_panigale_v4": ["ducati/panigale_v4.mr", [0.0, 630.0, 480.0, 390.0], [1, 4, 3, 2]],
+	# not engine-sim's wiring: its rear pin (480/390) needs a 120 degree crank offset. Ducati's 70 degree pins give 0/90/290/380.
+	"ducati_panigale_v4": ["Ducati Twin Pulse", [0.0, 630.0, 290.0, 200.0], [1, 4, 3, 2]],
 }
 
 var _fails := 0

@@ -75,13 +75,8 @@ func _fuel() -> void:
 
 # --- 6. Valve flow and breathing ---------------------------------------------
 func _valve_flow() -> void:
-	_within(Cylinder.CD_CURVE_LOW, 0.30, 0.40, "Cd at low L/D is 0.3 to 0.4 [06]")
-	_within(Cylinder.CD_CURVE_KNEE, 0.40, 0.45, "Cd near L/D 0.25 is 0.4 to 0.45 [06]")
-	var d := 0.02
-	_near(Cylinder.discharge_cd(0.0, d), Cylinder.CD_CURVE_LOW, 1e-9, "Cd starts at the low-lift value [06]")
-	_near(Cylinder.discharge_cd(Cylinder.LD_KNEE * d, d), Cylinder.CD_CURVE_KNEE, 1e-9, "Cd reaches the knee at L/D 0.25 [06]")
-	_check(Cylinder.discharge_cd(0.5 * d, d) >= Cylinder.discharge_cd(0.1 * d, d),
-			"Cd does not fall as the valve opens (research: flat above the knee) [06]")
+	_near(Cylinder.flow_coefficient(0.0, 0.02), 0.0, 1e-9, "a shut valve passes nothing [06]")
+	_within(Cylinder.flow_coefficient(0.25 * 0.02, 0.02), 0.555, 0.60, "flow coefficient on seat area at L/D 0.25 is 0.56 to 0.60 [06]")
 
 	var g := Cylinder.G
 	var critical: float = pow(2.0 / (g + 1.0), g / (g - 1.0))
@@ -159,8 +154,7 @@ func _native_parity() -> void:
 		return
 	var names := {
 		"CV_BURNT": Cylinder.CV_BURNT, "CD_VALVE": Cylinder.CD_VALVE,
-		"CD_CURVE_LOW": Cylinder.CD_CURVE_LOW, "CD_CURVE_KNEE": Cylinder.CD_CURVE_KNEE,
-		"LD_KNEE": Cylinder.LD_KNEE, "COMBUSTION_EFFICIENCY": Cylinder.COMBUSTION_EFFICIENCY,
+		"COMBUSTION_EFFICIENCY": Cylinder.COMBUSTION_EFFICIENCY,
 		"GAS_FUEL_MISFIRE": Cylinder.GAS_FUEL_MISFIRE, "BURN_DEG_BASE": Cylinder.BURN_DEG_BASE,
 		"BURN_DEG_PER_RPM": Cylinder.BURN_DEG_PER_RPM, "WIEBE_A": Cylinder.WIEBE_A,
 		"WIEBE_M": Cylinder.WIEBE_M, "WOSCHNI_H": Cylinder.WOSCHNI_H,

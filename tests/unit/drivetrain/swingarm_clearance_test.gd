@@ -18,7 +18,7 @@ func check(ok: bool, msg: String) -> void:
 
 func _init() -> void:
 	await process_frame
-	for id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4", "honda_cbr250rr"]:
+	for id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4", "honda_cbr250rr", "yamaha_yzf_r1m", "kawasaki_ninja_300", "kawasaki_h2r"]:
 		var spec := EngineSpec.new()
 		for key in Presets.PRESETS[id].keys():
 			spec.set(key, Presets.PRESETS[id][key])
@@ -28,14 +28,15 @@ func _init() -> void:
 		await process_frame
 
 		var gate := ["Swingarm-1", "Swingarm1", "AxleHousing", "AxlePlate", "AxleAdjuster", "ChainSlider",
-			"SwingarmBrace"]
-		var allowed := ["AxleRear", "Axles/", "Chain", "SwingarmPivot", "SwingarmBoss", "Swingarm-", "Swingarm1"]
+			"SwingarmBrace", "SwingarmRib", "SwingarmGusset", "SwingarmFork"]
+		var allowed := ["AxleRear", "Axles/", "Chain", "SwingarmPivot", "SwingarmBoss", "Swingarm-", "Swingarm1", "SwingarmYoke",
+			"AxleHolder", "AxleCollar", "SwingarmKey"] # the caliper hanger bears on the arm, out at the axle end
 		var pivot_node := dt.get_node_or_null("Chassis/SwingarmPivot") as Node3D
 		var zones := []
 		if pivot_node != null:
 			zones.append({"at": pivot_node.global_position, "radius": 0.55,
 				"of": ["FrameTop", "FrameDown", "Subframe", "TankMount"]})
-		zones.append({"at": dt.rear_axle, "radius": 0.85, "of": ["AxleNut", "BrakeRotor"]})
+		zones.append({"at": dt.rear_axle, "radius": 0.85, "of": ["AxleNut", "BrakeRotor", "AxleHolder", "AxleCollar"]})
 
 		var bad := BikeClearance.violations(dt, gate, allowed, zones)
 		var worst := 0.0

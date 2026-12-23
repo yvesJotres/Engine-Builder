@@ -41,6 +41,7 @@ func _check_preset(spec: EngineSpec, id: String) -> void:
 	var tank := FuelTankModel.new()
 	tank.name = "Tank"
 	root.add_child(tank)
+	tank.set_capacity(spec.fuel_capacity_l) # as main does
 	tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5)
 	tank.fit_zx25r(model.intake_envelope()) # as main does after placing it
 	var bounds: AABB = model.chassis_envelope()
