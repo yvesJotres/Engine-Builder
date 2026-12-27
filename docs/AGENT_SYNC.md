@@ -1,5 +1,7 @@
 # Agent Sync — Engine Builder
 
+**Who may edit which file right now, and the commit order, are in [session_file_ownership.md](session_file_ownership.md).** The branch table below is from November and no longer applies.
+
 The shared board for the parallel agents. One file, newest entry at the top of each section. If two agents disagree
 about an interface, the contract table at the bottom decides; if it is not there, the orchestrator decides and it gets
 written down here in the same commit.
