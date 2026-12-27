@@ -19,6 +19,8 @@ const LINE := Color("242a35")
 const LINE_HI := Color("343c4a")
 const EDGE := Color("6b7480") # control boundary: >= 3:1 on every plate (rule 1, WCAG 1.4.11). Enabled reads enabled.
 const EDGE_HI := Color("7f8998") # the same boundary on a hover or pressed fill, which is darker against it
+const CONTROL_LINE := Color("606a79") # quieter boundary for neutral controls
+const SCROLL_THUMB := Color("586271")
 const DANGER_BG := Color("3a1d1a") # the destructive button's fill: red without a thin outline that reads disabled
 const TEXT := Color("eceef3")
 const MUTED := Color("9aa4b6")
@@ -152,7 +154,7 @@ static func focus_box() -> StyleBoxFlat:
 # A coloured fill (HOT, the kill green/red) already clears 3:1 on its own and needs no border.
 static func button_states(fill := INK_3, hover := INK_4, _text_ink := TEXT, outline := Color.TRANSPARENT) -> Dictionary:
 	var neutral := fill.get_luminance() < 0.06 and outline.a == 0.0 and fill != HOT
-	var edge := outline if outline.a > 0.0 else (EDGE if neutral else Color.TRANSPARENT)
+	var edge := outline if outline.a > 0.0 else (CONTROL_LINE if neutral else Color.TRANSPARENT)
 	var hover_edge := EDGE_HI if neutral and outline.a == 0.0 else outline
 	return {
 		"normal": box(fill, R_CTL, 14, 9, edge),
@@ -215,7 +217,7 @@ static func build(font_size := FONT_UI) -> Theme:
 	_style_button_type(t, "KilledButton", button_states(KILL_LAMP, KILL_LAMP.lightened(0.1)), FLASH, FLASH)
 
 	# fields (and the one inside a spin box): an ink-2 well with a boundary you can see, and the focus ring grammar
-	t.set_stylebox("normal", "LineEdit", box(INK_2, R_CTL, 11, 9, EDGE))
+	t.set_stylebox("normal", "LineEdit", box(INK_2, R_CTL, 11, 9, CONTROL_LINE))
 	t.set_stylebox("focus", "LineEdit", box(INK_2, R_CTL, 11, 9, FLASH))
 	t.set_stylebox("read_only", "LineEdit", box(INK_1, R_CTL, 11, 9, LINE))
 	t.set_color("font_color", "LineEdit", TEXT)
@@ -314,14 +316,19 @@ static func build(font_size := FONT_UI) -> Theme:
 	t.set_stylebox("fill", "ProgressBar", fill)
 	t.set_constant("outline_size", "ProgressBar", 0)
 
-	# thin scroll bars
-	var scroll := StyleBoxFlat.new()
-	scroll.bg_color = Color.TRANSPARENT
+	# Keep the track quiet and give the thumb a slim, rounded profile.
+	var scroll := box(Color.TRANSPARENT, 4, 4, 4)
 	for type in ["VScrollBar", "HScrollBar"]:
 		t.set_stylebox("scroll", type, scroll)
-		t.set_stylebox("grabber", type, _grabber(EDGE)) # F29: the scroll affordance you can actually see
+		t.set_stylebox("grabber", type, _grabber(SCROLL_THUMB))
 		t.set_stylebox("grabber_highlight", type, _grabber(EDGE_HI))
 		t.set_stylebox("grabber_pressed", type, _grabber(HOT))
+
+	# Match both slider orientations to the orange progress treatment.
+	for type in ["HSlider", "VSlider"]:
+		t.set_stylebox("slider", type, box(INK_3, 4, 3, 3))
+		t.set_stylebox("grabber_area", type, box(HOT, 4, 3, 3))
+		t.set_stylebox("grabber_area_highlight", type, box(HOT_HI, 4, 3, 3))
 
 	var sep := StyleBoxFlat.new()
 	sep.bg_color = LINE
@@ -407,6 +414,8 @@ static func _grabber(c: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = c
 	s.set_corner_radius_all(4)
-	s.content_margin_left = 2
-	s.content_margin_right = 2
+	s.content_margin_left = 4
+	s.content_margin_right = 4
+	s.content_margin_top = 4
+	s.content_margin_bottom = 4
 	return s

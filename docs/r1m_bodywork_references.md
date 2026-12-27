@@ -42,6 +42,7 @@ Yves accepted the photo-based widths on 2026-12-27, including the side covers at
 
 - The screen's curvature, the section shapes of seat and tail, the belly below the fork legs and the carbon weave size are read by eye. No dimensioned drawing or scan was found.
 - The carrier arms follow gallery-10 in layout only. Their thickness, the spacers behind the wing and lower panel, and the belly's brackets to the oil pan are estimates.
+- The black panel inside the nose, beside the forks, stands 145 mm out (ESTIMATE). It was drawn at 175 mm and over the fork leg until 2026-12-27; the side photo shows the leg and the lever in front of it, so it now ends at the leg's front edge. At rest it clears the bars, levers, cables and master cylinder by 7 mm or more. Bars turned: not checked.
 - The right side mirrors the left; no square-on photo of the right side was used.
 - Logos are simple strokes and the game's own Barlow font, not Yamaha artwork. The Ohlins decal is left out.
 - Not modelled yet, though the photos show them: dashboard, tank louvres, pillion pegs and their brackets.

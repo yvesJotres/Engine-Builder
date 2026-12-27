@@ -197,5 +197,6 @@ static func _material(color: Color, roughness: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = roughness
-	material.metallic = 0.6
+	material.metallic = 0.84
+	preload("res://scripts/model/wear.gd").apply(material, "steel")
 	return material

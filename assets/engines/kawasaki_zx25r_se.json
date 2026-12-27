@@ -1,5 +1,40 @@
 {
   "display_name": "Kawasaki ZX-25R SE (2020)",
+  "oe_parts": {
+    "inline_crank_direction": 1,
+    "bodywork_model": "side_ram_air_fairing",
+    "bodywork_special_edition": true,
+    "swingarm_model": "braced_double_sided",
+    "air_cleaner": "side_elbow",
+    "ram_duct_sides": [
+      1
+    ],
+    "seat": {
+      "style": "sport",
+      "height_mm": 785
+    },
+    "ecu_mount": "air_cleaner",
+    "trigger_teeth": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0
+    ]
+  },
   "geometry": {
     "final_drive_chain_size": 520,
     "front_sprocket_teeth": 14,
@@ -23,8 +58,19 @@
     "cylinders": 4,
     "throttle_count": 4,
     "throttle_bore_mm": 30.0,
+    "intake_stock_only": true,
     "ram_air_recovery": 0.66,
     "individual_throttles": true,
+    "wall_heat_capacity_j_k": 4500.0,
+    "coolant_heat_capacity_j_k": 3000.0,
+    "wall_coolant_conductance_w_k": 178.0,
+    "radiator_core_mm": [181.0, 154.0, 22.0],
+    "coolant_flow_lpm": 53.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 2300.0,
+    "oil_cooler_conductance_w_k": 12.0,
+    "oil_coolant_conductance_w_k": 60.0,
     "displacement_cc": 249.6,
     "bore_mm": 50.0,
     "stroke_mm": 31.8,

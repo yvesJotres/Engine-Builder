@@ -18,7 +18,8 @@ func check(ok: bool, msg: String) -> void:
 
 func _init() -> void:
 	await process_frame
-	for id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4", "honda_cbr250rr", "yamaha_yzf_r1m", "kawasaki_ninja_300", "kawasaki_h2r"]:
+	for id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4", "honda_cbr250rr", "yamaha_yzf_r1m",
+			"kawasaki_ninja_300", "kawasaki_h2r", "kawasaki_zx25r", "kawasaki_zx25r_se"]:
 		var spec := EngineSpec.new()
 		for key in Presets.PRESETS[id].keys():
 			spec.set(key, Presets.PRESETS[id][key])

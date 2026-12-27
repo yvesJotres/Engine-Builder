@@ -45,6 +45,13 @@ func _init() -> void:
 		root.add_child(car)
 		car.build(spec, Ground.Y, engine)
 		var layout := ExhaustLayout.build(spec, engine.exhaust_ports(), engine.crank_position(), Ground.Y, car.rear_axle, engine.exhaust_port_directions(), 0.0, car)
+		_check_exhaust_joints(id, spec, car, layout)
+		var flow := ExhaustClearance.flow_report(layout)
+		check(flow.tangles.is_empty(), "%s: exhaust pipes do not intersect (%s)" % [id, flow.tangles])
+		var without_cat := spec.duplicate() as EngineSpec
+		without_cat.catalytic_converter = false
+		var deleted := CarExhaust.build(without_cat, engine.exhaust_ports(), engine.exhaust_port_directions(), car)
+		_check_exhaust_joints(id + " catalyst delete", without_cat, car, deleted)
 		var exhaust := Exhaust.new()
 		root.add_child(exhaust)
 		exhaust.build(layout, null)
@@ -192,3 +199,27 @@ func _init() -> void:
 	check(tested > 0, "no car preset was tested")
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS") + " (%d cars)" % tested)
 	quit(1 if _fails > 0 else 0)
+
+
+func _check_exhaust_joints(id: String, spec: EngineSpec, car: CarModel, layout: ExhaustLayout) -> void:
+	var inv := car.global_transform.affine_inverse()
+	var bumper := (car.rear_axle.z + car.front_axle.z - spec.vehicle_length_mm * Units.MM_TO_SCENE) * 0.5
+	var outlets: Array[Vector3] = []
+	for pipe in layout.pipes:
+		for feeder in pipe.feeders:
+			var end: Vector3 = layout.pipes[feeder].pts[-1]
+			var gap := pipe.pts[0].distance_to(end)
+			if pipe.kind == "tail":
+				# The visible tip starts inside the muffler's outlet.
+				check(gap <= ExhaustLayout.TAIL_RECESS + 0.001, "%s: tailpipe seats in its muffler" % id)
+			else:
+				check(gap < 0.001, "%s: %s meets its feeder at the same station (gap %.3f)" % [id, pipe.name, gap])
+		if pipe.kind == "tail":
+			var tip: Vector3 = inv * pipe.pts[-1]
+			outlets.append(tip)
+			check(absf(tip.z - bumper) < 0.05, "%s: tailpipe ends at the rear body plane (%.3f)" % [id, tip.z - bumper])
+	check(not outlets.is_empty(), "%s: at least one outlet" % id)
+	if id.begins_with("porsche_911_gt3_rs"):
+		check(outlets.size() == 2, "%s: two central outlets" % id)
+		for tip in outlets:
+			check(absf(tip.x) < spec.vehicle_width_mm * Units.MM_TO_SCENE * 0.05, "%s: outlet is near the centreline" % id)

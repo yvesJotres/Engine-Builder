@@ -1,0 +1,7 @@
+{
+  "name": "Chambered",
+  "model": "chambered",
+  "order": 3,
+  "length_mm": 320,
+  "radius_mm": 60
+}

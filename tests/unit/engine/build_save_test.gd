@@ -19,7 +19,9 @@ func _init() -> void:
 	for key in ["qs_enabled", "launch_control", "qs_down"]:
 		panel._controls[key].select(0 if key == "qs_down" else 1)
 	panel._controls["qs_min_rpm"].value = 6000.0
-	panel._save_build()
+	panel._controls["runner_bore_mm"].value = 38.0
+	panel._controls["throttle_bore_mm"].value = 46.0
+	PanelBuilds.write_build(panel, "Test build")
 	for key in ["qs_enabled", "launch_control", "qs_down"]:
 		panel._controls[key].select(1 if key == "qs_down" else 0)
 	panel._controls["qs_min_rpm"].value = 2000.0
@@ -36,7 +38,18 @@ func _init() -> void:
 	var ok := is_equal_approx(spec.bore_mm, 65.0) and is_equal_approx(spec.compression_ratio, 12.3)
 	ok = ok and is_equal_approx(spec.max_boost_ratio, 1.37) and is_equal_approx(spec.compressor_battery_wh, 55.0)
 	ok = ok and spec.vehicle_type == "car" and is_equal_approx(spec.wheelbase_mm, 2500.0)
-	ok = ok and is_equal_approx(spec.runner_bore_mm, 41.0)
+	ok = ok and is_equal_approx(spec.runner_bore_mm, 38.0) and is_equal_approx(spec.throttle_bore_mm, 46.0)
+	var old_build := ConfigFile.new()
+	ok = (old_build.load(panel.builds_path) == OK) and ok
+	var old_controls: Dictionary = old_build.get_value("Test build", "controls", {})
+	old_controls.erase("runner_bore_mm")
+	old_controls.erase("throttle_bore_mm")
+	old_controls["intake_display"] = "Stock"
+	old_build.set_value("Test build", "controls", old_controls)
+	ok = (old_build.save(panel.builds_path) == OK) and ok
+	panel._load_build()
+	panel.apply_to(spec)
+	ok = ok and is_equal_approx(spec.runner_bore_mm, 41.0) and spec.intake_display == "stock"
 	ok = ok and spec.flywheel_width_mm == 45.0 and spec.flywheel_holes == 7.0
 	ok = ok and spec.wall_heat_capacity_j_k == 1000.0 and spec.coolant_heat_capacity_j_k == 2000.0
 	ok = ok and spec.wall_coolant_conductance_w_k == 100.0 and spec.radiator_conductance_w_k == 10.0

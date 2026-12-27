@@ -36,6 +36,7 @@ func _ready() -> void:
 	shell.mesh = _tank_mesh()
 	var paint := _mat(Color(0.52, 0.1, 0.11), 0.36, false)
 	paint.metallic = 0.15
+	preload("res://scripts/model/wear.gd").apply(paint, "paint")
 	shell.material_override = paint
 	add_child(shell)
 
@@ -100,7 +101,10 @@ func set_shell_scene(scene: PackedScene) -> bool:
 	if scene == _shell_scene and (scene == null or is_instance_valid(_authored_shell)):
 		return scene != null
 	if is_instance_valid(_authored_shell):
-		_authored_shell.free()
+		# Detach immediately, but let the renderer finish the current frame
+		# before releasing the imported surface materials.
+		remove_child(_authored_shell)
+		_authored_shell.queue_free()
 	_authored_shell = null
 	_shell_scene = null
 	var shell := get_node_or_null("TankShell") as Node3D
@@ -159,13 +163,15 @@ func _loft(rings: Array[PackedVector3Array]) -> ArrayMesh:
 # ZX-25R tank: flat topped hump, knee recess behind, arched underneath over the air cleaner and ECU, pump in its floor.
 # keep_out is their box in the tank's parent space; empty restores the plain tank. Call after place(). Proportions are
 # read off photos and the OEM Fuel Tank diagram (docs/fuel_system_references.md), not measured.
-func fit_zx25r(keep_out: AABB) -> void:
+func fit_zx25r(keep_out: AABB, reference_profile := false) -> void:
 	var shell := get_node("TankShell") as MeshInstance3D
 	var outlet := get_node("TankOutlet") as Node3D
 	if is_instance_valid(_pump):
 		_pump.free()
 	_underside = []
 	var cap_y := size.y * 0.42
+	var cap_z := size.z * 0.06
+	var cap_ring := 9
 	if keep_out.size == Vector3.ZERO:
 		shell.mesh = _tank_mesh()
 		outlet.visible = true
@@ -178,6 +184,16 @@ func fit_zx25r(keep_out: AABB) -> void:
 		var box := AABB((keep_out.position - position) / k, keep_out.size / k)
 		# z, half width, top, bottom, all as shares of the tank's size, rear to front
 		var sections := [[-0.5, 0.30, 0.08, -0.32], [-0.36, 0.62, 0.24, -0.46], [-0.17, 0.64, 0.40, -0.46], [0.06, 0.95, 0.52, -0.42], [0.28, 1.0, 0.46, -0.30], [0.5, 0.45, 0.18, -0.10]]
+		if reference_profile:
+			# Crown heights are read from the 2020 KRT side profile. Shoulder widths
+			# are estimates. The lower shell and fuel hardware still clear the intake.
+			var crown_mm := [785.0, 879.0, 976.0, 966.0, 929.0, 865.0]
+			var width := [0.73, 0.93, 1.21, 1.37, 1.18, 0.57]
+			for i in sections.size():
+				sections[i][1] = width[i]
+				sections[i][2] = (Ground.Y + crown_mm[i] * Units.MM_TO_SCENE - position.y) / (k * size.y)
+			cap_ring = 6
+			cap_z = size.z * sections[2][0]
 		var rings: Array[PackedVector3Array] = []
 		var smooth: Array = [] # three rings a bay, curved through the sections
 		for i in sections.size() - 1:
@@ -206,7 +222,7 @@ func fit_zx25r(keep_out: AABB) -> void:
 					(top + bottom) * 0.5 + signf(sin(a)) * pow(absf(sin(a)), 0.7) * (top - bottom) * 0.5, z))
 			rings.append(ring)
 		shell.mesh = _loft(rings)
-		cap_y = maxf(sections[9][2] * size.y, _underside[9][1] + 0.3) + 0.01
+		cap_y = maxf(sections[cap_ring][2] * size.y, _underside[cap_ring][1] + 0.3) + 0.01
 		outlet.visible = false
 		_gauge_x = -size.x * 0.33 # against the knee recess, where the tank is shallow
 		_gauge_scale = 0.5
@@ -215,7 +231,7 @@ func fit_zx25r(keep_out: AABB) -> void:
 		_bottom = _underside[6][1] + 0.05 # the gauge stays above the raised floor
 	_gauge.scale.y = _gauge_scale
 	_gauge.position = Vector3(_gauge_x, _bottom + size.y * 0.15 * _gauge_scale, -size.z * 0.2)
-	_move_cap(Vector3(0, cap_y, size.z * 0.06), 1.0, 0.0)
+	_move_cap(Vector3(0, cap_y, cap_z), 1.0, 0.0)
 
 
 # The filler cap with its bolts.

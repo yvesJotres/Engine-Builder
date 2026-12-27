@@ -1,56 +1,35 @@
 class_name ExhaustHeat
 extends RefCounted
 
-# How hot an exhaust wall gets, and whether it glows. The gas temperature comes from the simulation; the WALL follows it
-# with a lag and sits below it at steady state, because the pipe loses heat to the air as fast as the gas gives it up.
-# A wall only glows once it is past a threshold that depends on WHAT IT IS MADE OF: dull red is around 480 C on plain
-# steel, 620 C on stainless - low emissivity, so the same visible glow needs more heat in it - and later still on chrome
-# trim. The numbers are estimates, stated here so they can be corrected against a real pipe: the model is a first-order
-# lag per part, not a heat-transfer solve.
+# First-order wall model. Thermal response and effective visible emissivity
+# are estimates for exhaust finishes, not measured properties of each preset.
 const AMBIENT_C := 20.0
+const VISIBLE_ONSET_C := 550.0
 const MATERIALS := {
-	# onset_c: where the metal is visibly glowing. full_c: bright orange. lag_s: how fast that part heats.
-	# ratio: the wall's steady temperature as a fraction of the gas's.
-	"steel": {"onset_c": 480.0, "full_c": 900.0, "lag_s": 6.0, "ratio": 0.82},
-	"stainless": {"onset_c": 620.0, "full_c": 1000.0, "lag_s": 9.0, "ratio": 0.80},
-	"titanium": {"onset_c": 700.0, "full_c": 1080.0, "lag_s": 5.0, "ratio": 0.78},
-	"chrome": {"onset_c": 760.0, "full_c": 1100.0, "lag_s": 10.0, "ratio": 0.76},
+	"steel": {"emissivity": 0.65, "lag_s": 12.0, "ratio": 0.84},
+	"stainless": {"emissivity": 0.32, "lag_s": 14.0, "ratio": 0.84},
+	"titanium": {"emissivity": 0.28, "lag_s": 10.0, "ratio": 0.85},
+	"shielded": {"emissivity": 0.0, "lag_s": 28.0, "ratio": 0.35},
 }
 
-var material := "steel"
 var wall_c := AMBIENT_C
+var emissivity: float
+var _lag_s: float
+var _ratio: float
 
 
 func _init(material_name := "steel") -> void:
-	material = material_name if MATERIALS.has(material_name) else "steel"
+	var profile: Dictionary = MATERIALS.get(material_name, MATERIALS["shielded"])
+	emissivity = profile.emissivity
+	_lag_s = profile.lag_s
+	_ratio = profile.ratio
 
 
-static func material_of(name: String) -> Dictionary:
-	return MATERIALS.get(name, MATERIALS["steel"])
+func step(gas_c: float, delta: float, coupling := 1.0, ambient_c := AMBIENT_C, exchange_scale := 1.0) -> void:
+	var target := ambient_c + maxf(gas_c - ambient_c, 0.0) * _ratio * coupling
+	wall_c = lerpf(wall_c, target, 1.0 - exp(-maxf(delta, 0.0) * exchange_scale / _lag_s))
 
 
-# One step toward the steady wall temperature the gas would hold this part at.
-func step(gas_c: float, delta: float) -> void:
-	var m := material_of(material)
-	var target: float = AMBIENT_C + maxf(gas_c - AMBIENT_C, 0.0) * float(m.ratio)
-	wall_c += (target - wall_c) * (1.0 - exp(-maxf(delta, 0.0) / float(m.lag_s)))
-
-
-# 0 below the material's threshold and 1 at full heat; the strength and colour to add to the metal.
-func glow() -> Dictionary:
-	var m := material_of(material)
-	var onset: float = m.onset_c
-	if wall_c <= onset:
-		return {"strength": 0.0, "colour": Color(0.0, 0.0, 0.0)}
-	var s := clampf((wall_c - onset) / (float(m.full_c) - onset), 0.0, 1.0)
-	return {"strength": s, "colour": glow_colour(s)}
-
-
-# Blackbody through the visible range a pipe actually shows: dull red, cherry, orange, then pale orange.
-static func glow_colour(s: float) -> Color:
-	s = clampf(s, 0.0, 1.0)
-	if s < 0.35:
-		return Color(1.0, 0.10, 0.02).lerp(Color(1.0, 0.28, 0.05), s / 0.35)
-	if s < 0.7:
-		return Color(1.0, 0.28, 0.05).lerp(Color(1.0, 0.50, 0.12), (s - 0.35) / 0.35)
-	return Color(1.0, 0.50, 0.12).lerp(Color(1.0, 0.78, 0.40), (s - 0.7) / 0.3)
+func glow_strength() -> float:
+	# Keep the visibility curve in sync with exhaust_incandescence.gdshader.
+	return emissivity * smoothstep(VISIBLE_ONSET_C, 650.0, wall_c) * exp(22135.0 * (1.0 / 1273.15 - 1.0 / (clampf(wall_c, VISIBLE_ONSET_C, 1100.0) + 273.15)))

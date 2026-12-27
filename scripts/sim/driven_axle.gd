@@ -81,7 +81,9 @@ func advance(dt: float, speed: float, axle_torque: float) -> float:
 		var cap: float = Wheel.TYRE_MU_PEAK * (grip[0] * load_n[0] + grip[1] * load_n[1])
 		var demand: float = axle_torque / r
 		var s: float = slip(omega[0], speed, r)
-		if (stuck[0] and absf(demand) <= cap) or (absf(s) < KAPPA_STICK and absf(demand) <= cap):
+		var sync := 0.0 if stuck[0] else _sync_force(dt, speed, omega[0], 2.0 * inertia_kgm2)
+		if (stuck[0] or absf(s) < KAPPA_STICK) and absf(demand + sync) <= cap:
+			demand += sync
 			stuck = [true, true]
 			omega = [speed / r, speed / r]
 			force_each = [demand * grip[0] * load_n[0] / maxf(grip[0] * load_n[0] + grip[1] * load_n[1], 1e-9), demand * grip[1] * load_n[1] / maxf(grip[0] * load_n[0] + grip[1] * load_n[1], 1e-9)]
@@ -97,7 +99,9 @@ func advance(dt: float, speed: float, axle_torque: float) -> float:
 		var cap: float = Wheel.TYRE_MU_PEAK * grip[i] * load_n[i]
 		var demand: float = t / r
 		var s: float = slip(omega[i], speed, r)
-		if (stuck[i] and absf(demand) <= cap) or (not stuck[i] and absf(s) < KAPPA_STICK and absf(demand) <= cap):
+		var sync := 0.0 if stuck[i] else _sync_force(dt, speed, omega[i], inertia_kgm2)
+		if (stuck[i] or absf(s) < KAPPA_STICK) and absf(demand + sync) <= cap:
+			demand += sync
 			stuck[i] = true
 			omega[i] = speed / r
 			force_each[i] = demand
@@ -109,6 +113,15 @@ func advance(dt: float, speed: float, axle_torque: float) -> float:
 			force_each[i] = f
 			force += f
 	return force
+
+
+# A wheel that grips again is still turning a little off the road speed. That momentum goes into the vehicle (or comes
+# out of it) through the tyre; dropping it lost a single cylinder's firing pulses. N, held for this one step.
+func _sync_force(dt: float, speed: float, wheel_omega: float, inertia: float) -> float:
+	if not Wheel.pacejka_enabled():
+		return 0.0 # the legacy curve stays bit-identical to its captured trace
+	var r := maxf(radius_m, 1e-6)
+	return inertia * (wheel_omega - speed / r) / (r * maxf(dt, 1e-6))
 
 
 # At a crawl the tyre is far stiffer than a physics step can follow (its slip is taken against almost no speed), and the

@@ -156,13 +156,40 @@ Read from the photos (mm, side view only):
 | Footrest | 189 mm behind and 26 mm below the swingarm pivot; the two side photos agree within 1.7 mm on the hanger bolts |
 | Master cylinder | upright on the inside of the right footrest hanger, pushed from below by the pedal |
 | Reservoir | 36 mm across, 105 mm behind and 139 to 188 mm above the pivot, on a strap from the back of the frame |
+| Reservoir across the bike (2020 R1M from above, `dm_2020_r1m_05-4318.jpg`) | MEASURED: cap centre 100 px from the middle, about 140 mm; strap's frame bolt about 122 to 126 px, 171 to 176 mm. Scale 1.40 mm/px, taken between 1.353 at the bars and 1.43 at the pegs; good to about 5 mm. The cap then reads 41 mm across against 38 drawn. That 2020 shares the part with 2015 is assumed; `mcn_2015_EU_MS1RB_DET_005_03.jpg` shows the same layout on a 2015 bike |
 | Caliper hose | from the union forward over the arm's top edge, held by clips, then down behind the frame |
 
-Estimates (no source): the 220 mm diameter itself (the bike's listed size, not confirmed on an OEM page), everything across the bike (the disc stands 16 mm further in than on the other bikes so that the bracket fits between disc and arm; hanger, master, reservoir and strap positions), inner half of the caliper, hidden pad ends, 48 ABS slots, 1.5 mm washer under the union, the pedal's pivot (hidden; put on the footrest's axis), the ABS unit's place and stays, and the front lines' route along the inside of the right spar.
+ESTIMATE: how far the strap leans in at the cup (148 mm at its upper bolt). Not built: the small bright plate that lies over the front of the cap in both photos; how it is fixed could not be seen.
 
-The caliper hose leaves the union about 4 mm higher than in the photo, because the photo does not show how it passes the caliper body.
+Estimates (no source): the 220 mm diameter itself (the bike's listed size, not confirmed on an OEM page), everything across the bike (the disc stands 16 mm further in than on the other bikes so that the bracket fits between disc and arm; hanger and master positions), inner half of the caliper, hidden pad ends, 48 ABS slots, 1.5 mm washer under the union, the pedal's pivot (hidden; put on the footrest's axis), the ABS unit's place and stays, and the front lines' route along the inside of the right spar.
 
-Not built: the silencer's stay on the right hanger. The shift pedal keeps its old place; in the photo its pivot is 59 mm ahead of and 140 mm below the swingarm pivot.
+### Brake line routes (2026-12-27)
+
+| Item | Value | Label |
+|---|---|---|
+| Tightest bend allowed | 38 mm radius for the 10.2 mm hose, [Semperit FBH](https://hoses.semperitgroup.com/products/industrial-hoses/vehicle/fbh) | SOURCED, weakly: read from a search summary, the page itself gave a 404. Generic hose, not Yamaha's |
+| Front hose, behind and above the front axle | 202 / 261, 186 / 175 (at its holder), 161 / 81 mm (caliper) | SOURCED: Cycle World gallery 08, 1.301 mm/px, photo turned back 2.39 degrees |
+| Hose holder | grey bracket on the caliper's upper bolt, so it moves with the wheel | SOURCED for the right side (same photo); its width and thickness, and the same bracket on the left, are ESTIMATE |
+| Route along the spar, spar clips, ABS unit's place and ports | fitted around the drawn parts | ESTIMATE. ManualsLib's R1 routing pages (1904845, pages 81, 83, 85) refused access |
+| Right to left caliper hose | behind the fork legs, clipped to the middle of the mudguard | ESTIMATE |
+| Front feed's banjo | neck angled 45 degrees down and back under the radial master (`parts/cockpit_r1m.gd`) | ESTIMATE. That the hose comes up from below is noted in that file without its photo |
+| Steering lock used in the check | 25 degrees each way | ESTIMATE, no Yamaha figure found |
+
+The caliper end of the rear hose is lifted to clear the caliper body, which the photo does not show. The feed is held by the rear spar clip only: the front clip would take away the slack it needs at left lock.
+
+Measured in the running game, bodywork on:
+
+| Line | Tightest bend | Nearest part | Nearest other line |
+|---|---|---|---|
+| Front feed | 43 mm | 4.4 mm | 3.5 mm |
+| Front hose | 42 mm | 2.7 mm | 2.9 mm |
+| Right to left caliper | 53 mm | 3.7 mm | 2.9 mm |
+| Rear hose | 43 mm | 3.2 mm | clear |
+| Rear feed | 42 mm | 5.0 mm | clear |
+
+Bars and fork (geometry only, the game's front end does neither): the part of the front hoses that moves with the wheel stays 3.7 mm or more off the fixed parts up to 25 degrees each way and 120 mm of fork travel, tightest at full right lock with the fork bottomed (radiator core). The front hose has 803 mm between spar clip and holder and needs at most 518. The feed has 683 mm to its clip and needs 650 at 25 degrees left, in a straight line. Not checked: how the free hose hangs as it moves, and the rear hose through the swingarm's travel.
+
+The foot controls are in the next section.
 
 Checks: `tests/unit/drivetrain/rear_r1m_test.gd`; overlays with `tools/diagnostics/overlay_r1m_photo.gd` (views `rear` and `disc`), renders with `tools/diagnostics/render_r1m_rear.gd`.
 

@@ -69,7 +69,7 @@ func _init() -> void:
 				"%s: the collector (%.1f mm) should be bigger than the primary (%.1f mm)" % [id, collector.radii[0] * 200.0, od])
 		if tail != null:
 			var tail_od: float = tail.radii[0] * 200.0
-			check(tail_od >= 28.0 and tail_od <= 60.0, "%s: tailpipe %.1f mm is outside 28-60 mm" % [id, tail_od])
+			check(tail_od >= 25.0 and tail_od <= 60.0, "%s: tailpipe %.1f mm is outside 25-60 mm" % [id, tail_od]) # the MT-07 stock outlet is 1 in, docs/exhaust_references.md
 		print("%-24s bore %5.1f  primary %5.1f mm (%.2f bore)  collector %5.1f  tail %5.1f" % [
 			id, bore, od, od / maxf(bore, 1.0), (collector.radii[0] * 200.0) if collector != null else 0.0,
 			(tail.radii[0] * 200.0) if tail != null else 0.0])

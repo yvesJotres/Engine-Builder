@@ -5,6 +5,7 @@ extends RefCounted
 # The intake drawing: throttle bodies with their plates, velocity stacks, the fuel rail, the two-stroke carburettor and
 # reed block, and the airbox. Builds into an EngineModel, which keeps the state the physics and the tank read.
 
+const HeadR1M := preload("res://scripts/model/engine/head_r1m.gd")
 const MM := Units.MM_TO_SCENE
 
 const STOCK_STACK_LENGTH := 0.35 # scene units, 35 mm stock stack between each throttle body and the airbox; the aftermarket stack length is set in the panel
@@ -44,8 +45,13 @@ static func build_runner(model: EngineModel, bank: Node3D, x: float, bore: float
 	var side := signf(inboard) if absf(inboard) > 0.001 else -1.0
 	var port := Vector3(x, deck + head_h * 0.5, side * model.head_half_depth(bore))
 	var dir := Vector3(RUNNER_DIR.x, RUNNER_DIR.y, absf(RUNNER_DIR.z) * side).normalized()
+	var port_dir := Vector3(0.0, 0.0, side)
+	if HeadR1M.fits(model): # a down-draught port, its flange leaning back
+		port = HeadR1M.intake_port(x, deck)
+		port_dir = HeadR1M.intake_direction(false)
+		dir = HeadR1M.intake_direction(true)
 	# the throttle body bolts to the head, as on a real bike; the long intake manifold runs from it back to the airbox
-	var stub_end := port + Vector3(0.0, 0.0, side * 0.10)
+	var stub_end := port + port_dir * 0.10
 	var at := stub_end + dir * HEAD_TO_THROTTLE
 	var intake_mark := bank.get_child_count()
 	var joint_end := at - dir * body_length * 0.5
@@ -57,18 +63,22 @@ static func build_runner(model: EngineModel, bank: Node3D, x: float, bore: float
 		_open_joint(bank, stub_end, joint_end, runner_r, alu, throttle_r + 0.04).name = "IntakeBendJoint%d" % index
 	var rubber := EngineModel._mat(Color(0.06, 0.06, 0.07), 0.8)
 	var body_end := at + dir * body_length * 0.5
-	var stack_length := model._spec.velocity_stack_length_mm * MM if model._spec.intake_display == "velocity_stack" else STOCK_STACK_LENGTH
+	var open_stacks := model._spec.resolved_intake_display() == "velocity_stack"
+	var stack_length := maxf(1.0, model._spec.velocity_stack_length_mm) * MM if open_stacks else STOCK_STACK_LENGTH
 	var drawn := model._spec.runner_length_m * Units.M_TO_SCENE
 	if EngineModel.AirCleaner.has(model._preset_id):
 		drawn = minf(drawn, DRAWN_INTAKE_MAX) # the tuned length runs on inside the head and air box, so it is not drawn as pipe
-	var manifold_end := at + dir * (drawn + stack_length)
-	var manifold_start := manifold_end - dir * stack_length
+	var manifold_start := at + dir * drawn
+	if open_stacks:
+		# The stack must sit beyond the throttle outlet, even with a short tuned runner.
+		manifold_start = body_end + dir * maxf(drawn - body_length * 0.5, OPEN_TUBE_WALL)
+	var manifold_end := manifold_start + dir * stack_length
 	if _has_side_cleaner(model): # both manifolds meet in the valley and turn out to the right; the physics runner length is not drawn
 		var mid: Vector3 = xf * at
 		manifold_start = xf.affine_inverse() * Vector3(mid.x, mid.y, 0.0)
 		manifold_end = xf.affine_inverse() * Vector3(CLEANER_X, mid.y, 0.0)
 	_open_joint(bank, body_end, manifold_start, throttle_r + 0.04, rubber).name = "IntakeManifold%d" % index
-	var stack_material := alu if model._spec.intake_display == "velocity_stack" else rubber
+	var stack_material := alu if open_stacks else rubber
 	_open_joint(bank, manifold_start, manifold_end, throttle_r + 0.04, stack_material, throttle_r * STACK_FLARE).name = "IntakeStack%d" % index
 	var stack_end := manifold_end
 	model._intake_mouths.append(xf * stack_end)
@@ -229,7 +239,7 @@ static func build_side_cleaner(model: EngineModel, steel: Material) -> void:
 
 
 static func _has_side_cleaner(model: EngineModel) -> bool:
-	return model._spec.intake_display == "side_cleaner" and model._spec.layout == "V" and model._spec.cylinders == 2
+	return model._spec.resolved_intake_display() == "side_cleaner"
 
 
 # A tube along the node's Y axis with its bore open at both ends, built as a real wall: an outer skin, an inner bore

@@ -2,6 +2,7 @@ class_name EngineSim
 extends RefCounted
 
 const ThermalBalance = preload("res://scripts/sim/thermal_balance.gd")
+const Cooling = preload("res://scripts/sim/cooling.gd")
 const OilPressure = preload("res://scripts/sim/oil_pressure.gd")
 
 # Whole-bike physics with no scene nodes, so tests can run it directly.
@@ -15,6 +16,7 @@ const BALANCER_FRICTION := 0.005 # NÂ·m, balancer shaft bearings and gear, est
 const FRICTION_PER_CYLINDER := 0.1 # NÂ·m per cylinder at a 57.3 mm bore (the CBR150R), piston rings and bores; estimate, see the friction note in the plan
 const FRICTION_PER_RPM := 0.00012 # NÂ·m per rpm, bearings and oil shear: about 1.2 NÂ·m at 7,000 rpm (about 1 bar FMEP for a 150 cc single), estimate
 const SUBSTEPS := 1 # each fixed physics step is taken once
+const MAX_ADVANCE_DT := 0.005 # s, ESTIMATE: a longer physics step is split. At 25 ms the ECU acts so late that a light crank dies after a blip (ZX-25R SE)
 var physics_dt := 1.0 / 1200.0 # s per physics step, set from the pause menu: Fast 1/1200, Normal 1/2400, Accurate 1/3600, Ultra 1/7200, Extreme 1/10800, Insane 1/14400, Ludicrous 1/28800
 const MAX_FRAME_TIME := 0.1 # s, the most real time one frame may add; a hitch must not make the sim run in fast-forward
 var _accumulator := 0.0 # real time not yet simulated, s
@@ -45,21 +47,25 @@ const CLUTCH_RELEASE_TIME := 0.05 # s, pulling the clutch in is fast
 const CLUTCH_LEVER_TIME := 0.03 # s, the plates follow the lever with only this much lag
 const CLUTCH_BITE_START := 0.5 # lever pull where the plates start to slip, estimate: the friction zone begins here
 const CLUTCH_BITE_END := 0.9 # lever pull where the plates are fully apart, estimate: the friction zone ends here
-const LAUNCH_CLOSE_RATE := 0.30 # per second: the system closes the clutch over about three seconds, a launch, not a drop
-const LAUNCH_CLUTCH_GAIN := 12.0 # per second per unit of relative rpm error: opens the clutch when the engine is dragged down
-const LAUNCH_SAG_TOLERANCE := 0.05 # relative sag below the launch target the clutch may close through without backing off
+const LAUNCH_CLOSE_RATE := 0.60 # per second: the system closes the clutch in about 1.7 s, a launch, not a drop
+const LAUNCH_CLUTCH_GAIN := 18.0 # per second per unit of relative rpm error: opens the clutch when the engine is dragged down
+const LAUNCH_SAG_TOLERANCE := 0.02 # relative sag below the launch target the clutch may close through without backing off
 const DRIVE_EFFICIENCY := 0.93 # crank to rear wheel, one value for every vehicle. The researched chain-driven bike range is 0.85 to 0.92 (docs/engine_physics/10); 0.93 is one point above it. It is kept because it also sets the clutch/driveline coupling, and moving it to 0.92 dropped the Bugatti's measured crank torque 8.7% (838 to 765 NÂ·m) with no evidence that the new figure is right. Per-vehicle efficiency is the fix, not a global number
 const BRAKE_FORCE := 1800.0 # N, both brakes together, estimate (about 0.85 g on 215 kg); the legacy path, see _brake_force
 const BRAKE_APPLY_TIME := 0.2 # s, brake lever pulls on over this time
 const FRONT_STATIC_SHARE := 0.48 # share of the bike's weight on the front wheel at rest (GRAVITY is the 9.81 above)
 const CG_HEIGHT := 0.62 # m, for load transfer under braking
-const TC_SLIP_TARGET := 0.10 # driven-wheel slip traction control holds, just under the tyre's 0.12 peak
-const TC_SLIP_CUT := 0.20 # past this the throttle alone is too slow and the spark is cut too
-const TC_CLOSE_GAIN := 25.0 # throttle closed per second per unit of slip over the target, controller estimate
+const TC_SLIP_TARGET := 0.05 # driven-wheel slip traction control holds once the clutch is home, below the tyre's 0.12 peak
+const TC_SLIP_CUT := 0.08 # past this the throttle alone is too slow and the spark is cut too, once the clutch is home
+const TC_CLOSE_GAIN := 50.0 # throttle closed per second per unit of slip over the target, controller estimate
+# During a launch the clutch is still slipping: keep the original, wider band so traction control does not fight the
+# launch and stall the pull-away.
+const TC_LAUNCH_SLIP_TARGET := 0.10 # original 10% slip target while the clutch is still closing or launch control is active
+const TC_LAUNCH_SLIP_CUT := 0.20 # original spark-cut threshold during the launch
+const TC_LAUNCH_GAIN := 25.0 # original close gain during the launch
 const TC_OPEN_RATE := 1.5 # throttle handed back per second once the wheel grips, controller estimate
 const REAR_BRAKE_SHARE := 0.35 # rear caliper capacity as a share of the front
 # Slipper clutch: reduces clutch capacity during engine braking (negative gearbox load) to prevent rear wheel hop
-const SLIPPER_CLUTCH_RAMP := 0.5 # fraction of capacity retained during engine braking (0.5 = 50% capacity on overrun)
 # Fuel evaporating in the intake cools the air drawn in. Only part of the fuel evaporates before the valve shuts (estimate).
 const CHARGE_EVAP_FRACTION := 0.1 # calibrated so E85 gains about 5% wide-open torque over petrol: its 3% more energy per kg of air plus the cooler charge, the top of the published range
 # Knock: the stock ignition map is safe on any fuel. Advancing it by more than the limit knocks: higher octane and lower compression allow more (estimates).
@@ -99,6 +105,7 @@ var cell_mass_kg := 0.0
 var axle := DrivenAxle.new()
 var surface_grip_left := 1.0
 var surface_grip_right := 1.0
+var rear_pedal := -1.0 # 0..1 where the rear pedal is worked on its own (explore mode); below 0 the one brake works both wheels
 var corner_grip := 1.0 # share of the tyres' grip left for driving and braking while they also corner (friction circle)
 var extra_rolling := 0.0 # rolling resistance coefficient added off the asphalt
 # The chassis pitches on its springs before the load has moved: motorcycle pitch mode is about 3 Hz, ESTIMATE (Cossalter,
@@ -161,6 +168,7 @@ const OilThermal := preload("res://scripts/sim/oil_thermal.gd")
 var _friction_w := 0.0 # W, the friction power of the last step: the heat the oil takes in (oil_thermal.gd)
 var _thermal: RefCounted
 var _thermal_key := ""
+var radiator_fan_on := false
 var _prev_power_mode := "F" # track power mode changes for ECU sync
 var audio_enabled := true # record intake and exhaust samples for the sound
 # Transient fuel: a quick throttle opening richens the mixture, as the accelerator pump does on a carburettor and the
@@ -285,16 +293,18 @@ func step(delta: float, spec: EngineSpec, throttle: float, ignition: bool, start
 			_native_clock = ClassDB.instantiate("EngineSimClock")
 	var fuel_start := fuel.mass_kg
 	var n := 0
+	var parts := maxi(1, ceili(physics_dt / MAX_ADVANCE_DT))
 	if _native_clock != null:
 		_native_clock.configure(physics_dt, MAX_FRAME_TIME)
 		n = int(_native_clock.consume(delta))
 		_accumulator = float(_native_clock.accumulator())
-		for i in n:
-			_advance(physics_dt, spec, throttle, ignition, starter_held, clutch_held, brake_held, lambda)
+		for i in n * parts:
+			_advance(physics_dt / parts, spec, throttle, ignition, starter_held, clutch_held, brake_held, lambda)
 	else:
 		_accumulator = minf(_accumulator + delta, MAX_FRAME_TIME)
 		while _accumulator >= physics_dt:
-			_advance(physics_dt, spec, throttle, ignition, starter_held, clutch_held, brake_held, lambda)
+			for i in parts:
+				_advance(physics_dt / parts, spec, throttle, ignition, starter_held, clutch_held, brake_held, lambda)
 			_accumulator -= physics_dt
 			n += 1
 	# Fuel is injected once per engine cycle, so one physics step sees either all of it or none. The flow is the fuel used over
@@ -310,7 +320,7 @@ func _update_oil_pressure(spec: EngineSpec) -> void:
 	oil_pressure_result = {}
 	if not spec.oil_pressure_enabled or not is_finite(oil_c) or not is_finite(spec.oil_pump_ratio) or spec.oil_pump_ratio <= 0.0 or not is_finite(spec.oil_viscosity_min_c) or not is_finite(spec.oil_viscosity_max_c) or spec.oil_viscosity_min_c < -273.15 or oil_c < spec.oil_viscosity_min_c or oil_c > spec.oil_viscosity_max_c:
 		return
-	oil_pressure_result = OilPressure.solve(maxf(rpm, 0.0) * spec.oil_pump_ratio, spec.oil_pump_displacement_m3_rev, spec.oil_pump_efficiency, spec.oil_viscosity_pa_s, spec.oil_viscosity_pa_s, spec.oil_gallery_conductance_m3_s_pa, spec.oil_relief_pressure_pa, spec.oil_relief_conductance_m3_s_pa)
+	oil_pressure_result = OilPressure.solve(maxf(rpm, 0.0) * spec.oil_pump_ratio, spec.oil_pump_displacement_m3_rev, spec.oil_pump_efficiency, OilPressure.viscosity_pa_s(oil_c), spec.oil_viscosity_pa_s, spec.oil_gallery_conductance_m3_s_pa, spec.oil_relief_pressure_pa, spec.oil_relief_conductance_m3_s_pa)
 
 
 func _update_controls(delta: float, clutch_held: bool, brake_held: bool) -> void:
@@ -408,7 +418,7 @@ func _sequential_air(spec: EngineSpec, h: float, throttle: float) -> float:
 
 func _advance(delta: float, spec: EngineSpec, throttle: float, ignition: bool, starter_held: bool,
 		clutch_held: bool, brake_held: bool, lambda: float) -> void:
-	var use_airbox := audio_enabled and spec.sound_pressure_playback and spec.stroke_type == "four_stroke"
+	var use_airbox := audio_enabled and spec.sound_pressure_playback and spec.stroke_type == "four_stroke" and spec.resolved_intake_display() == "stock"
 	if use_airbox and _airbox_sound == null:
 		_airbox_sound = AirboxAcoustics.new()
 		_airbox_sound.configure(spec)
@@ -1153,7 +1163,7 @@ func backpressure_pa() -> float:
 # then the charge is ambient, as it was before the charge loop existed; the explicit type also keeps the script compiling against that library.
 func _intake_charge_k() -> float:
 	var charge: float = float(intake.get("charge_temp_k")) if "charge_temp_k" in intake else EngineAir.T0
-	if last_spec != null and last_spec.ram_air_recovery > 0.0:
+	if last_spec != null and last_spec.effective_ram_air_recovery() > 0.0:
 		var v := _ride_speed()
 		charge += v * v / (2.0 * 1005.0) # air brought to rest against the bike warms: T0 = T + v^2 / 2cp
 	return charge
@@ -1167,7 +1177,7 @@ func _ride_speed() -> float:
 # The intake models (script and native) recover a fixed share of 0.5*rho*v^2, so the spec's own share goes in as an equivalent speed.
 # shortcut: needs no native rebuild; give the models a recovery argument when the native library is next rebuilt.
 func _ram_speed() -> float:
-	return 0.0 if last_spec == null else _ride_speed() * sqrt(last_spec.ram_air_recovery / EngineAir.RAM_AIR_RECOVERY)
+	return 0.0 if last_spec == null else _ride_speed() * sqrt(last_spec.effective_ram_air_recovery() / EngineAir.RAM_AIR_RECOVERY)
 
 
 # The share of the valve-side intake pulsation that reaches the intake mouth, where the intake sound is radiated: the open area of the
@@ -1465,6 +1475,7 @@ func _build_cylinders(spec: EngineSpec) -> void:
 	var is_two_stroke := spec.stroke_type == "two_stroke"
 	var key := "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [is_two_stroke, spec.cylinders, spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.twin_pin_deg, spec.crossplane, spec.rod_ratio, spec.header, str(FiringOrders.for_spec(spec)), str([spec.intake_centre_deg, spec.intake_duration_deg, spec.intake_lift_mm, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.exhaust_lift_mm, spec.cam_lobe_profile, spec.intake_lobe_profile, spec.exhaust_lobe_profile, spec.intake_open_ramp_deg, spec.intake_close_ramp_deg, spec.exhaust_open_ramp_deg, spec.exhaust_close_ramp_deg, spec.intake_duration_050_deg, spec.exhaust_duration_050_deg]), str([spec.intake_valve_mm, spec.exhaust_valve_mm, spec.intake_seat_mm, spec.exhaust_seat_mm, spec.runner_length_m, spec.runner_bore_mm, spec.wall_heat_scale, spec.valve_cd])]
 	key += "|%s" % spec.sequential_start
+	key += "|" + spec.layout
 	if key == _cyl_key:
 		return
 	_cyl_key = key
@@ -1509,9 +1520,11 @@ static func coolant_knock_penalty_deg(coolant_temp_c: float) -> float:
 
 # Sets the oil temperature by hand: ambient for a cold start in the game, operating for a dyno pull.
 func set_oil_temperature(temp_c: float, spec: EngineSpec) -> void:
-	if not _fluids_set:
-		coolant_c = spec.coolant_temp_c
-		_fluids_set = true
+	coolant_c = minf(temp_c, spec.coolant_temp_c)
+	_thermal = null # rebuilt from these temperatures
+	_thermal_key = ""
+	radiator_fan_on = false
+	_fluids_set = true
 	oil_c = temp_c
 
 
@@ -1523,7 +1536,12 @@ func _warm_fluids(dt: float, spec: EngineSpec) -> void:
 		_fluids_set = true
 	var burn_w := fuel_flow * 0.001 * fuel.lhv
 	if spec.oil_thermal_enabled():
-		oil_c = OilThermal.step(oil_c, _friction_w, spec.oil_heat_capacity_j_k, spec.oil_cooler_conductance_w_k, spec.ambient_temp_k - 273.15, dt)
+		var oil_g := spec.oil_cooler_conductance_w_k
+		if spec.oil_flow_lpm > 0.0:
+			# 850 kg/m3 and 2000 J/(kg K) for the oil; its film in the cooler is about the flow's own capacity rate over 10 (ESTIMATE)
+			var oil_w_k := spec.oil_flow_lpm / 60000.0 * 850.0 * 2000.0 * clampf(rpm / spec.redline_rpm, 0.0, 1.0)
+			oil_g += Cooling.core_conductance(spec.oil_cooler_core_mm, Cooling.face_speed(_cooling_air_ms(), false), oil_w_k, 0.1 * oil_w_k)
+		oil_c = OilThermal.step(oil_c, _friction_w * (1.0 - Cooling.PISTON_FRICTION_SHARE if _thermal != null else 1.0), spec.oil_heat_capacity_j_k, oil_g, spec.ambient_temp_k - 273.15, dt)
 	else:
 		var oil_gap := maxf(spec.oil_operating_c - oil_c, 0.0)
 		oil_c = minf(oil_c + (oil_gap / 80.0 + (burn_w * 0.000015 if oil_gap > 0.0 else 0.0)) * dt, spec.oil_operating_c)
@@ -1555,8 +1573,30 @@ func _prepare_thermal(spec: EngineSpec) -> void:
 func _advance_thermal(dt: float, gas_heat_j: float, spec: EngineSpec) -> void:
 	if _thermal == null:
 		return
-	_thermal.advance(dt, gas_heat_j, spec.wall_coolant_conductance_w_k, spec.radiator_conductance_w_k, spec.ambient_temp_k)
+	if spec.oil_thermal_enabled():
+		gas_heat_j += _friction_w * Cooling.PISTON_FRICTION_SHARE * dt
+	_thermal.advance(dt, gas_heat_j, spec.wall_coolant_conductance_w_k, _radiator_w_k(spec), spec.ambient_temp_k)
+	if spec.oil_coolant_conductance_w_k > 0.0 and spec.oil_thermal_enabled():
+		var oil_j := Cooling.exchange_j(oil_c, spec.oil_heat_capacity_j_k, _thermal.coolant_k - 273.15, spec.coolant_heat_capacity_j_k, spec.oil_coolant_conductance_w_k, dt)
+		oil_c -= oil_j / spec.oil_heat_capacity_j_k
+		_thermal.coolant_k += oil_j / spec.coolant_heat_capacity_j_k
 	coolant_c = _thermal.coolant_k - 273.15
+
+
+# Thermostat, pump and air together: the radiator's conductance this step, W/K.
+func _radiator_w_k(spec: EngineSpec) -> float:
+	if not spec.radiator_sized():
+		return spec.radiator_conductance_w_k
+	radiator_fan_on = coolant_c > float(spec.radiator_fan_c[0 if radiator_fan_on else 1])
+	var opening := clampf(inverse_lerp(float(spec.thermostat_c[0]), float(spec.thermostat_c[1]), coolant_c), 0.0, 1.0)
+	# 1040 kg/m3 and 3600 J/(kg K) for a half glycol mix; a stopped pump still leaves a little thermosiphon flow (ESTIMATE)
+	var water_w_k := spec.coolant_flow_lpm / 60000.0 * 1040.0 * 3600.0 * clampf(rpm / spec.redline_rpm, 0.02, 1.0) * opening
+	return Cooling.core_conductance(spec.radiator_core_mm, Cooling.face_speed(_cooling_air_ms(), radiator_fan_on), water_w_k)
+
+
+# The air meeting the radiator: the ride, or the cell's fan on the dyno.
+func _cooling_air_ms() -> float:
+	return Cooling.CELL_FAN_MS if cell_mass_kg > 0.0 else absf(speed)
 
 
 # How far the ignition can be advanced past the stock map before the engine knocks, degrees.
@@ -1580,7 +1620,7 @@ func clutch_capacity(spec: EngineSpec, drive_load: float = 0.0) -> float:
 	if spec.clutch_capacity_nm > 0.0:
 		base = spec.clutch_capacity_nm
 	if drive_load < 0.0 and spec.slipper_clutch:
-		return base * SLIPPER_CLUTCH_RAMP
+		return base * clampf(spec.slipper_ramp, 0.0, 1.0)
 	return base
 
 
@@ -1714,8 +1754,12 @@ func _update_traction_control(dt: float, spec: EngineSpec, radius: float) -> voi
 	# an engine dragged near idle has no torque to spare: cutting it there stalls the launch
 	if spec.traction_control_enabled and not axle.all_stuck() and rpm > spec.idle_target_rpm * 2.0:
 		slip = DrivenAxle.slip(axle.carrier_omega(), speed, radius)
-	_tc_cut = slip > TC_SLIP_CUT
-	var rate := (TC_SLIP_TARGET - slip) * TC_CLOSE_GAIN if slip > TC_SLIP_TARGET else TC_OPEN_RATE
+	var launching := clutch_engage < 0.98 or ecu.is_launch_active()
+	var target := TC_LAUNCH_SLIP_TARGET if launching else TC_SLIP_TARGET
+	var cut_limit := TC_LAUNCH_SLIP_CUT if launching else TC_SLIP_CUT
+	var gain := TC_LAUNCH_GAIN if launching else TC_CLOSE_GAIN
+	_tc_cut = slip > cut_limit
+	var rate := (target - slip) * gain if slip > target else TC_OPEN_RATE
 	_tc_throttle = clampf(_tc_throttle + rate * dt, 0.0, 1.0)
 
 
@@ -1783,10 +1827,10 @@ func _sync_wheels(spec: EngineSpec) -> void:
 # Retardation from the brakes, N. Returns 0 before touching the wheels when nothing is applied, so an unbraked coast is
 # exactly the arithmetic the simulator did before the wheel model existed (the golden trace depends on it).
 func _brake_force(dt: float, spec: EngineSpec, radius: float) -> float:
-	if brake <= 0.0 and front_wheel.brake_torque <= 0.0 and rear_wheel.brake_torque <= 0.0:
+	if brake <= 0.0 and rear_pedal <= 0.0 and front_wheel.brake_torque <= 0.0 and rear_wheel.brake_torque <= 0.0:
 		return 0.0
 	_sync_wheels(spec)
-	if not _wheels_ready or front_wheel.brake_torque <= 0.0:
+	if not _wheels_ready or (front_wheel.brake_torque <= 0.0 and rear_wheel.brake_torque <= 0.0):
 		# the lever was released since the last step: the wheels were free rolling until now, so put them back in step
 		front_wheel.resync(speed)
 		rear_wheel.resync(speed)
@@ -1800,7 +1844,7 @@ func _brake_force(dt: float, spec: EngineSpec, radius: float) -> float:
 	front_wheel.grip = corner_grip
 	rear_wheel.grip = corner_grip
 	var front_capacity := brake * spec.brake_torque_nm
-	var rear_capacity := brake * spec.brake_torque_nm * REAR_BRAKE_SHARE
+	var rear_capacity := (brake if rear_pedal < 0.0 else rear_pedal) * spec.brake_torque_nm * REAR_BRAKE_SHARE
 	if speed < Wheel.MIN_SPEED:
 		# too slow to measure slip: the discs still hold the wheels, up to what the tyres can carry
 		front_wheel.resync(speed)

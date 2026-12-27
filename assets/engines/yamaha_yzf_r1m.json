@@ -1,5 +1,71 @@
 {
   "display_name": "Yamaha YZF-R1M (2015)",
+  "exhaust_system": "yamaha_r1m_stock",
+  "oe_parts": {
+    "casting_detail": "crossplane_inline_four",
+    "radiator_model": "crossplane_inline_four",
+    "oil_model": "crossplane_inline_four",
+    "tank_model": "crossplane_inline_four",
+    "exhaust_factory_mounts": true,
+    "narrow_tail_frame": true,
+    "air_cleaner": "top_front",
+    "seat": {
+      "style": "sport",
+      "height_mm": 860
+    },
+    "spark_plug_mm": [
+      5,
+      19,
+      8.1
+    ],
+    "cylinder_head_model": "crossplane_inline_four",
+    "generator_trigger_teeth": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "valvetrain": {
+      "archetype": "finger",
+      "cam_base": 0.16,
+      "lobe_width": 0.12,
+      "pivot_cam": 0.2,
+      "pivot_valve": 0.24,
+      "intake_angle_deg": 11.5,
+      "exhaust_angle_deg": 14.0,
+      "head_h": 0.9,
+      "intake_seat": [
+        0.17,
+        0.15
+      ],
+      "spring_seat": 0.68,
+      "rocker_shaft": true,
+      "spring_cup": true,
+      "shaft_r": 0.095,
+      "curved_guides": true,
+      "intake_pivot_inboard": true
+    }
+  },
   "geometry": {
     "final_drive_chain_size": 525,
     "front_sprocket_teeth": 16,
@@ -25,10 +91,24 @@
     "engine_rise_mm": 127,
     "pivot_rise_mm": -27,
     "pivot_back_mm": 4.4,
+    "header_drop_back_mm": 58,
     "tank_back_mm": 5,
     "clutch_release_model": "cover_rack",
+    "throttle_link_model": "push_pull",
     "clutch_spring_count": 3,
     "vehicle_mass_includes_rider": false,
+    "wall_heat_capacity_j_k": 18000.0,
+    "coolant_heat_capacity_j_k": 8400.0,
+    "wall_coolant_conductance_w_k": 450.0,
+    "radiator_core_mm": [256.0, 218.0, 22.0],
+    "coolant_flow_lpm": 150.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 6600.0,
+    "oil_cooler_conductance_w_k": 30.0,
+    "oil_cooler_core_mm": [190.0, 144.0, 40.0],
+    "oil_flow_lpm": 40.0,
+    "oil_coolant_conductance_w_k": 150.0,
     "throttle_bore_mm": 45.0,
     "ram_air_recovery": 0.66,
     "throttle_count": 4,
@@ -94,7 +174,6 @@
       "gearbox_main_tooth_counts": [15, 17, 19, 19, 21, 24],
       "gearbox_counter_tooth_counts": [39, 37, 35, 30, 29, 30],
       "final_drive": 2.563,
-    "throttle_link_model": "push_pull",
       "gear_ratios": [
         2.6,
         2.176,
@@ -117,7 +196,12 @@
       "quickshifter": true,
       "quickshifter_cut_time": 0.05,
       "quickshifter_down": false,
-      "quickshifter_min_rpm": 2000.0
+      "quickshifter_min_rpm": 2000.0,
+      "has_launch_control": true,
+      "launch_control": false,
+      "launch_rpm": 10000.0,
+      "launch_throttle": 0.95,
+      "launch_speed_kmh": 30.0
     },
   "ecu": {
     "binary_path": ""
@@ -127,6 +211,6 @@
     "source": "Yamaha 2015 Europe R1/R1M launch specifications and service manual; Yamaha 2016 kit manual STD cam centres; APE 2017 R1 valve data as a same-generation proxy. Remaining estimates originally from engine-sim yzf_r1.mr (MIT, Copyright 2022 Ange Yaghi)",
     "year": 2015,
     "region": "Europe",
-    "notes": "2015 unrestricted Europe reference: 79.0 x 50.9 mm, 998 cc, compression 13.0, 147.1 kW at 13500 rpm and 112.4 Nm at 11500 rpm. Primary 1.634, final 2.563, 200 kg curb mass plus separate rider. Valve heads 33/26.5 mm are nominal service-manual dimensions; four 45 mm throttle bores. Yamaha STD cam centres 108 ATDC / 110 BTDC correspond to simulation phases 468/250. APE 2017 same-generation R1 lists 9.7/8.8 mm valve lift and 284/280 degrees duration at 0.15/0.25 mm; used as a proxy, not a verified 2015 cam trace. Generic seat ramps remain an approximation. Runner equivalent bore 45 mm is an ESTIMATE based on throttle bore, not a measured port dimension; fixed 0.25 m length and 50 cc effective port volume remain estimates and do not reproduce YCC-I switching. Clutch capacity 200 Nm is an estimated crank-side holding capacity (not a measured spring/plate value), replacing the 99.8 Nm fallback below the published engine torque. Drag area 0.35 m2 represents a tucked rider, using the older R1 CFD example in Limebeer and Sharma, BMD2010 p48, as a proxy; it is not verified 2015 R1M aero data. Flywheel, rod ratio, limiter and heat transfer remain estimated. Crossplane intervals 270/180/90/180. Real-world power, speed and transient acceptance remains incomplete. Sources: https://global.yamaha-motor.com/news/2014/1104/yzf-r1.html ; https://www.manualslib.com/manual/1176112/Yamaha-Yzf-R1.html?page=4 ; https://www.aperaceparts.com/tech/2017yzfr1_1.html ; https://www.bicycle.tudelft.nl/ProceedingsBMD2010/BookAbstractsBMD2010.pdf"
+    "notes": "2015 unrestricted Europe reference: 79.0 x 50.9 mm, 998 cc, compression 13.0, 147.1 kW at 13500 rpm and 112.4 Nm at 11500 rpm. Primary 1.634, final 2.563, 200 kg curb mass plus separate rider. Valve heads 33/26.5 mm are nominal service-manual dimensions; four 45 mm throttle bores. Yamaha STD cam centres 108 ATDC / 110 BTDC correspond to simulation phases 468/250. APE 2017 same-generation R1 lists 9.7/8.8 mm valve lift and 284/280 degrees duration at 0.15/0.25 mm; used as a proxy, not a verified 2015 cam trace. Generic seat ramps remain an approximation. Runner equivalent bore 45 mm is an ESTIMATE based on throttle bore, not a measured port dimension; fixed 0.25 m length and 50 cc effective port volume remain estimates and do not reproduce YCC-I switching. Clutch capacity 200 Nm is an estimated crank-side holding capacity (not a measured spring/plate value), replacing the 99.8 Nm fallback below the published engine torque. Drag area 0.35 m2 represents a tucked rider, using the older R1 CFD example in Limebeer and Sharma, BMD2010 p48, as a proxy; it is not verified 2015 R1M aero data. Flywheel, rod ratio, limiter and heat transfer remain estimated. Crossplane intervals 270/180/90/180. The 2015 R1M's Launch Control System is fitted; Yamaha's launch material gives a 10,000 rpm limit. Real-world power, speed and transient acceptance remains incomplete. Sources: https://global.yamaha-motor.com/news/2014/1104/yzf-r1.html ; https://www.manualslib.com/manual/1176112/Yamaha-Yzf-R1.html?page=4 ; https://www.aperaceparts.com/tech/2017yzfr1_1.html ; https://www.bicycle.tudelft.nl/ProceedingsBMD2010/BookAbstractsBMD2010.pdf"
   }
 }

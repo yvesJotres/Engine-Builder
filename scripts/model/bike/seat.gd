@@ -6,18 +6,6 @@ extends RefCounted
 const Materials := preload("res://scripts/model/bike/parts/materials.gd")
 const RearSuspension := preload("res://scripts/model/bike/rear_suspension.gd")
 
-# preset: [style, seat height mm]. "?" rows have no published figure behind them.
-const BIKES := {
-	"kawasaki_zx25r": ["sport", 785], "kawasaki_zx25r_se": ["sport", 785], "honda_cbr1000rrr_sp": ["sport", 831],
-	"yamaha_yzf_r6": ["sport", 850], "yamaha_yzf_r1m": ["sport", 860], # ?
-	"kawasaki_h2r": ["sport", 830], "ducati_panigale_v4": ["sport", 830], "honda_v3r900": ["sport", 830], # ?
-	"honda_cbr250rr": ["sport", 790], "honda_cbr250rr_2020": ["sport", 790], "honda_cbr250rr_sp_qs": ["sport", 790],
-	"honda_cbr250rr_mc14": ["sport", 735], "honda_cbr150r": ["sport", 787], "honda_cbr150r_k45r": ["sport", 787], # ? (CBR150R)
-	"kawasaki_ninja_300": ["sport", 785], "kawasaki_ninja_150rr": ["classic", 780], # ?
-	"yamaha_mt07": ["naked", 805], "yamaha_rd350": ["classic", 800], "harley_sportster_883": ["cruiser", 710], # the dip, off a side photo scaled by the wheelbase; Harley gives 759 unladen
-	"honda_trx520": ["utility", 880], # ?
-}
-
 # Rows are [along, top, bottom, half width]: `along` from the tank (0) to the tail tip (1), heights from the rider's seat.
 # "tip": where the tail ends, forward of the rear axle.
 const STYLES := {
@@ -57,13 +45,14 @@ static func chosen_style(value: String) -> String:
 
 # Where the seat goes: {"style", "front" z, "tip" z, "y" the rider's seat top}.
 static func plan(id: String, chosen: String, tank: AABB, airbox: AABB, rear: Vector3, tyre_radius: float) -> Dictionary:
-	var row: Array = BIKES.get(id, ["sport", 800])
-	var style: Dictionary = STYLES[chosen_style(chosen) if STYLES.has(chosen_style(chosen)) else row[0]]
+	var seat: Dictionary = Presets.oe_parts(id).get("seat", {})
+	var factory_style := str(seat.get("style", "sport"))
+	var style: Dictionary = STYLES[chosen_style(chosen) if STYLES.has(chosen_style(chosen)) else factory_style]
 	var front := tank.position.z + 0.3
 	if airbox.has_volume():
 		front = minf(front, airbox.position.z + 0.1)
 	# the published height, held under the tank's crown (this model's tank can sit lower than the real one) and above the tyre
-	var y := minf(Ground.Y + float(row[1]) * 0.01, tank.end.y - 0.3)
+	var y := minf(Ground.Y + float(seat.get("height_mm", 800.0)) * 0.01, tank.end.y - 0.3)
 	y = maxf(maxf(y, tank.position.y + 0.2), rear.y + tyre_radius + 0.55)
 	return {"style": style, "front": front, "tip": minf(rear.z + float(style.tip), front - 2.4), "y": y}
 

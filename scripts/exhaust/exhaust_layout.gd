@@ -1,6 +1,15 @@
 class_name ExhaustLayout
 extends RefCounted
 
+const NINJA_SLIP_ON := "akrapovic_ninja_300"
+const NINJA_SLIP_ON_WIDTH_MM := 105.6
+const NINJA_SLIP_ON_HEIGHT_MM := 132.6
+const NINJA_SLIP_ON_SLEEVE_MM := 300.0
+const NINJA_SLIP_ON_OUTLET_MM := 28.0
+# Approximate cap lengths from the axial proportions of the product photo.
+const NINJA_SLIP_ON_FRONT_MM := 32.0
+const NINJA_SLIP_ON_REAR_MM := 60.0
+
 # The exhaust as a list of pipes routed through the scene. The drawing (Exhaust) and the sound (EngineSound) both read
 # this, so the pipe you see is the pipe you hear: lengths and cross-sections come from the same path.
 # Scene units: 1 unit = 10 cm. Pipes are listed upstream first, and the last one is the tailpipe, open to the air.
@@ -16,13 +25,12 @@ const MUFFLER_R := 0.55 # canister, 110 mm
 const MUFFLER_LEN := 3.8
 # 56 mm outlet. The 34 mm the drawing used is a 600 cc part: a litre bike's tail is 50-60 mm, and backpressure scales with
 # the square of the velocity, so the wrong diameter here was worth ~7x the backpressure (Backpressure reads this list).
+const DB_KILLER_BORE_R := 0.013 * M # ESTIMATE, docs/exhaust_references.md
 const TAIL_R := 0.28
 const TAIL_LEN := 0.45 # how far it stands proud of the can
 const TAIL_RECESS := 0.25 # how far the outlet pipe reaches back inside the canister, so the mouth has depth
 const MUFFLER_OUTLET := 0.42 # the end plate's opening, 84 mm, around the 56 mm outlet
-# Silencer types: [length, shell radius] in scene units. ESTIMATES of common aftermarket shapes, not measured parts.
-const CANS := {"stock": [3.8, 0.55], "sport": [3.0, 0.46], "short": [1.9, 0.42], "chambered": [3.2, 0.6],
-		"straight": [3.2, 0.45], "megaphone": [3.0, 0.45], "none": [3.0, PRIMARY_R]}
+const LIBRARY := preload("res://scripts/exhaust/exhaust_library.gd")
 # The Sportster's silencers, scaled in the owner's photo against the wheelbase: ESTIMATES, not measured parts.
 # Panigale V4 box, scaled off owners' photos against the drawn 335 mm box, ESTIMATE: the valve pipe (45 mm) and the small open tube (18 mm) through the wall act
 # as one opening of their joint area, valve open: no schedule for it was found. A catalyst can (74 x 100 mm) takes its room out of each chamber.
@@ -74,6 +82,7 @@ class Pipe:
 	var radii := PackedFloat32Array() # scene units, one per point
 	var oval := 1.0 # middle rings widen by this factor and flatten by its reciprocal
 	var socket_radius := 0.0 # nonzero for a welded twin-inlet collector
+	var gap := Vector2.ZERO # drawn only: the stretch (from, to along the pipe) where a turbo stands instead of pipe
 	var cyl := -1 # primary only: the cylinder feeding it
 	var feeders: Array[int] = [] # pipes that join at this pipe's upstream end
 	var loss := BARE_LOSS # 1/m, amplitude loss along the pipe; the older response models use it, the gas solver has wall friction instead
@@ -152,12 +161,18 @@ class Pipe:
 
 var pipes: Array[Pipe] = []
 var balance_pipe := PackedVector3Array()
+var long_merge := false # a real-length 4-1 collector, drawn with four stubs
 var insert_area_m2 := 0.0
 var insert_length_m := 0.0
 var sleeve_m := 0.0
 # The box silencer's fittings (Panigale V4), empty on every other bike: the rear headers its slotted cover follows, and the valve motor.
 var cover_pipes: Array[int] = []
 var valve_servo := Vector3.INF
+var r1 := false # the YZF-R1/R1M's own system, drawn by ExhaustR1MModel
+var r1_box := false
+var r1_factory_mounts := false
+var r1_box_origin := Vector3.ZERO
+var r6 := false # the YZF-R6's own side silencer and heat shield
 var black := false # the whole system is finished in black (Sportster 883)
 # Placement-anchor verdict (t_05f22338). {} when no anchors were given (the automatic layout is not judged here).
 # With anchors: {"ok": bool, "errors": [String], "legs": {pipe_name: {"bend": {...}, "ground": {...}, "rear_tyre": {...}}}}.
@@ -170,8 +185,16 @@ var anchor_report := {}
 # A side each for an inline bike: the front half of the cylinders into one silencer, the other half into a second.
 # A six does this from the factory (Honda CBX: 6 into 2), so "by_count" means two for a six and one otherwise.
 static func twin_outlets(spec: EngineSpec) -> bool:
-	return spec.vehicle_type != "car" and spec.stroke_type != "two_stroke" and spec.layout == "inline" and spec.cylinders >= 2 \
-			and (spec.exhaust_outlets == "twin" or (spec.exhaust_outlets == "by_count" and spec.cylinders == 6))
+	return spec.vehicle_type != "car" and spec.stroke_type != "two_stroke" and spec.cylinders >= 2 \
+			and (spec.exhaust_outlets == "twin" or (spec.exhaust_outlets == "by_count" and spec.layout == "inline" and spec.cylinders == 6))
+
+static func can_dimensions(spec: EngineSpec, style: String) -> Vector2:
+	var part := LIBRARY.component("muffler_style", style)
+	if LIBRARY.model("muffler_style", style) == "r1m":
+		return Vector2(ExhaustR1M.can_length(), ExhaustR1M.CAN_AREA_R * Units.MM_TO_SCENE)
+	var length := spec.muffler_length_mm if spec.muffler_length_mm > 0.0 else float(part.get("length_mm", 380.0))
+	var radius := spec.muffler_diameter_mm * 0.5 if spec.muffler_diameter_mm > 0.0 else float(part.get("radius_mm", 55.0))
+	return Vector2(length, radius) * Units.MM_TO_SCENE
 
 
 # A V twin with its own pipe and silencer for each cylinder, both down the right side (Sportster 883).
@@ -266,22 +289,27 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var can_style := spec.muffler_style
 	if anchored_can and can_anchor.has("part"):
 		can_style = str(can_anchor["part"])
-		if not CANS.has(can_style):
+		if LIBRARY.component("muffler_style", can_style).is_empty():
 			anchor_errors.append("muffler part '%s' unknown — stock dimensions used" % can_style)
-	if not CANS.has(can_style):
+	if LIBRARY.component("muffler_style", can_style).is_empty():
 		can_style = "stock"
+	var ninja_slip_on := can_style == "sport" and spec.sport_muffler_model == NINJA_SLIP_ON \
+			and spec.vehicle_type != "car" and spec.layout == "inline" and spec.cylinders == 2 \
+			and spec.exhaust_route == "side" and not twin_outlets(spec) and spec.catalytic_converter \
+			and spec.header == "stock" and not spec.r1_exhaust and spec.exhaust_header_model != "r1m" \
+			and spec.exhaust_catalyst_model != "r1m"
 	# only the three cans that exist as a low chamber can take that route
-	underbody = underbody and can_style in ["stock", "sport", "short"]
 	# the Panigale's box carried over to a bike whose headers all leave forwards: its own shell, whatever muffler is picked
 	var borrowed_box := mounted and spec.exhaust_route == "ducati_box" and spec.layout != "V" and not anchored_col and not anchored_can
 	underbody = underbody or borrowed_box
-	var muffler_len: float = CANS[can_style][0]
-	var muffler_radius: float = CANS[can_style][1]
-	# Per-bike can overrides (ESTIMATE axes, t_09aa4923): 0 keeps the style default above, so other bikes are untouched.
-	if spec.muffler_length_mm > 0.0:
-		muffler_len = spec.muffler_length_mm * Units.MM_TO_SCENE
-	if spec.muffler_diameter_mm > 0.0:
-		muffler_radius = spec.muffler_diameter_mm * 0.5 * Units.MM_TO_SCENE
+	var can_size := can_dimensions(spec, can_style)
+	can_style = LIBRARY.model("muffler_style", can_style)
+	if ninja_slip_on:
+		can_style = NINJA_SLIP_ON
+		can_size = Vector2(NINJA_SLIP_ON_FRONT_MM + NINJA_SLIP_ON_SLEEVE_MM + NINJA_SLIP_ON_REAR_MM,
+				NINJA_SLIP_ON_HEIGHT_MM * 0.5) * Units.MM_TO_SCENE
+	var muffler_len := can_size.x
+	var muffler_radius := can_size.y
 	var low_y := ground_y + GROUND_CLEARANCE + CAT_R # the pipes run under the engine, their lowest point at the ground clearance
 	if mounted: # only a built bike has the clutch cover that hangs where this run would be
 		low_y -= spec.exhaust_drop_mm * Units.MM_TO_SCENE
@@ -352,6 +380,16 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		cat_len = 0.60 if v_bike else 0.80
 	if underbody and v_bike:
 		neck = 0.2
+	# A real 4-1 collector is about five pipe diameters long (Vibrant 10308), and it runs rearward from the merge.
+	if spec.layout == "inline" and spec.vehicle_type != "car" and hdr == "4-1" and n >= 4 and not anchored_col and not underbody:
+		layout.long_merge = true
+		# The merge sits 55 mm further back, clear of the sump, so the upper stubs have room to rise into the collector.
+		# Where the run is central, the collector is no longer than leaves it ahead of the rear tyre; where the rule
+		# below already takes it outboard, it gets its full length.
+		var central := collector.z - (neck + cat_len) - (tyre_front_z + 0.3) >= 1.2
+		var full := 10.0 * bore_r - 0.55
+		collector.z -= 0.55
+		neck = clampf(collector.z - cat_len - (tyre_front_z + 0.3) - 1.21, 0.5, full) if central else full
 	var run_back := (neck if n > 1 else 0.0) + cat_len
 	var integrated := underbody and not anchored_can and spec.catalytic_converter and (v_bike or spec.underbody_joint == "integrated")
 	if integrated and not v_bike:
@@ -380,6 +418,11 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	var groups: Array = [range(n)]
 	if sec_pairs:
 		groups = [range(ceili(n / 2.0)), range(ceili(n / 2.0), n)]
+	# The 2017 BN6 stocks the outer primaries (1/4) and inner primaries (2/3) into the two secondaries; the
+	# common builder's adjacent pairing is the wrong 4-2-1 for this exhaust. The BN6 photographs show the
+	# two secondaries stacked and entering the box one above the other, not the common side-by-side lanes.
+	if mounted and ExhaustR6.fitted(spec) and sec_pairs and n == 4:
+		groups = [[0, 3], [1, 2]]
 	# V4 (Desmosedici Stradale): cylinder indices INTERLEAVE the banks — odd cylinders
 	# (1, 3) are the rear bank, even (2, 4) the front (engine_model.gd cylinder layout,
 	# firing_orders.gd V4 table). Adjacent pairing would merge each crankpin pair — one
@@ -388,6 +431,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	if spec.layout == "V" and sec_pairs:
 		if mounted:
 			groups = [range(n).filter(func(i): return ports[i].z >= crank.z), range(n).filter(func(i): return ports[i].z < crank.z)]
+			if groups[0].is_empty() or groups[1].is_empty():
+				groups = [range(n).filter(func(i): return i % 2 == 0), range(n).filter(func(i): return i % 2 != 0)]
 		elif n == 4:
 			groups = [[0, 2], [1, 3]]
 
@@ -433,14 +478,20 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			# and the road. Move its merge beyond the edge of the sump.
 			collector.x = minf(collector.x, pan.position.x - keep_clear - FIT_GAP)
 		primary_y = clampf(underside - radius - FIT_GAP, ground_y + GROUND_CLEARANCE + radius, low_y)
-	if mounted and twin_outlets(spec) and not anchored_col and not anchored_can:
-		_twin(layout, spec, ports, port_directions, crank, primary_y, axle, hub_out, can_style, muffler_len, muffler_radius, radius, collector_r)
+	# The R1M system brings its own headers, box and can, so it wins over the bike's own twin/stacked/box layout:
+	# that is what lets the Exhaust page fit it to any four-stroke bike, not just the inline four it came on.
+	if mounted and ExhaustR1M.fitted(spec) and not anchored_col and not anchored_can:
+		ExhaustR1M.add(layout, spec, ports, port_directions, crank)
 		return layout
+	# whatever the muffler position says: two separate pipes have no room under a V, ahead of the rear tyre
 	if mounted and stacked_outlets(spec) and not anchored_col and not anchored_can:
 		_stacked(layout, spec, ports, port_directions, crank, minf(primary_y, back_corner.x - radius - FIT_GAP), v_drop_z, axle, rear_half,
 				muffler_x, can_style, muffler_len, muffler_radius, radius)
 		return layout
-	if borrowed_box or (mounted and box_silencer(spec) and not anchored_col and not anchored_can):
+	if mounted and twin_outlets(spec) and not anchored_col and not anchored_can:
+		_twin(layout, spec, ports, port_directions, crank, primary_y, axle, hub_out, can_style, muffler_len, muffler_radius, radius, collector_r, v_drop_z, ground_y, tyre_r)
+		return layout
+	if borrowed_box or (mounted and box_silencer(spec) and LIBRARY.model("exhaust_catalyst_model", spec.exhaust_catalyst_model) != "r1m" and not anchored_col and not anchored_can):
 		_box(layout, spec, ports, port_directions, crank, axle, tyre_r, radius, collector_r)
 		return layout
 	if v_bike:
@@ -448,7 +499,9 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			minf(primary_y, back_corner.x - radius - FIT_GAP), v_drop_z, v_bend)
 		groups = [] if sec_pairs else [range(n)]
 	var group_ends: Array[Vector3] = []
-	for g in (groups if not v_bike else []):
+	var group_list: Array = groups if not v_bike else []
+	for gi in group_list.size():
+		var g: Array = group_list[gi]
 		var gx := 0.0
 		for idx in g:
 			gx += ports[idx].x / g.size()
@@ -459,6 +512,12 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			# Keep each Y low and allow a long, rearward secondary approach.
 			merge.z = crank.z - 0.22
 			merge.y = maxf(primary_y, ground_y + GROUND_CLEARANCE + secondary_r)
+		if mounted and ExhaustR6.fitted(spec) and groups.size() > 1 and not anchored_col:
+			# BN6: the 1/4 outer pair and 2/3 inner pair finish on the centreline, stacked one above the
+			# other at the box front inlets. Group 0 is the outer/lower pair, group 1 the inner/upper pair.
+			var box_y := crank.y + ExhaustR6.BOX_CENTER_UP * Units.MM_TO_SCENE
+			merge.x = 0.0
+			merge.y = box_y + (-1.0 if gi == 0 else 1.0) * ExhaustR6.PAIR_STACK_Y * Units.MM_TO_SCENE
 		if groups.size() > 1 and anchored_col:
 			# anchored collector: the merge keeps the template's offset RELATIVE to the placed collector (0.1 above, 0.6 ahead)
 			merge = Vector3(lerpf(gx, collector.x, 0.5), collector.y + 0.1, collector.z + 0.6)
@@ -476,6 +535,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			var banked := absf(p.z - crank.z) >= 0.4
 			if banked and (not mounted or spec.layout == "V"):
 				out_x = signf(p.x) * 0.18
+			var r6_primary := mounted and ExhaustR6.fitted(spec)
+			var r6_outboard := signf(p.x) * ExhaustR6.PRIMARY_OUTBOARD if r6_primary else 0.0
 			var ctrl := [
 				p,
 				# the pipe leaves the port tucked inboard: a forward bulge here walks into the front brake hose
@@ -488,10 +549,19 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			var straight_drop := mounted and spec.layout == "inline"
 			var drop_x := p.x if straight_drop else lerpf(p.x, merge.x, 0.1) + out_x
 			var elbow_x := lerpf(p.x, merge.x, 0.32) if straight_drop else lerpf(p.x, merge.x, 0.35) + out_x * 0.6
+			if r6_primary:
+				drop_x += r6_outboard
+				elbow_x += r6_outboard * 0.6
 			var reach := 0.80 if mounted and spec.layout == "V" else 0.85
-			ctrl.append(Vector3(drop_x, p.y - 0.85, p.z + face_z * reach))
+			var tuck := spec.header_drop_back_mm * Units.MM_TO_SCENE if straight_drop else 0.0
+			var drop_y := 0.85
+			if r6_primary:
+				reach = ExhaustR6.PRIMARY_FORWARD_REACH
+				drop_y = ExhaustR6.PRIMARY_DROP
+			ctrl.append(Vector3(drop_x, p.y - drop_y, p.z + face_z * reach - tuck))
 			var rise := 0.0 if mounted and banked and sec_pairs else 0.15
-			ctrl.append(Vector3(elbow_x, primary_y + rise, p.z + 0.6))
+			var second_reach := ExhaustR6.PRIMARY_FORWARD_SECOND if r6_primary else 0.6
+			ctrl.append(Vector3(elbow_x, primary_y + rise, p.z + second_reach - tuck))
 			if straight_drop and spec.header_balance_pipe and sec_pairs:
 				layout.balance_pipe.append(ctrl[2])
 			var approach_x := lerpf(p.x, merge.x, 0.8)
@@ -512,6 +582,11 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			pipe.cyl = idx
 			layout.pipes.append(pipe)
 
+	# The 2017 R6 brings a wide twin-catalyst box and its own EXUP outlet: keep the four common primaries and build the
+	# R6 secondaries, box and can here, before the common secondaries would merge into one collector.
+	if mounted and ExhaustR6.fitted(spec) and not anchored_col and not anchored_can:
+		ExhaustR6.add_box(layout, spec, crank, group_ends, secondary_r)
+		return layout
 	var feed: Array[int] = []
 	for i in layout.pipes.size():
 		# (a V's secondaries are already built: only unfed ends go on to the collector)
@@ -563,6 +638,9 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	# catalytic converter: a short fat canister in the line. An aftermarket full system leaves it out (catalytic_converter = false):
 	# the mid pipe then runs straight on from the collector over the same distance, with no canister and none of its loss.
 	var cat_end := start + back * cat_len
+	if mounted and spec.exhaust_route == "side" and spec.exhaust_outlets != "twin" and LIBRARY.model("exhaust_catalyst_model", spec.exhaust_catalyst_model) == "r1m" and spec.catalytic_converter and not anchored_can:
+		ExhaustR1M.add_box_and_can(layout, spec, feed, crank + start - ExhaustR1M.at(crank, 0, ExhaustR1M.FACE, -190))
+		return layout
 	var mid_feeders: Array[int] = []
 	var mid_start: Array[Vector3] = [cat_end, cat_end + back * 0.3]
 	if spec.catalytic_converter:
@@ -587,16 +665,26 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		var drop := low_y + 0.4 - axle.y
 		var reach := sqrt(maxf(0.0, tyre_r * tyre_r - drop * drop)) if v_bike else tyre_r
 		var available := inlet_z - (axle.z + reach + clearance)
-		if available >= 0.75:
-			var length := minf(available, 2.25 * muffler_len / MUFFLER_LEN)
-			var volume := spec.underbody_volume_l if can_style == "stock" else 0.0
+		# the R1M can only exists as a raised side silencer, so down here that bike gets the stock chamber
+		var low_style := "stock" if can_style == "r1m" else can_style
+		var low_size := can_dimensions(spec, low_style) if low_style != can_style else can_size
+		var chamber := low_style in ["stock", "sport", "short"]
+		if available >= (0.75 if chamber else low_size.x):
+			var length := minf(available, 2.25 * low_size.x / MUFFLER_LEN)
+			var volume := spec.underbody_volume_l if low_style == "stock" else 0.0
 			var inlet := Vector3(cat_end.x, low_y + (0.08 if volume > 0.0 else -0.02), inlet_z)
 			if integrated:
 				# The shell opens straight into the chamber without a reducer.
 				layout.pipes[-1].radii[-1] = CAT_R
 				inlet = cat_end
-			_add_underbody(layout, mid_feeders, cat_end if spec.catalytic_converter else start,
-				inlet, CAT_R if integrated else collector_r, length, muffler_radius, volume, rear_half, tail_radius(spec))
+			var join := cat_end if spec.catalytic_converter else start
+			var bore := CAT_R if integrated else collector_r
+			if chamber:
+				_add_underbody(layout, mid_feeders, join, inlet, bore, length, low_size.y, volume, rear_half, tail_radius(spec))
+			else:
+				_append_can(layout, mid_feeders, join, inlet, Vector3.FORWARD, bore, low_style, low_size, tail_radius(spec))
+			if spec.db_killer and low_style != "none":
+				_fit_db_killer(layout, spec)
 			return layout
 
 	# the muffler sits beside the rear tyre, rising a little toward the back — unless the user placed it
@@ -605,6 +693,11 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	if mounted and not anchored_can:
 		# Aim the can at the rear hub height, with the hanger above the inlet.
 		dir = Vector3(0.0, clampf((axle.y - m0.y) / muffler_len + 0.12, 0.25, 0.48), -1.0).normalized()
+		if ninja_slip_on:
+			# Side projection of the installed sleeve in the installation photos.
+			dir = Vector3(0.0, sin(deg_to_rad(32.0)), -cos(deg_to_rad(32.0)))
+			# Tuck the narrower hexagonal can inboard of the generic round-can lane.
+			m0.x = move_toward(m0.x, 0.0, 20.0 * Units.MM_TO_SCENE)
 	if anchored_can:
 		m0 = crank + (can_pos as Vector3) * M
 		dir = _anchor_axis(can_anchor, "axis", dir, anchor_errors, "muffler")
@@ -630,7 +723,9 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 	mid.feeders = mid_feeders
 	layout.pipes.append(mid)
 
-	for piece in _can_and_tail(can_style, m0, dir, collector_r, muffler_radius, muffler_len, tail_radius(spec)):
+	var pieces := _ninja_slip_on(m0, dir, collector_r, muffler_len, spec.slip_on_insert_length_mm) if ninja_slip_on \
+			else _can_and_tail(can_style, m0, dir, collector_r, muffler_radius, muffler_len, tail_radius(spec))
+	for piece in pieces:
 		piece.feeders = [layout.pipes.size() - 1]
 		layout.pipes.append(piece)
 	var muffler := layout.pipes[-2]
@@ -643,6 +738,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		layout.insert_area_m2 = PI * bore_m * bore_m * 0.25
 		layout.insert_length_m = spec.slip_on_insert_length_mm * 0.001 if spec.slip_on_insert_length_mm > 0.0 else TAIL_LEN / M
 		layout.sleeve_m = minf(spec.slip_on_sleeve_mm * 0.001, muffler.length_m())
+	if spec.db_killer and can_style != "none" and not ninja_slip_on:
+		_fit_db_killer(layout, spec)
 	if not col_anchor.is_empty() or not can_anchor.is_empty():
 		# report whenever an anchor was SUPPLIED — a malformed one keeps automatic geometry but still owes its errors.
 		# The bend gate is relative to the automatic design, so build the anchor-free reference once (its own anchor
@@ -661,6 +758,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 # chambered has two boxes and a neck, a megaphone is an open cone, and the others keep the pipe's bore as a perforated core with glass
 # fibre between it and the case. ESTIMATE: no maker publishes the inside of a stock can, and many have baffles as well.
 static func _can_and_tail(style: String, start: Vector3, dir: Vector3, inlet_r: float, radius: float, length: float, outlet_r := TAIL_R) -> Array[Pipe]:
+	if style == "r1m" and is_equal_approx(outlet_r, TAIL_R):
+		outlet_r = ExhaustR1M.TAIL_BORE * Units.MM_TO_SCENE
 	var at: Array = [0.0, 0.4, 0.42, length - 0.42, length - 0.4, length]
 	var radii: Array = [inlet_r, radius, radius, radius, radius, MUFFLER_OUTLET]
 	var shell: Array = []
@@ -692,7 +791,40 @@ static func _can_and_tail(style: String, start: Vector3, dir: Vector3, inlet_r: 
 	if packed:
 		can.pack_m = radius / M
 	var tail := _axial("tailpipe", "tail", start + dir * tail_at, dir, [0.0, tail_len], [tail_r, tail_r])
+	if style == "r1m":
+		var end := start + dir * length
+		tail.pts = PackedVector3Array([end.lerp(start, 0.22), end])
 	return [can, tail]
+
+static func _ninja_slip_on(start: Vector3, axis: Vector3, inlet_r: float, length: float, insert_mm: float) -> Array[Pipe]:
+	var mm := Units.MM_TO_SCENE
+	var radius := NINJA_SLIP_ON_HEIGHT_MM * 0.5 * mm
+	var insert_length := clampf(insert_mm, 1.0, NINJA_SLIP_ON_FRONT_MM + NINJA_SLIP_ON_SLEEVE_MM) * mm
+	var outlet_r := NINJA_SLIP_ON_OUTLET_MM * 0.5 * mm
+	var core_length := length - insert_length
+	var can := _axial("Akrapovic silencer", "muffler", start, axis, [0.0, NINJA_SLIP_ON_FRONT_MM * mm, core_length],
+			[inlet_r, inlet_r, inlet_r])
+	can.shell_radii = PackedFloat32Array([inlet_r, radius, radius])
+	can.style = NINJA_SLIP_ON
+	can.loss = MUFFLER_LOSS
+	# Area-equivalent radius for the native solver's annular packing model.
+	can.pack_m = sqrt(0.75 * NINJA_SLIP_ON_WIDTH_MM * NINJA_SLIP_ON_HEIGHT_MM / PI) * 0.001
+	var tail := _axial("Akrapovic noise insert", "tail", start + axis * core_length, axis,
+			[0.0, insert_length], [outlet_r, outlet_r])
+	return [can, tail]
+
+
+static func _append_can(layout: ExhaustLayout, feeders: Array[int], from: Vector3, inlet: Vector3,
+		axis: Vector3, bore: float, style: String, size: Vector2, outlet: float) -> void:
+	if not from.is_equal_approx(inlet):
+		var mid := _pipe("mid pipe", "mid", PackedVector3Array([from, inlet]), bore)
+		mid.feeders = feeders
+		layout.pipes.append(mid)
+		feeders = [layout.pipes.size() - 1]
+	for piece in _can_and_tail(style, inlet, axis, bore, size.y, size.x, outlet):
+		piece.feeders = feeders
+		layout.pipes.append(piece)
+		feeders = [layout.pipes.size() - 1]
 
 
 # The MT-07's stock can, from an owner who cut one open: catalyst, middle chamber, through a baffle to the rear chamber, through a long tube to the front
@@ -709,6 +841,18 @@ static func _three_chamber(can: Pipe, tail: Pipe) -> void:
 	tail.core = PackedVector2Array([Vector2(2.0 * third + tail.length_m() - TAIL_RECESS / M, outlet)])
 
 
+# The insert narrows the whole outlet tip. The outside of the pipe (shell_radii) stays.
+static func _fit_db_killer(layout: ExhaustLayout, spec: EngineSpec) -> void:
+	var bore_r := spec.db_killer_mm * 0.005 if spec.db_killer_mm > 0.0 else DB_KILLER_BORE_R
+	for pipe in layout.pipes:
+		if pipe.kind != "tail":
+			continue
+		if pipe.shell_radii.is_empty():
+			pipe.shell_radii = pipe.radii.duplicate()
+		for i in pipe.radii.size():
+			pipe.radii[i] = minf(pipe.radii[i], bore_r)
+
+
 static func tail_radius(spec: EngineSpec) -> float:
 	return spec.exhaust_tail_mm * 0.005 if spec.exhaust_tail_mm > 0.0 else TAIL_R
 
@@ -716,12 +860,14 @@ static func tail_radius(spec: EngineSpec) -> float:
 # Two mirrored systems, after the CBX's 6-into-2 (docs/exhaust_references.md): the headers on a side drop down their own
 # side of the engine front, run back under it side by side and merge into one collector, catalyst and silencer.
 static func _twin(layout: ExhaustLayout, spec: EngineSpec, ports: Array[Vector3], directions: Array[Vector3], crank: Vector3,
-		run_y: float, axle: Vector3, hub_out: float, style: String, can_len: float, can_r: float, radius: float, collector_r: float) -> void:
+		run_y: float, axle: Vector3, hub_out: float, style: String, can_len: float, can_r: float, radius: float, collector_r: float,
+		v_drop_z: float, ground_y: float, tyre_r: float) -> void:
 	var centre := 0.0
 	for p in ports:
 		centre += p.x / ports.size()
 	var order: Array = range(ports.size())
-	order.sort_custom(func(a, b): return ports[a].x < ports[b].x)
+	var v_engine := spec.layout == "V"
+	order.sort_custom(func(a, b): return ports[a].z > ports[b].z if v_engine else ports[a].x < ports[b].x)
 	var half := ceili(ports.size() / 2.0)
 	var pitch := 2.0 * radius + FIT_GAP
 	var back := Vector3(0.0, 0.0, -1.0)
@@ -734,7 +880,12 @@ static func _twin(layout: ExhaustLayout, spec: EngineSpec, ports: Array[Vector3]
 		var meet := Vector3(cx, run_y, crank.z - 1.2 - spec.collector_back_mm * Units.MM_TO_SCENE)
 		var z0 := meet.z + 0.3 + 2.8 * spread * pitch
 		var feeders: Array[int] = []
-		for j in group.size():
+		if v_engine:
+			meet.z = minf(meet.z, v_foot_z(crank, radius, run_y, v_drop_z) - maxf(radius * 2.5, 0.45))
+			var primary_start := layout.pipes.size()
+			_v_headers(layout, ports, directions, [group], meet, radius, collector_r, crank, run_y, v_drop_z, maxf(radius * 2.5, 0.45))
+			feeders.assign(range(primary_start, layout.pipes.size()))
+		for j in (0 if v_engine else group.size()):
 			var i: int = group[j]
 			var p := ports[i]
 			var out := directions[i].normalized() if i < directions.size() and directions[i].length_squared() > 0.5 else Vector3(0.0, -0.4, 1.0).normalized()
@@ -761,6 +912,11 @@ static func _twin(layout: ExhaustLayout, spec: EngineSpec, ports: Array[Vector3]
 			layout.pipes.append(cat)
 			mid_way = [start + back * length]
 		var from: Vector3 = mid_way[0]
+		if spec.exhaust_route == "underbody":
+			var inlet := Vector3(side * maxf(can_r + FIT_GAP, absf(from.x)), maxf(run_y, ground_y + GROUND_CLEARANCE + can_r), from.z - 0.28)
+			if inlet.z - can_len - TAIL_LEN >= axle.z + tyre_r + FIT_GAP:
+				_append_can(layout, [layout.pipes.size() - 1], from, inlet, back, collector_r, style, Vector2(can_len, can_r), tail_radius(spec))
+				continue
 		var can_x: float = side * (hub_out + can_r * 1.04 + 0.14 + FIT_GAP)
 		var m0 := Vector3(can_x, run_y + 0.3, minf(axle.z + Drivetrain.tire_outer_radius() + 0.1, from.z - 0.5))
 		var dir := Vector3(0.0, clampf((axle.y - m0.y) / can_len + 0.12, 0.25, 0.48), -1.0).normalized()
@@ -1033,7 +1189,7 @@ static func _v_headers(layout: ExhaustLayout, ports: Array[Vector3], directions:
 				way.append(Vector3(lane[idx], run_y, end.z + 1.4 if groups.size() > 1 else foot_z))
 			else:
 				# like a real rear header: up a little out of the head, over the clutch side, then down and back on a slope
-				way.append(Vector3(lane[idx], maxf(lip.y + 0.15, over_y + 0.4) + 2.5 * wide, lerpf(lip.z, drop_z, 0.5)))
+				way.append(Vector3(lane[idx], maxf(lip.y + 0.15, over_y + 0.4) + 1.2 * wide, lerpf(lip.z, drop_z, 0.5)))
 				way.append(Vector3(lane[idx], over_y + 0.2, drop_z))
 				if groups.size() == 1:
 					way.append(Vector3(lane[idx], run_y, foot_z))

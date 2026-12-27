@@ -1,0 +1,7 @@
+{
+  "name": "Megaphone",
+  "model": "megaphone",
+  "order": 5,
+  "length_mm": 300,
+  "radius_mm": 45
+}

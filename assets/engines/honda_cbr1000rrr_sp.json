@@ -1,5 +1,23 @@
 {
   "display_name": "Honda CBR1000RR-R Fireblade SP (2020)",
+  "oe_parts": {
+    "air_cleaner": "top_front",
+    "oil_filter": "center",
+    "seat": {
+      "style": "sport",
+      "height_mm": 831
+    },
+    "valvetrain": {
+      "archetype": "finger",
+      "cam_base": 0.16,
+      "lobe_width": 0.12,
+      "pivot_cam": 0.2,
+      "pivot_valve": 0.34,
+      "dual_springs": true,
+      "intake_angle_deg": 9.0,
+      "exhaust_angle_deg": 10.5
+    }
+  },
   "geometry": {
     "final_drive_chain_size": 525,
     "front_sprocket_teeth": 16,
@@ -11,6 +29,16 @@
     "trail_mm": 102,
     "clutch_release_model": "cover_push",
     "cylinders": 4,
+    "wall_heat_capacity_j_k": 18000.0,
+    "coolant_heat_capacity_j_k": 8400.0,
+    "wall_coolant_conductance_w_k": 453.0,
+    "radiator_core_mm": [256.0, 218.0, 22.0],
+    "coolant_flow_lpm": 150.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 6600.0,
+    "oil_cooler_conductance_w_k": 30.0,
+    "oil_coolant_conductance_w_k": 150.0,
     "displacement_cc": 999.7,
     "bore_mm": 81.0,
     "stroke_mm": 48.5,

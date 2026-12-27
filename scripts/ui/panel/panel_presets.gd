@@ -54,12 +54,16 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 		var value: Variant = p.get(preset_key) if preset_key != "" else null
 		if value == null:
 			value = def.get("default")
+		if key == "exhaust_header_model" and not p.has(key) and p.get("r1_exhaust", false):
+			value = "r1m"
 		if (def.type == "spin"):
 			var box: SpinBox = panel._controls[key]
 			var val: float = 0.0
 			if value != null:
 				val = float(value)
-				if (key == "qs_cut_base" or key == "qs_blip_time") and val < 1.0:
+				if key == "launch_cut_time":
+					val *= 1000.0
+				elif (key == "qs_cut_base" or key == "qs_blip_time") and val < 1.0:
 					val *= 1000.0
 				if key.ends_with("_tire_aspect") and val <= 1.0:
 					val *= 100.0
@@ -72,9 +76,6 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 				var kind_str: String = str(value) if value != null else "ron95"
 				var kind_idx := FuelTank.KINDS.find(kind_str)
 				option.select(max(kind_idx, 0))
-			elif key == "intake_display":
-				var label: String = {"velocity_stack": "Velocity stack", "side_cleaner": "Side air cleaner"}.get(str(value), "Stock")
-				panel._select_text(option, label)
 			else:
 				# a value the list does not hold (a turbo header) falls back to the default, never to the last bike's choice
 				option.select(def.get("default_index", 0))
@@ -83,6 +84,8 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 		elif (def.type == "toggle"):
 			var toggle: ToggleSwitch = panel._controls[key]
 			toggle.select(1 if (value != null and bool(value)) else 0)
+
+	panel._show_factory_exhaust(p.get("exhaust_system_id", ""))
 
 	# ---- Special controls that need extra logic ----
 	var twin: OptionButton = panel._controls["twin"]
@@ -121,5 +124,7 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 	panel._refresh_feature_switches()
 	panel._refresh_twin() # set_quiet does not signal, so update the crank-pin row here
 	panel._refresh_displacement() # and the displacement readout
+	panel.load_factory_colors(id)
+	panel.set_appearance({})
 	panel._set_baseline() # what the preset set is what "changed" is measured against
 	panel.changed.emit()

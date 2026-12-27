@@ -1,5 +1,16 @@
 {
   "display_name": "Yamaha YZF-R6 (2017)",
+  "oe_parts": {
+    "air_cleaner": "top_front",
+    "ram_duct_sides": [
+      -1,
+      1
+    ],
+    "seat": {
+      "style": "sport",
+      "height_mm": 850
+    }
+  },
   "geometry": {
     "final_drive_chain_size": 525,
     "front_sprocket_teeth": 16,
@@ -26,6 +37,7 @@
     "individual_throttles": true,
     "runner_bore_mm": 41.0,
     "wheelbase_mm": 1375.0,
+    "r6_exhaust": true,
     "vehicle_length_mm": 2040.0,
     "vehicle_width_mm": 695.0,
     "vehicle_height_mm": 1150.0,
@@ -36,6 +48,16 @@
     "rear_tire_aspect": 0.55,
     "rear_rim_in": 17.0,
     "cylinders": 4,
+    "wall_heat_capacity_j_k": 10800.0,
+    "coolant_heat_capacity_j_k": 5700.0,
+    "wall_coolant_conductance_w_k": 320.0,
+    "radiator_core_mm": [225.0, 192.0, 22.0],
+    "coolant_flow_lpm": 102.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 4500.0,
+    "oil_cooler_conductance_w_k": 21.0,
+    "oil_coolant_conductance_w_k": 107.0,
     "displacement_cc": 599.0,
     "bore_mm": 67.0,
     "stroke_mm": 42.5,

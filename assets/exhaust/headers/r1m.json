@@ -1,0 +1,7 @@
+{
+  "name": "R1M headers",
+  "model": "r1m",
+  "order": 1,
+  "single_side": true,
+  "fixed_geometry": true
+}

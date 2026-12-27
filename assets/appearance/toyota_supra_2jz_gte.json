@@ -1,0 +1,15 @@
+{
+  "default": "red",
+  "variants": {
+    "red": {
+      "name": "Renaissance Red (3L2)",
+      "source": "https://www.promiks.ru/tex.info/katalog_PDF/Toyota.pdf#page=134",
+      "parts": {"body": {"color": "#ba1823", "finish": "gloss"}}
+    },
+    "white": {
+      "name": "Super White II (040)",
+      "source": "https://www.promiks.ru/tex.info/katalog_PDF/Toyota.pdf#page=134",
+      "parts": {"body": {"color": "#eeece4", "finish": "gloss"}}
+    }
+  }
+}

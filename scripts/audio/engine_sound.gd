@@ -104,7 +104,7 @@ func setup(_spec: EngineSpec, layout: ExhaustLayout = null) -> void:
 	dropped_frames = 0
 	pressure_peak_pa = 0.0
 	output_guard_samples = 0
-	_airbox = _spec.sound_pressure_playback and _spec.stroke_type == "four_stroke"
+	_airbox = _spec.sound_pressure_playback and _spec.stroke_type == "four_stroke" and _spec.resolved_intake_display() == "stock"
 	_compressor_phase = 0.0
 	_compressor_blades = maxf(_spec.compressor_blade_count, 1.0)
 	# The sim sends mean volume flow per cylinder, positive into the engine.
@@ -115,14 +115,8 @@ func setup(_spec: EngineSpec, layout: ExhaustLayout = null) -> void:
 	_layers = LayerBank.standard()
 	_layers.configure(_spec)
 	apply_levels(_spec) # the bank exists now, so the panel levels can scale it
-	exh.outlet_area_m2 = 0.0
 	exh.outlet_radius_m = 0.0
 	if layout != null and not layout.pipes.is_empty() and layout.pipes[-1].kind == "tail":
-		exh.outlet_area_m2 = layout.insert_area_m2
-		if layout.insert_area_m2 <= 0.0:
-			for pipe in layout.pipes:
-				if pipe.kind == "tail":
-					exh.outlet_area_m2 += pipe.area_m2()
 		exh.outlet_radius_m = sqrt((layout.insert_area_m2 if layout.insert_area_m2 > 0.0 else layout.pipes[-1].area_m2()) / PI)
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = RATE
@@ -247,7 +241,7 @@ func render(frames: int) -> PackedVector2Array:
 			whine_hz = clampf(whine_hz, 100.0, RATE * 0.45)
 			_compressor_phase = fposmod(_compressor_phase + TAU * whine_hz / RATE, TAU)
 			whine = sin(_compressor_phase) * compressor_load * 0.012
-		var tail := pressure + exh.outlet_noise
+		var tail := pressure
 		var block := intake + whine + layer_mix[i]
 		if _tail_path != null:
 			tail = _tail_path.propagate(tail)

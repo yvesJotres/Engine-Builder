@@ -26,3 +26,12 @@ Code: `scripts/model/engine/ignition_hardware.gd`. Status 2026-12-22: renders re
 - Trigger rotor has 15 teeth (OEM ignition parts list, "ROTOR,15T"). The position of the gap is estimated.
 - Estimates: ECU size, coupler positions, and the routing of the coil, injector and pickup wires. The ECU and wiring
   are drawn for the ZX-25R only.
+
+## Yamaha YZF-R1 / R1M 2015 (RN32), added 2026-12-27
+- Crank trigger: teeth on the generator rotor's rim, rider's left (Yamaha generator diagram 2CR1300-P430 and Cycle World picture 14).
+  The 15 degree tooth pitch is read from the photo (PHOTO-DERIVED, 24 teeth); no sync gap was visible, so none is drawn. That the crank
+  sensor reads these teeth is an INFERENCE. The pickup's place and bracket are ESTIMATE; no service manual was available.
+- Spark plug NGK LMAR9E-J, M10, 19 mm reach, 14 mm hex: secondary (retailer listing). The quoted plug gaps conflict.
+- Coils are stick coils on the plugs: quantity and type not verified for this model.
+- The plug stands 5 mm ahead of the cylinder's axis with its tip flush with the chamber roof: ESTIMATE, to clear the intake rocker shaft.
+- 33 mm coil holes in the cam cover: PHOTO-DERIVED, about 5 percent either way (used cover 2CR-11191-00-00).

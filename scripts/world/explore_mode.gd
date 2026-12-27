@@ -5,7 +5,6 @@ extends Node
 # the streets before the clock runs out, the leftover time carries over, and the best run is kept.
 
 const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
-const DEFAULT_BIKE := "honda_cbr150r"
 const START := Vector2(0.0, 0.0) # the map origin, Kuta/Legian
 # Riding constants. All ESTIMATE, typical road sport bike figures, none measured for a preset.
 const MAX_LEAN := deg_to_rad(42.0) # what a street rider uses; pegs touch near 50
@@ -43,6 +42,8 @@ var _land: Node3D
 var _info: Label
 var _minimap: Control
 var _touch_steer := 0.0
+var _touch_rear := false
+var _dt := 1.0 / 60.0 # the last step ridden; assist() runs before it
 var _rng := RandomNumberGenerator.new()
 
 
@@ -93,6 +94,13 @@ func to_road() -> void:
 func assist(key_clutch: bool) -> bool:
 	var sim: EngineSim = _main._sim
 	var spec: EngineSpec = _main.spec
+	# Space or the brake button is the front lever; C is the rear pedal
+	var pedal := 1.0 if _touch_rear or Input.is_physical_key_pressed(KEY_C) else 0.0
+	# the right stick is free in explore (no camera on it): pulled back it is the pedal
+	var pad := Gamepad.device()
+	if pad >= 0:
+		pedal = maxf(pedal, Gamepad.stick_axis(pad, Gamepad.right_y_axis, Gamepad.right_y_rest, Gamepad.right_y_inverted))
+	sim.rear_pedal = move_toward(maxf(sim.rear_pedal, 0.0), pedal, _dt / EngineSim.BRAKE_APPLY_TIME)
 	var own_clutch: bool = key_clutch or _main._touch_clutch > 0.0 or sim.clutch_pull > 0.0
 	if KeyboardControls.shift_force(false) != 0.0 or Gamepad.shift_force(Gamepad.device()) != 0.0:
 		manual = true
@@ -109,16 +117,13 @@ func assist(key_clutch: bool) -> bool:
 		lever = 1.0
 	if sim.gear.gear == 0:
 		return false
-	var dt: float = _main.get_process_delta_time()
-	if dt <= 0.0:
-		dt = 1.0 / 60.0
 	var radius := EngineSim.tire_radius_m(spec)
 	var road_rpm: float = sim.speed / radius * spec.primary_ratio * float(spec.gear_ratios[sim.gear.gear - 1]) * spec.final_drive * 60.0 / TAU
 	var slip := DrivenAxle.slip(sim.rear_wheel_rpm(spec) * TAU / 60.0, sim.speed, radius)
 	if not own_clutch:
-		sim.clutch_pull = _feather(sim, spec, road_rpm, slip, dt)
+		sim.clutch_pull = _feather(sim, spec, road_rpm, slip, _dt)
 	# gears change on road speed, so a spinning wheel cannot fool them
-	_shift_wait = maxf(_shift_wait - dt, 0.0)
+	_shift_wait = maxf(_shift_wait - _dt, 0.0)
 	var up_at: float = spec.redline_rpm * lerpf(0.55, 0.87, _main._throttle)
 	if _shift_wait <= 0.0 and road_rpm > up_at and sim.gear.gear < spec.gear_ratios.size():
 		sim.gear.gear += 1
@@ -131,28 +136,31 @@ func assist(key_clutch: bool) -> bool:
 	return false
 
 
-# Pulls away the way a rider does: holds the revs in the friction zone, lets the lever out as the road speed comes up,
-# and eases it back in if the rear breaks loose. Returns the lever position, 0.5 and under being fully home.
+# Pulls away the way a rider does: feeds the lever out only until the clutch carries what the rear tyre can hold, so the
+# torque never lights it up, and lets go of the lever once engine and road speed have met. Returns the lever position.
 func _feather(sim: EngineSim, spec: EngineSpec, road_rpm: float, slip: float, dt: float) -> float:
-	var throttle: float = _main._throttle
 	var idle := spec.idle_target_rpm
-	if road_rpm > idle * 2.5 or (road_rpm > idle * 1.6 and road_rpm > sim.rpm * 0.93):
-		lever = move_toward(lever, 0.0, 1.5 * dt) # pulled away: home, and wheelspin is the throttle's business from here
-	elif throttle <= 0.02:
+	if road_rpm > idle * 1.6 and road_rpm > sim.rpm * 0.93:
+		lever = move_toward(lever, 0.0, 1.5 * dt) # engine and road have met: home
+	elif _main._throttle <= 0.02:
 		if road_rpm < idle * 1.2:
 			lever = 1.0 # coming to a stop
 	else:
-		var hold := idle * 1.3 + throttle * spec.redline_rpm * 0.2
-		var rate := clampf((sim.rpm - hold) / maxf(hold, 1.0), -1.0, 0.35) # out gently, in quickly
-		if slip > 0.12:
-			rate = -1.0
-		lever = clampf(lever - rate * dt * 1.5, 0.5, 0.95)
+		var ratio := spec.primary_ratio * float(spec.gear_ratios[sim.gear.gear - 1]) * spec.final_drive
+		# the rear's standing load; the transfer under drive is the margin
+		var grip_nm := Wheel.TYRE_MU_PEAK * sim.corner_grip * sim.surface_grip_left * spec.road_mass_kg() * 9.81 * (1.0 - EngineSim.FRONT_STATIC_SHARE) 			* EngineSim.tire_radius_m(spec) / (ratio * EngineSim.DRIVE_EFFICIENCY)
+		var engage := clampf(sqrt(grip_nm / maxf(sim.clutch_capacity(spec), 1.0)), 0.0, 1.0) # capacity goes with engagement squared
+		var want := lerpf(EngineSim.CLUTCH_BITE_END, EngineSim.CLUTCH_BITE_START, engage)
+		if sim.rpm < idle * 1.2 or slip > 0.15:
+			want = 0.95
+		lever = move_toward(lever, want, 1.5 * dt)
 	return lever
 
 
 func _process(delta: float) -> void:
 	if _main._paused:
 		return
+	_dt = delta
 	var sim: EngineSim = _main._sim
 	var speed := maxf(sim.speed, 0.0)
 	ride(delta, speed, _steer_input())
@@ -354,6 +362,13 @@ func _build_screen() -> void:
 			button.anchor_right = 0.5
 			button.offset_left = side * 80.0 - 48.0
 			button.offset_top = 16.0
+		var rear := Button.new()
+		rear.text = "REAR BRAKE"
+		rear.focus_mode = Control.FOCUS_NONE
+		rear.custom_minimum_size = Vector2(200, 72)
+		rear.button_down.connect(func() -> void: _touch_rear = true)
+		rear.button_up.connect(func() -> void: _touch_rear = false)
+		box.add_child(rear)
 		var again := Button.new()
 		again.text = "Ride again"
 		again.focus_mode = Control.FOCUS_NONE
@@ -372,7 +387,7 @@ func _show(road: Dictionary) -> void:
 	if over:
 		text = "OUT OF TIME\n%d flags, %.2f km (best %.2f km)\nPress Enter to ride again" % [flags, metres / 1000.0, best / 1000.0]
 	else:
-		text += "\n%s   A/D steer   R back to street" % ("manual gears" if manual else "auto gears (Q/E for manual)")
+		text += "\n%s   A/D steer   Space/A front brake, C/right stick back rear   R back to street" % ("manual gears" if manual else "auto gears (Q/E for manual)")
 	_info.text = text
 	if target >= 0:
 		var rel := (map.points[target] - pos) * BadungMap.SCALE

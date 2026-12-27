@@ -23,8 +23,9 @@ func _check(ok: bool, what: String) -> void:
 		print("FAIL ", what)
 
 
-func _supply(id: String, v: float) -> Array:
+func _supply(id: String, v: float, inlet := "stock") -> Array:
 	var spec := DynoRunner.spec_for(id)
+	spec.intake_display = inlet
 	var sim := Probe.new()
 	sim.audio_enabled = false
 	sim.fixed = v
@@ -41,6 +42,8 @@ func _run() -> void:
 	var q := 0.5 * 1.2 * 60.0 * 60.0
 	_check(absf(fast[0] - still[0] - still[2] * q) < 2.0, "pressure rise %.0f Pa" % (fast[0] - still[0]))
 	_check(absf(fast[1] - still[1] - 3600.0 / 2010.0) < 0.01, "temperature rise %.2f K" % (fast[1] - still[1]))
+	var open := _supply("yamaha_yzf_r1m", 60.0, "velocity_stack")
+	_check(absf(open[0] - EngineAir.P0) < 1.0 and absf(open[1] - EngineAir.T0) < 0.01, "open stacks have no ram pressure or temperature rise")
 	var plain := _supply("yamaha_mt07", 60.0)
 	_check(absf(plain[0] - EngineAir.P0) < 1.0 and absf(plain[1] - EngineAir.T0) < 0.01, "no duct, no rise")
 	for id in ["kawasaki_zx25r", "yamaha_yzf_r6", "yamaha_mt07"]:

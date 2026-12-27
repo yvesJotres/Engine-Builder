@@ -47,7 +47,7 @@ static func add_brake_rotor(wheel: Node3D, x: float, radius: float, material: Ma
 	var rotor_material := material.duplicate() as StandardMaterial3D
 	rotor_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	rotor_material.metallic = 0.6
-	rotor.material_override = rotor_material
+	rotor.material_override = Materials.brake_track(material)
 	rotor.position.x = x
 	wheel.add_child(rotor)
 	# the edges that make it a disc: without them the two perforated faces are separate sheets with nothing between
@@ -190,7 +190,12 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	# on the real machine.
 	var rear_master := countershaft + Vector3(BikeChassis.REAR_BRAKE_PEDAL_SIDE * (half_width + 0.18), 0.05, -1.15)
 	var reservoir_mat := Materials.named("reservoir")
-	if parts.front_master == "cbr250rr_axial":
+	var front_axis := Vector3.UP
+	if r1m_rear: # its whole cockpit is its own
+		const CockpitR1M := preload("res://scripts/model/bike/parts/cockpit_r1m.gd")
+		front_master = CockpitR1M.add_master(brakes, host, steel, dark, reservoir_mat)
+		front_axis = CockpitR1M.frame(host, -1.0).up # it leans with its bar
+	elif parts.front_master == "cbr250rr_axial":
 		front_master = FrontCBR250RR.add_master(brakes, rider_right_bar, steel, dark)
 	elif not parts.integral_front_reservoir:
 		front_master = add_front_master(brakes, rider_right_bar, steel, dark, reservoir_mat)
@@ -229,11 +234,9 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	var rear_x: float = rear_side * (host._rear_half + 0.37)
 	var pivot_guide := Vector3(rear_x, maxf(countershaft.y + 0.65, rear.y + 0.74), countershaft.z - 1.56)
 	var rear_route: Array = [pivot_guide]
-	if r1m_rear: # from the ABS unit up over the arm, off the photo; from there on it is the same run along the arm
-		rear_route = []
-		for i in RearR1M.LINE_BACK.size():
-			rear_route.append(RearR1M.at(pivot, rear_side * 1.25, RearR1M.LINE_BACK[i]))
-		pivot_guide = rear_route[-1]
+	if r1m_rear:
+		rear_route = RearR1M.guides(pivot, RearR1M.REAR_HOSE)
+		pivot_guide = pivot + Vector3(0.0, 0.0, RearR1M.ARM_START)
 	var on_arm: Array = []
 	var arm := host.get_node_or_null("Chassis/Swingarm%d" % int(rear_side)) as MeshInstance3D
 	if arm != null:
@@ -243,22 +246,24 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 			var casting := host.get_node_or_null("Chassis/%s%d" % [part, int(rear_side)]) as MeshInstance3D
 			if casting != null:
 				faces.append_array(casting.transform * casting.mesh.get_faces())
-		for i in rear_route.size() if r1m_rear else 0:
-			rear_route[i].y = maxf(rear_route[i].y, _above(arm_top(faces, rear_route[i].z).y))
 		for share: float in [0.14, 0.3, 0.5] if r1m_rear else [0.3, 0.45, 0.6, 0.75, 0.86]:
 			var top := arm_top(faces, lerpf(pivot_guide.z, rear.z, share))
 			if is_finite(top.y):
 				on_arm.append(top)
-				rear_route.append(top + Vector3(0.0, HOSE_RADIUS + ARM_AIR, 0.0))
-	if r1m_rear:
-		rear_route.append(RearR1M.at(rear, rear_centre.x + rear_side * 0.25, RearR1M.HOSE_OUT))
-	if on_arm.is_empty(): # no arm on the disc's side (single-sided): guide it straight to the caliper
+				if not r1m_rear:
+					rear_route.append(top + Vector3(0.0, HOSE_RADIUS + ARM_AIR, 0.0))
+	if on_arm.is_empty() and not r1m_rear: # no arm on the disc's side (single-sided): guide it straight to the caliper
 		rear_route.append(Vector3(rear_x, rear.y + 0.74, rear.z + 0.85))
 
-	var master_port := front_master - Vector3(0.0, BANJO_HEIGHT * 0.5, 0.0)
+	var master_port := front_master - front_axis * BANJO_HEIGHT * 0.5
 	var front_caliper := caliper_port(brakes.get_node("FrontCaliper") as Node3D, front_side, fork_mid)
 	var rear_caliper := caliper_port(brakes.get_node("RearCaliper") as Node3D, rear_side, rear_route[-1]) if not r1m_rear \
 			else RearR1M.caliper_port(brakes.get_node("RearCaliper") as Node3D, rear_side)
+	var front_port: Vector3 = front_caliper[0]
+	var fork_run := [fork_mid]
+	if r1m: # the crossover's eye lies under the main hose's, on the same bolt
+		front_port += front_caliper[1] * BANJO_HEIGHT
+		fork_run = RearR1M.guides(front, RearR1M.FRONT_HOSE_DOWN)
 	var front_line: MeshInstance3D
 	var rear_line: MeshInstance3D
 	if has_abs:
@@ -295,33 +300,36 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 		var ports := {} # four banjos on the module's top face: in and out, front and rear
 		for item in [["FrontIn", -0.07, 0.11], ["FrontOut", 0.07, 0.11], ["RearIn", -0.07, -0.11], ["RearOut", 0.07, -0.11]]:
 			ports[item[0]] = module_pos + Vector3(item[1], 0.18 + BANJO_HEIGHT * 0.5, item[2])
-		brake_line(brakes, "FrontFeed", master_port, Vector3.UP, [fork_top] if not r1m_rear else RearR1M.spar_route(pivot, 0.06, true), ports.FrontIn, Vector3.UP, steel)
-		front_line = brake_line(brakes, "FrontBrakeHose", ports.FrontOut, Vector3.UP, ([] if not r1m_rear else RearR1M.spar_route(pivot, -0.06)) + [fork_top, fork_mid], front_caliper[0], front_caliper[1], steel)
-		brake_line(brakes, "RearFeed", rear_port, rear_port_axis, RearR1M.LINE_UP.map(func(p: Vector2) -> Vector3: return RearR1M.at(pivot, BikeChassis.REAR_BRAKE_PEDAL_SIDE * RearR1M.MASTER_X, p)) if r1m_rear else [], ports.RearIn, Vector3.UP, steel)
+		var rear_axis := Vector3.UP
+		if r1m_rear: # spread to clear each other, the rear pair on the outer face because their lines come from below. ESTIMATE
+			var face := 0.18 + BANJO_HEIGHT * 0.5
+			rear_axis = Vector3.LEFT
+			ports = {"FrontIn": module_pos + Vector3(-0.11, face, 0.11), "FrontOut": module_pos + Vector3(0.11, face, 0.11),
+				"RearIn": module_pos + Vector3(-0.16 - BANJO_HEIGHT * 0.5, 0.0, 0.11), "RearOut": module_pos + Vector3(-0.16 - BANJO_HEIGHT * 0.5, 0.0, -0.11)}
+		brake_line(brakes, "FrontFeed", master_port, front_axis, [fork_top] if not r1m_rear else RearR1M.guides(pivot, RearR1M.FRONT_FEED), ports.FrontIn, Vector3.UP, steel, r1m_rear, RearR1M.FEED_NECK if r1m_rear else Vector3.ZERO)
+		front_line = brake_line(brakes, "FrontBrakeHose", ports.FrontOut, Vector3.UP, (RearR1M.guides(pivot, RearR1M.FRONT_HOSE) if r1m_rear else [fork_top]) + fork_run, front_port, front_caliper[1], steel, r1m_rear)
+		brake_line(brakes, "RearFeed", rear_port, rear_port_axis, RearR1M.guides(pivot, RearR1M.REAR_FEED) if r1m_rear else [], ports.RearIn, rear_axis, steel, r1m_rear)
 		if r1m_rear:
-			for i: int in RearR1M.SPAR_CLIPS:
-				var held: Vector3 = pivot + RearR1M.SPAR_LINES[i]
-				for line: String in ["FrontFeed", "FrontBrakeHose"]:
-					hose_clip(brakes, "%sClip%d" % [line, i], brakes.get_node(line + "0") as MeshInstance3D, held, Vector3(RearR1M.SPAR_WALL, held.y, held.z), dark)
-		rear_line = brake_line(brakes, "RearBrakeHose", ports.RearOut, Vector3.UP, rear_route, rear_caliper[0], rear_caliper[1], steel)
+			for held: Vector3 in RearR1M.SPAR_CLIPS:
+				# the feed is held at the rear clip only: a second one would pull it tight at full left lock
+				for line: String in ["FrontFeed", "FrontBrakeHose"] if held == RearR1M.SPAR_CLIPS.keys()[0] else ["FrontBrakeHose"]:
+					hose_clip(brakes, "%sClip%d" % [line, RearR1M.SPAR_CLIPS.keys().find(held)], brakes.get_node(line + "0") as MeshInstance3D, pivot + held, Vector3(RearR1M.SPAR_CLIPS[held], pivot.y + held.y, pivot.z + held.z), dark)
+		rear_line = brake_line(brakes, "RearBrakeHose", ports.RearOut, rear_axis, rear_route, rear_caliper[0], rear_caliper[1], steel, r1m_rear)
 	else:
-		front_line = brake_line(brakes, "FrontBrakeHose", master_port, Vector3.UP, [fork_top, fork_mid], front_caliper[0], front_caliper[1], steel)
+		front_line = brake_line(brakes, "FrontBrakeHose", master_port, front_axis, [fork_top] + fork_run, front_port, front_caliper[1], steel)
 		rear_line = brake_line(brakes, "RearBrakeHose", rear_port, rear_port_axis, rear_route, rear_caliper[0], rear_caliper[1], steel)
 	if r1m:
-		# Route (ESTIMATE): the left caliper is fed from the right one's banjo bolt, over the tyre behind the legs
-		var left := BikeForks.leg(host, -front_side)
-		var over: float = front.y + host._front_tire_radius + 0.75
-		var left_mid := BikeForks.at_height(left[0], left[1], front.y + 1.7) + behind
-		var left_caliper := caliper_port(brakes.get_node("FrontCaliperLeft") as Node3D, -front_side, left_mid)
-		var left_line := brake_line(brakes, "FrontBrakeHoseLeft", front_caliper[0] + front_caliper[1] * BANJO_HEIGHT, front_caliper[1],
-			[fork_mid + Vector3(0, 0, -0.12), BikeForks.at_height(leg[0], leg[1], over) + behind, BikeForks.at_height(left[0], left[1], over) + behind, left_mid],
-			left_caliper[0], left_caliper[1], steel)
-		for height: float in [over - front.y, 1.7]:
-			var stay := BikeForks.at_height(left[0], left[1], front.y + height)
-			hose_clip(brakes, "FrontHoseClipLeft%d" % int(height), left_line, stay + behind, stay, dark)
+		# the left caliper is fed from the right one's banjo bolt
+		var left_caliper := caliper_port(brakes.get_node("FrontCaliperLeft") as Node3D, -front_side, fork_mid)
+		var left_line := brake_line(brakes, "FrontBrakeHoseLeft", front_caliper[0], front_caliper[1],
+			RearR1M.guides(front, RearR1M.FRONT_CROSSOVER), left_caliper[0], left_caliper[1], steel, true)
+		# every holder rides with the wheel: a clip on the fork's sliding tube would be hit by the upper leg
+		RearR1M.add_hose_holder(brakes, front, front_side, front_line, steel, dark)
+		RearR1M.add_hose_holder(brakes, front, -front_side, left_line, steel, dark)
+		hose_clip(brakes, "FrontHoseClipCrossover", left_line, front + Vector3(0.0, 2.7, -1.88), front + Vector3(0.0, 2.58, -1.86), dark) # onto the mudguard
 	# clips hold the run: two to the fork leg, the rest down onto the swingarm
 	var index := 0
-	for height: float in [2.7, 1.7]:
+	for height: float in [] if r1m else [2.7, 1.7]:
 		var stay := BikeForks.at_height(leg[0], leg[1], front.y + height)
 		hose_clip(brakes, "FrontHoseClip%d" % index, front_line, stay + behind, stay, dark)
 		index += 1
@@ -329,11 +337,6 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 		if i < on_arm.size():
 			var top: Vector3 = on_arm[i]
 			hose_clip(brakes, "RearHoseClip%d" % i, rear_line, top + Vector3(0.0, HOSE_RADIUS + ARM_AIR, 0.0), top + Vector3(0.0, 0.012, 0.0), dark) # the tab seats on the casting
-
-
-# The height a hose runs at over a casting whose top is at y; off the casting there is no limit.
-static func _above(y: float) -> float:
-	return y + HOSE_RADIUS + ARM_AIR if is_finite(y) else -INF
 
 
 # The top of a swingarm casting where it crosses the plane z: its mid-width and highest point. y is INF off the arm.
@@ -367,24 +370,33 @@ static func caliper_port(caliper: Node3D, side: float, from: Vector3) -> Array:
 	return [caliper.transform * (seat + Vector3(side * BANJO_HEIGHT * 0.5, 0.0, 0.0)), caliper.basis.x * side]
 
 
-# One hydraulic line: a banjo eye at each end and the hose between their necks, through the guide points.
+# One hydraulic line: a banjo eye at each end and the hose between their necks, through the guide points. `smooth` draws one
+# curve through all of them, for a route whose guides were fitted to a bend radius.
+# `neck` is for an angled first banjo: the way its neck points, instead of square to the bolt.
 static func brake_line(parent: Node3D, line_name: String, from: Vector3, from_axis: Vector3, guides: Array,
-		to: Vector3, to_axis: Vector3, steel: Material) -> MeshInstance3D:
-	var first := add_banjo(parent, line_name + "BanjoA", from, from_axis, guides[0] if not guides.is_empty() else to, steel)
+		to: Vector3, to_axis: Vector3, steel: Material, smooth := false, neck := Vector3.ZERO) -> MeshInstance3D:
+	var first := add_banjo(parent, line_name + "BanjoA", from, from_axis, guides[0] if not guides.is_empty() else to, steel, neck)
 	var last := add_banjo(parent, line_name + "BanjoB", to, to_axis, guides[-1] if not guides.is_empty() else from, steel)
 	var points: Array = [first[0], first[0] + first[1] * 0.12]
 	points.append_array(guides)
 	points.append_array([last[0] + last[1] * 0.12, last[0]])
+	if smooth:
+		var ends: Array = [first[0]] + guides + [last[0]]
+		points = []
+		for i in ends.size() - 1:
+			for step in 3:
+				points.append((ends[i] as Vector3).cubic_interpolate(ends[i + 1], ends[maxi(i - 1, 0)], ends[mini(i + 2, ends.size() - 1)], step / 3.0))
+		points.append(last[0])
 	return CableMesh.add(parent, line_name + "0", PackedVector3Array(points), HOSE_RADIUS, Materials.tyre())
 
 
 # The eye round the banjo bolt, with its neck turned towards where the hose goes. Returns [neck end, neck direction].
 # The bolt head and sealing washers are not drawn: no sourced size.
-static func add_banjo(parent: Node3D, banjo_name: String, at: Vector3, axis: Vector3, towards: Vector3, steel: Material) -> Array:
+static func add_banjo(parent: Node3D, banjo_name: String, at: Vector3, axis: Vector3, towards: Vector3, steel: Material, neck := Vector3.ZERO) -> Array:
 	var run := (towards - at).slide(axis.normalized())
 	if run.length_squared() < 0.0001:
 		run = axis.cross(Vector3.BACK)
-	run = run.normalized()
+	run = run.normalized() if neck == Vector3.ZERO else neck.normalized()
 	add_tube(parent, banjo_name, at, axis, BANJO_RADIUS, BANJO_HEIGHT, steel)
 	var end := at + run * (BANJO_RADIUS + HOSE_RADIUS * 2.0) # neck length is an estimate
 	BikeChassis.add_member(parent, banjo_name + "Neck", at + run * BANJO_RADIUS * 0.8, end, HOSE_RADIUS * 1.15, steel)

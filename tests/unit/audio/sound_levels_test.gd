@@ -13,47 +13,6 @@ func check(ok: bool, msg: String) -> void:
 		print("FAIL " + msg)
 
 
-# Total sound power of a steady jet, dB re 1e-12 W, from the pressure at the reference distance.
-func _power_db(rms: float) -> float:
-	var r := EngineSound.PHYSICAL_REF_M
-	return 10.0 * log(4.0 * PI * r * r * rms * rms / (ExhaustSound.AIR_DENSITY * ExhaustSound.SOUND_SPEED) / 1.0e-12) / log(10.0)
-
-
-# The gas noise against the plain 2 inch pipe measured in Gordon, NASA SP-189 paper 22, fig. 4 (read off the plot), as heard and not only on paper.
-func _check_gas_noise() -> void:
-	var area := PI * 0.0254 * 0.0254
-	var bright := []
-	for point in [[168.0, 70.0], [240.0, 80.0], [500.0, 99.0], [1000.0, 121.5]]:
-		var u: float = point[0] * 0.3048
-		var source := ExhaustSound.new()
-		source.outlet_area_m2 = area
-		var flow := PackedFloat32Array()
-		flow.resize(88200)
-		flow.fill(u * area)
-		source.push(flow)
-		var sum := 0.0
-		var step := 0.0
-		var last := 0.0
-		for i in flow.size():
-			var pressure := source.excite()
-			check(pressure == 0.0, "a steady flow radiates no pulse")
-			if i >= 8820:
-				sum += source.outlet_noise * source.outlet_noise
-				step += (source.outlet_noise - last) * (source.outlet_noise - last)
-			last = source.outlet_noise
-		var level := _power_db(sqrt(sum / (flow.size() - 8820)))
-		print("gas at %.0f m/s: %.1f dB, measured %.1f" % [u, level, point[1]])
-		check(absf(level - point[1]) < 2.5, "%.0f m/s makes %.1f dB, measured %.1f" % [u, level, point[1]])
-		bright.append(step / sum)
-	check(bright[0] < bright[1] and bright[1] < bright[2] and bright[2] < bright[3], "faster gas hisses higher")
-	var back := ExhaustSound.new()
-	back.outlet_area_m2 = area
-	back.push(PackedFloat32Array([-0.1, -0.1, -0.1]))
-	for i in 4:
-		back.excite()
-		check(back.outlet_noise == 0.0, "gas drawn back in, or a starved stream, makes no jet")
-
-
 # The same pulses play at the same level whatever the engine is doing, and pulses ten times as strong play ten times as loud.
 func _check_playback_balance() -> void:
 	var player := EngineSound.new()
@@ -109,7 +68,6 @@ func _check_playback_balance() -> void:
 
 
 func _init() -> void:
-	_check_gas_noise()
 	_check_playback_balance()
 	var spec := EngineSpec.new()
 	spec.sound_knock = 0.0

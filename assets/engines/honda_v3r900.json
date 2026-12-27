@@ -1,8 +1,25 @@
 {
   "display_name": "Honda V3R 900 E-Compressor (2025)",
+  "oe_parts": {
+    "rear_brake_remote_reservoir": false,
+    "seat": {
+      "style": "sport",
+      "height_mm": 830
+    }
+  },
   "geometry": {
     "fork_model": "inverted_fork",
     "cylinders": 3,
+    "wall_heat_capacity_j_k": 16200.0,
+    "coolant_heat_capacity_j_k": 7800.0,
+    "wall_coolant_conductance_w_k": 373.0,
+    "radiator_core_mm": [249.0, 212.0, 22.0],
+    "coolant_flow_lpm": 139.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 6100.0,
+    "oil_cooler_conductance_w_k": 28.0,
+    "oil_coolant_conductance_w_k": 140.0,
     "displacement_cc": 899.9,
     "bore_mm": 75.0,
     "stroke_mm": 67.9,

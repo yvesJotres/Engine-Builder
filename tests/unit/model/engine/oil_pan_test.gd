@@ -22,7 +22,7 @@ func _init() -> void:
 		root.add_child(engine)
 		engine.build(spec, id)
 		var pan := engine.get_node_or_null("OilPan") as Node3D
-		var expected: bool = spec.stroke_type != "two_stroke" and not id in EngineModel.DRY_SUMP_PRESETS
+		var expected: bool = spec.stroke_type != "two_stroke" and not Presets.oe_parts(id).get("dry_sump", false)
 		check((pan != null) == expected, "%s: oil pan %s, expected %s" % [id, "present" if pan != null else "absent", "present" if expected else "absent"])
 		if pan != null:
 			check(pan.position.y < engine.crank_position().y, "%s: the pan hangs below the crank" % id)

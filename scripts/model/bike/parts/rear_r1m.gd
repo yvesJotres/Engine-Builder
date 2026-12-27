@@ -18,7 +18,7 @@ const PISTON := Vector2(-18, 94)
 const BOSS := [Vector2(-19, 115.1), Vector2(-21.2, 130)]
 const BANJO := Vector2(-18.9, 136)
 const WASHER := 1.5 # the sealing washer under the banjo, an estimate
-const HOSE_OUT := Vector2(31, 150)
+const ARM_START := -2.615 # from the pivot: where the caliper hose comes onto the arm
 const BLEEDER := [Vector2(-38.8, 119.3), Vector2(-57.1, 130.7)]
 const PICKUP := Vector2(2.1, -46.8)
 const PICKUP_BOLT := Vector2(16.6, -45.8)
@@ -44,33 +44,47 @@ const GUARD_LEFT_HOLE := [Vector2(-166.6, 64.1), Vector2(-187.9, 75.9), Vector2(
 const HANGER_BOLTS := [Vector2(-58.8, 47.2), Vector2(-52.4, -32.2)] # both photos, within 2 mm
 const GUARD_BOLTS := {-1: [Vector2(-151.3, 72.2), Vector2(-165.2, 34.9)], 1: [Vector2(-109.9, 43.1), Vector2(-162.5, 15.6)]}
 const PEG := Vector2(-186.6, -26.1)
-const TOE := Vector2(-48.0, -75.0)
 const MASTER := [Vector2(-199, -4.4), Vector2(-187.4, 29.2), Vector2(-169.6, 84.4), Vector2(-165.5, 98.8)] # clevis, boot, body top, outlet
 const FEED_PORT := Vector2(-199.9, 72.5)
 const FEED_HOSE := [Vector2(-123.5, 142), Vector2(-156.6, 141.8), Vector2(-179.8, 130.2), Vector2(-193.2, 110.7), Vector2(-200.6, 89.1)]
 const CUP := [Vector2(-104.9, 139.2), Vector2(-106.3, 173.5), Vector2(-106.9, 188.1)]
 const STRAP := [Vector2(-81.8, 165), Vector2(-75.1, 129.8), Vector2(-76.7, 109.6)]
-const LINE_UP := [Vector2(-116.3, 84.3), Vector2(-87.7, 79.6), Vector2(-70.8, 99.2), Vector2(-71, 132.3)]
-const LINE_BACK := [Vector2(-96.3, 143.1), Vector2(-94.2, 121.9), Vector2(-108.8, 102.4), Vector2(-143.2, 103.3), Vector2(-179.2, 116.0), Vector2(-210.8, 136.0), Vector2(-235.2, 152.7), Vector2(-261.5, 158.7)]
 const CUP_R := 18.0
 const FEED_R := 0.065 # the wide low-pressure hose
 
 # Across the bike, scene units, all estimates.
 const HANGER_X := Vector2(1.82, 1.90)
 const MASTER_X := 1.69
-const CUP_X := 2.23
-const STRAP_X := 2.46
-const PEG_X := Vector2(2.06, 2.91)
-const PEDAL_X := 1.99
-const MODULE := Vector3(-1.2, 2.10, -0.62) # the ABS unit, from the pivot: out of sight in the photos, so its place is an estimate
+const CUP_X := 1.40 # from the photo from above
+const STRAP_X := Vector2(1.48, 1.68) # inner face at the cup and at the frame: the strap leans in to the cup
+const PEDAL_X := MASTER_X # the brake pedal turns in line with the cylinder, behind the hanger
+const MODULE := Vector3(-0.88, 2.17, -0.98) # the ABS unit, from the pivot: out of sight in the photos, so its place is an estimate
 
-# The front lines, from the pivot: along the inside of the right-hand spar, under the tubes that cross it, then out over
-# its top behind the headstock. Out of sight in the photos, so this route is an estimate.
-const SPAR_LINES := [Vector3(-2.00, 2.55, 0.10), Vector3(-2.09, 2.50, 0.73), Vector3(-2.09, 2.71, 1.53), Vector3(-2.09, 2.93, 2.33),
-	Vector3(-2.08, 2.98, 2.73), Vector3(-2.06, 3.23, 3.13), Vector3(-1.94, 3.73, 3.63), Vector3(-1.72, 4.12, 3.98),
-	Vector3(-1.42, 4.49, 4.35), Vector3(-1.45, 4.63, 4.65), Vector3(-1.75, 4.45, 5.05)]
-const SPAR_CLIPS := [1, 3] # at these points a clip holds both lines to the spar's inner wall
-const SPAR_WALL := -2.18
+# The brake lines' guide points, fitted to clear the drawn bike by about 3 mm or more and to bend no tighter than 38 mm
+# (docs/brake_references.md). Out of sight in the photos along the spar, so that part of the route is an estimate.
+# From the pivot: bar to ABS unit, hanging below the master, over the right-hand spar and along inside it, with slack for full left lock.
+const FEED_NECK := Vector3(-0.15, -1.0, -1.0) # the banjo at the bar is angled down and back, for the hose comes up to it from below. Its angle is an estimate
+const FRONT_FEED := [Vector3(-1.81, 4.10, 6.10), Vector3(-1.87, 3.86, 5.91), Vector3(-1.95, 3.73, 5.62), Vector3(-2.00, 3.80, 5.32), Vector3(-2.01, 4.00, 5.05),
+	Vector3(-2.00, 4.19, 4.79), Vector3(-1.98, 4.33, 4.50), Vector3(-1.93, 4.36, 4.19), Vector3(-1.85, 4.23, 3.92), Vector3(-1.78, 4.00, 3.70),
+	Vector3(-1.74, 3.76, 3.50), Vector3(-1.72, 3.53, 3.27), Vector3(-1.70, 3.31, 3.02), Vector3(-1.67, 3.10, 2.77), Vector3(-1.61, 2.89, 2.55),
+	Vector3(-1.53, 2.67, 2.32), Vector3(-1.48, 2.49, 2.06), Vector3(-1.47, 2.40, 1.76), Vector3(-1.49, 2.41, 1.44), Vector3(-1.51, 2.50, 1.13),
+	Vector3(-1.50, 2.60, 0.83), Vector3(-1.45, 2.63, 0.50), Vector3(-1.37, 2.60, 0.19), Vector3(-1.31, 2.53, -0.12), Vector3(-1.25, 2.45, -0.42)]
+# From the pivot: ABS unit forward beside the feed, over the spar behind the headstock, and down behind the fork leg.
+const FRONT_HOSE := [Vector3(-0.93, 2.44, -0.30), Vector3(-1.18, 2.49, 0.01), Vector3(-1.38, 2.48, 0.38), Vector3(-1.56, 2.49, 0.75), Vector3(-1.73, 2.53, 1.10),
+	Vector3(-1.86, 2.62, 1.46), Vector3(-1.95, 2.72, 1.86), Vector3(-1.99, 2.81, 2.26), Vector3(-1.99, 2.91, 2.64), Vector3(-1.97, 3.07, 3.00),
+	Vector3(-1.93, 3.32, 3.34), Vector3(-1.86, 3.60, 3.61), Vector3(-1.73, 3.89, 3.85), Vector3(-1.59, 4.20, 4.08), Vector3(-1.53, 4.47, 4.38),
+	Vector3(-1.60, 4.55, 4.76), Vector3(-1.69, 4.36, 5.09), Vector3(-1.71, 4.06, 5.36), Vector3(-1.64, 3.78, 5.64), Vector3(-1.55, 3.54, 5.97),
+	Vector3(-1.52, 3.25, 6.24), Vector3(-1.47, 2.88, 6.38), Vector3(-1.39, 2.49, 6.38), Vector3(-1.30, 2.08, 6.33)]
+# From the front axle: the last of it, 186 mm behind the axle where the holder is, as in the photo of the bare bike.
+const FRONT_HOSE_DOWN := [Vector3(-1.23, 2.95, -2.04), Vector3(-1.17, 2.56, -2.02), Vector3(-1.16, 2.17, -1.97), Vector3(-1.17, 1.76, -1.87), Vector3(-1.16, 1.38, -1.73)]
+# From the front axle: right caliper to left, over the mudguard behind the legs. ESTIMATE
+const FRONT_CROSSOVER := [Vector3(-0.97, 1.94, -1.84), Vector3(-0.47, 2.64, -1.88), Vector3(0.47, 2.64, -1.88), Vector3(0.98, 1.94, -1.84)]
+const HOSE_HOLDER := [Vector2(-159, 85), Vector2(-180, 172)] # from the caliper's upper bolt to the hose, (ahead, up) from the axle
+const REAR_FEED := [Vector3(-1.66, 0.78, -1.17), Vector3(-1.54, 0.88, -0.89), Vector3(-1.37, 1.10, -0.74), Vector3(-1.23, 1.36, -0.72), Vector3(-1.13, 1.65, -0.78)]
+const REAR_HOSE := [Vector3(-1.12, 1.58, -1.20), Vector3(-1.18, 1.31, -1.51), Vector3(-1.23, 1.30, -1.89), Vector3(-1.26, 1.42, -2.28), Vector3(-1.27, 1.48, -2.69),
+	Vector3(-1.29, 1.40, -3.08), Vector3(-1.30, 1.22, -3.43), Vector3(-1.30, 1.01, -3.78), Vector3(-1.29, 0.82, -4.16), Vector3(-1.26, 0.69, -4.52),
+	Vector3(-1.22, 0.61, -4.91), Vector3(-1.17, 0.54, -5.33)]
+const SPAR_CLIPS := {Vector3(-1.61, 2.53, 0.73): -1.69, Vector3(-2.02, 2.93, 2.33): -2.11} # where a clip holds the front hose, and the first one the feed too: the spar's inner wall there
 
 const SIDE_ON := Transform2D(Vector2(0, MM), Vector2(MM, 0), Vector2.ZERO) # (ahead, up) to (up, ahead)
 
@@ -86,7 +100,7 @@ static func add_disc(wheel: Node3D, x: float, steel: Material, dark: Material, h
 		_build_disc()
 	var side := signf(x)
 	var half := BikeBrakes.ROTOR_THICKNESS * 0.5
-	FrontR1M._part(wheel, "BrakeRotor", _meshes.ring, steel).position.x = x
+	FrontR1M._part(wheel, "BrakeRotor", _meshes.ring, Materials.brake_track(steel)).position.x = x
 	# the hub's own lobed flange carries the disc, and shows through its five openings
 	var hub := wheel.get_node_or_null("Rim/RimHub") as MeshInstance3D
 	var from: float = side * ((hub.mesh as CylinderMesh).height * 0.5 - 0.02) if hub != null else 0.0
@@ -167,38 +181,6 @@ static func caliper_port(caliper: Node3D, side: float) -> Array:
 
 
 # The hanger bolts to the back of the frame's leg; the heel guard is bolted to the outside of it.
-static func add_rearset(controls: Node3D, pivot: Vector3, side: int, steel: Material, dark: Material, rubber: Material) -> void:
-	var right := side < 0
-	FrontR1M._part(controls, "RearsetHanger%d" % side, FrontR1M.plate(PackedVector2Array(HANGER_RIGHT if right else HANGER_LEFT),
-		[PackedVector2Array(HANGER_RIGHT_HOLE)] if right else [], side * HANGER_X.x, side * HANGER_X.y, SIDE_ON), dark).position = Vector3(0, pivot.y, pivot.z)
-	FrontR1M._part(controls, "HeelGuard%d" % side, FrontR1M.plate(PackedVector2Array(GUARD_RIGHT if right else GUARD_LEFT),
-		[PackedVector2Array(GUARD_RIGHT_HOLE if right else GUARD_LEFT_HOLE)], side * HANGER_X.y, side * (HANGER_X.y + 0.04), SIDE_ON), dark).position = Vector3(0, pivot.y, pivot.z)
-	for i in 2:
-		BikeChassis.add_member(controls, "RearsetBoss%s%d" % ["Upper" if i == 0 else "", side], at(pivot, side * 1.50, HANGER_BOLTS[i]), at(pivot, side * HANGER_X.x, HANGER_BOLTS[i]), 0.10, dark)
-		BikeChassis.add_member(controls, "RearsetBolt%d_%d" % [i, side], at(pivot, side * 1.60, HANGER_BOLTS[i]), at(pivot, side * (HANGER_X.y + 0.05), HANGER_BOLTS[i]), 0.075, steel)
-		BikeChassis.add_member(controls, "GuardBolt%d_%d" % [i, side], at(pivot, side * HANGER_X.x, GUARD_BOLTS[side][i]), at(pivot, side * (HANGER_X.y + 0.06), GUARD_BOLTS[side][i]), 0.08, steel)
-	BikeChassis.add_member(controls, "RearsetHinge%d" % side, at(pivot, side * HANGER_X.x, PEG), at(pivot, side * PEG_X.x, PEG), 0.13, dark, 0.09)
-	BikeChassis.add_member(controls, "Footpeg%d" % side, at(pivot, side * PEG_X.x, PEG), at(pivot, side * PEG_X.y, PEG), 0.11, rubber)
-	BikeChassis.add_member(controls, "PegEnd%d" % side, at(pivot, side * PEG_X.y, PEG), at(pivot, side * (PEG_X.y + 0.06), PEG), 0.12, steel)
-
-
-# The pedal turns on the footrest's hinge (hidden in the photos, so an estimate); its short arm carries the pushrod's clevis.
-static func add_pedal(controls: Node3D, pivot: Vector3, side: int, steel: Material, rubber: Material) -> Node3D:
-	var pedal := Node3D.new()
-	pedal.name = "RearBrakePedal"
-	pedal.position = at(pivot, side * PEDAL_X, PEG)
-	controls.add_child(pedal)
-	var toe := at(Vector3.ZERO, 0.0, TOE - PEG)
-	BikeChassis.add_member(pedal, "Lever", Vector3.ZERO, toe, 0.055, steel)
-	BikeChassis.add_member(pedal, "ToePad", toe, toe + Vector3(side * 0.3, 0, 0), 0.09, rubber)
-	var inboard := side * (HANGER_X.y + 0.09 - PEDAL_X)
-	BikeChassis.add_member(pedal, "Pivot", Vector3(inboard - side * 0.05, 0, 0), Vector3(side * 0.08, 0, 0), 0.15, steel)
-	var clevis := at(Vector3.ZERO, inboard, MASTER[0] - PEG)
-	BikeChassis.add_member(pedal, "PushArm", Vector3(inboard, 0, 0), clevis, 0.05, steel)
-	BikeChassis.add_member(pedal, "Clevis", clevis + Vector3(side * 0.05, 0, 0), Vector3(side * (MASTER_X - PEDAL_X - 0.05), clevis.y, clevis.z), 0.045, steel)
-	return pedal
-
-
 # The master cylinder on the hanger, its cup on a strap from the frame, and the hose between them.
 # Returns the outlet as BikeBrakes.caliper_port does.
 static func add_master(brakes: Node3D, pivot: Vector3, side: float, steel: Material, dark: Material, glass: Material) -> Array:
@@ -226,14 +208,25 @@ static func add_master(brakes: Node3D, pivot: Vector3, side: float, steel: Mater
 	var cup := side * CUP_X
 	BikeChassis.add_member(brakes, "RearReservoir", at(pivot, cup, CUP[0]), at(pivot, cup, CUP[1]), CUP_R * MM, glass)
 	BikeChassis.add_member(brakes, "RearReservoirCap", at(pivot, cup, CUP[1]), at(pivot, cup, CUP[2]), CUP_R * MM + 0.01, dark)
-	var strap := side * STRAP_X
+	var strap := side * STRAP_X.x
+	var foot_x := side * STRAP_X.y
 	BikeChassis.add_member(brakes, "RearReservoirEar", at(pivot, cup, Vector2(CUP[0].x, STRAP[0].y)), at(pivot, strap, STRAP[0]), 0.045, glass)
-	for i in 2:
-		_strip(brakes, "RearReservoirBracket%d" % i, pivot, [STRAP[i], STRAP[i + 1]], 7.0, strap, strap + side * 0.025, steel)
-	_strip(brakes, "RearReservoirTab", pivot, [STRAP[2], Vector2(-40.0, STRAP[2].y)], 9.0, strap - side * 0.05, strap, dark)
-	BikeChassis.add_member(brakes, "RearReservoirBoss", at(pivot, side * 2.20, Vector2(-44.0, STRAP[2].y)), at(pivot, strap, Vector2(-44.0, STRAP[2].y)), 0.09, dark)
+	var lean := (strap - foot_x) / ((STRAP[0].y - STRAP[1].y) * MM)
+	var down: Array = [(STRAP[1] - STRAP[0]).normalized() * 7.0, (STRAP[2] - STRAP[1]).normalized() * 7.0]
+	var bend: Vector2 = (down[0] + down[1]).normalized().orthogonal() * 7.0
+	for i in 2: # the leaning half, then the upright half, meeting at the bend
+		var top: Vector2 = STRAP[0] - down[0] if i == 0 else STRAP[1]
+		var end: Vector2 = STRAP[1] if i == 0 else STRAP[2] + down[1]
+		var out: Array = [down[0].orthogonal(), bend] if i == 0 else [bend, down[1].orthogonal()]
+		var half := FrontR1M._part(brakes, "RearReservoirBracket%d" % i, FrontR1M.plate(PackedVector2Array([top + out[0], end + out[1], end - out[1], top - out[0]]), [], foot_x, foot_x + side * 0.025, SIDE_ON), steel)
+		half.position = Vector3(0, pivot.y, pivot.z)
+		if i == 0:
+			half.basis.y.x = lean
+			half.position.x = -lean * STRAP[1].y * MM
+	_strip(brakes, "RearReservoirTab", pivot, [STRAP[2], Vector2(-56.0, STRAP[2].y)], 9.0, foot_x - side * 0.05, foot_x, dark) # into the frame's rear edge
 	for i in [0, 2]:
-		BikeChassis.add_member(brakes, "RearReservoirBolt%d" % i, at(pivot, strap - side * 0.06, STRAP[i]), at(pivot, strap + side * 0.06, STRAP[i]), 0.055, steel)
+		var bolt_x := strap if i == 0 else foot_x
+		BikeChassis.add_member(brakes, "RearReservoirBolt%d" % i, at(pivot, bolt_x - side * 0.06, STRAP[i]), at(pivot, bolt_x + side * 0.06, STRAP[i]), 0.055, steel)
 
 	var elbow := at(pivot, x, FEED_PORT)
 	var inlet := Geometry2D.get_closest_point_to_segment(FEED_PORT, MASTER[1], MASTER[2])
@@ -254,18 +247,21 @@ static func move_pushrod(host: Node3D, pedal: Node3D) -> void:
 	var rod := host.get_node_or_null("BrakeHardware/RearPushrod") as MeshInstance3D
 	if rod == null:
 		return
-	var from: Vector3 = pedal.transform * at(Vector3.ZERO, signf(pedal.position.x) * (MASTER_X - PEDAL_X), MASTER[0] - PEG)
+	var from: Vector3 = pedal.transform * at(Vector3.ZERO, signf(pedal.position.x) * (MASTER_X - PEDAL_X), MASTER[0] - FootrestR1M.PEDAL_PIVOT)
 	var along := from.direction_to(rod.get_meta("piston"))
 	rod.position = from + along * (rod.mesh as CylinderMesh).height * 0.5
 	rod.quaternion = Quaternion(Vector3.UP, along)
 
 
-# The front brake's two lines run forward one above the other, `up` or down from the middle of the pair.
-static func spar_route(pivot: Vector3, up: float, back := false) -> Array:
-	var route := SPAR_LINES.map(func(p: Vector3) -> Vector3: return pivot + p + Vector3(0, up, 0))
-	if back:
-		route.reverse()
-	return route
+static func guides(origin: Vector3, points: Array) -> Array:
+	return points.map(func(p: Vector3) -> Vector3: return origin + p)
+
+
+# The bracket that carries the front hose, from the caliper's upper bolt; it rises and falls with the wheel.
+static func add_hose_holder(brakes: Node3D, front: Vector3, side: float, line: MeshInstance3D, steel: Material, dark: Material) -> void:
+	_strip(brakes, "FrontHoseHolder%d" % int(side), front, HOSE_HOLDER, 7.0, side * 0.88, side * 0.905, steel)
+	var top := at(front, side * 0.89, HOSE_HOLDER[1])
+	BikeBrakes.hose_clip(brakes, "FrontHoseClip%d" % int(side), line, top, top, dark)
 
 
 static func _strip(parent: Node3D, part_name: String, pivot: Vector3, ends: Array, half: float, near: float, far: float, material: Material) -> void:

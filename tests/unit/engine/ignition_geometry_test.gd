@@ -21,20 +21,20 @@ func _init() -> void:
 			var tip := plug.position - plug.basis.y * Ignition.plug_size(spec, id).y
 			if spec.stroke_type != "two_stroke":
 				var chamber: Dictionary = model._chambers[i]
-				check(tip.distance_to(Vector3(chamber.x, chamber.roof, 0)) < 0.02, id, "plug %d tip at the chamber roof" % i)
-			if Wiring.LEAD_COILS.has(id):
+				check(tip.distance_to(Vector3(chamber.x, chamber.roof, Ignition.plug_offset(model).z)) < 0.02, id, "plug %d tip at the chamber roof" % i)
+			if Presets.oe_parts(id).has("lead_coils"):
 				var cap := model.get_node_or_null("Ignition/PlugCap%d" % i)
 				check(cap != null and model.has_node("Ignition/Lead%d" % i), id, "cap and lead on plug %d" % i)
 			else:
 				check(plug.has_node("StickCoil%d/Boot" % i), id, "stick coil on plug %d" % i)
 		var rotor := model._crank_node.get_node_or_null("TriggerRotor") as Node3D
-		check((rotor != null) == Ignition.TRIGGERS.has(id), id, "trigger rotor where sourced")
+		check((rotor != null) == (Presets.oe_parts(id).has("trigger_teeth") or Presets.oe_parts(id).has("generator_trigger_teeth")), id, "trigger rotor where sourced")
 		if rotor != null:
 			var pickup := model.get_node("Ignition/PickupCoil") as MeshInstance3D
 			var gap: float = pickup.position.z - (pickup.mesh as BoxMesh).size.z * 0.5 - float(pickup.get_meta("rotor_radius"))
 			check(gap > 0.005 and gap < 0.015 and is_equal_approx(rotor.position.x, pickup.position.x), id, "pickup air gap %.3f" % gap)
 		var ecu := model.get_node_or_null("Ignition/Ecu") as Node3D
-		check((ecu != null) == (id in Wiring.ECU_PRESETS), id, "ECU where sourced")
+		check((ecu != null) == (Presets.oe_parts(id).has("ecu_mount")), id, "ECU where sourced")
 		if ecu != null:
 			var lid := 0.0
 			for p in model._high_points:

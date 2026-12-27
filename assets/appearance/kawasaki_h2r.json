@@ -1,0 +1,21 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "Mirror Coated Matte Spark Black",
+      "source": "https://www.kawasaki.com/en-us/products/ProductSpecSheetPDF/2022-ninja-h2r",
+      "parts": {
+        "body": {
+          "color": "#53545b",
+          "finish": "satin"
+        },
+        "wheels": {
+          "color": "#17171a"
+        },
+        "frame": {
+          "color": "#51a02e"
+        }
+      }
+    }
+  }
+}

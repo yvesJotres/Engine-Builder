@@ -35,7 +35,11 @@ func _init() -> void:
 	s.clutch_capacity_nm = 80.0
 	check(sim.clutch_capacity(s) == 80.0, "a preset's own capacity wins")
 	s.slipper_clutch = true
-	check(absf(sim.clutch_capacity(s, -1.0) - 80.0 * EngineSim.SLIPPER_CLUTCH_RAMP) < 1e-9, "the slipper still cuts the capacity on the overrun")
+	check(absf(sim.clutch_capacity(s, -1.0) - 40.0) < 1e-9, "the slipper still cuts the capacity on the overrun")
+
+	var aprilia := _spec("aprilia_rsv4_1100_factory")
+	check(is_equal_approx(sim.clutch_capacity(aprilia, -1.0), 94.5), "the RSV4 uses its 35% preset ramp")
+	check(is_equal_approx(sim.clutch_capacity(aprilia, 1.0), 270.0), "the ramp does not reduce drive capacity")
 
 	# end to end: a quick upshift, 3 -> 4 at wide open throttle
 	var spec := _spec("honda_cbr250rr_sp_qs")

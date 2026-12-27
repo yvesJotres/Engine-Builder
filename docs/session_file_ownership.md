@@ -18,26 +18,33 @@ Orchestrator: `local_32561091-c569-44e3-acd5-88969c317efc`. It settles disputes 
 
 ## Active now
 
-Checked 2026-12-27 15:36. If this looks old, check `git status` and ask the holder.
+Checked 2026-12-28 01:20. If this looks old, check `git status` and ask the holder.
+
+**Checkpoint, 28 Dec:** the commit "checkpoint: all uncommitted work of the parallel sessions" holds everything listed as uncommitted or "Still to commit" below. Those notes are history; replace your row when you start new work.
 
 | Session | Task | Holds |
 |---|---|---|
-| Oil system and cooling `local_7e815640-fcdf-4269-a6a1-6cbede7a95cf` | Committed `dbd8212` | Nothing |
-| R1M bodywork `local_5da703c6-cae6-4d0e-8994-d9968a039412` | Separating the R1M brake hoses | `scripts/model/bike/brakes.gd`, `scripts/model/bike/parts/rear_r1m.gd` |
+| Oil system and cooling `local_7e815640-fcdf-4269-a6a1-6cbede7a95cf` | R1M cam oil feeds rerouted, uncommitted (with `oil_pressure_test.gd`) | Nothing |
+| R1M bodywork `local_5da703c6-cae6-4d0e-8994-d9968a039412` | R1M brake hoses, feed to the new front master, fairing inner panel: done, uncommitted, user said yes, waiting for the 3D Geometry set to land | `scripts/model/bike/brakes.gd`, `scripts/model/bike/parts/rear_r1m.gd`, `tests/unit/drivetrain/rear_r1m_test.gd`, `docs/brake_references.md`. `brakes.gd` needs `parts/cockpit_r1m.gd` (3D Geometry), `rear_r1m.gd` needs `parts/footrest_r1m.gd`: commit those first or together |
 | Exhaust `local_eecd0aea-ec3e-4da0-b0a0-79d9c72b1d2f` | Bugatti header ports done, uncommitted | Nothing |
-| Valvetrains & Ignition `local_6a7dcc2b-ceac-45b7-8881-2e229362c8a0` | R1M cylinder head | `scripts/model/engine/head_r1m.gd` (new), `scripts/model/engine/valvetrain_hardware.gd`, `scripts/model/engine/engine_model.gd`, `scripts/model/engine/engine_r1m.gd`, `ignition_hardware.gd`, `ignition_wiring.gd`, `combustion_visuals.gd`, `intake_model.gd` |
+| Valvetrains & Ignition `local_6a7dcc2b-ceac-45b7-8881-2e229362c8a0` | R1M cylinder head built, uncommitted | `scripts/model/engine/head_r1m.gd` (new). Still to commit: its R1M lines in `engine_model.gd`, `engine_r1m.gd` (`_build_block_end`), `valvetrain_hardware.gd`, `ignition_hardware.gd`, `ignition_wiring.gd`, `combustion_visuals.gd`, `intake_model.gd`, `exhaust.gd` (`_flange`), `frame_r1m.gd` (lug), `yamaha_yzf_r1m.json` (`oe_parts.valvetrain`), `clip_test.gd`, `ignition_geometry_test.gd`, `valvetrain_generic_test.gd`, `docs/EXHAUST_GEOMETRY.md` and its R1M notes |
 | Bodywork (analysis) `local_26cb0716-eda5-4a77-84ce-7ebcc2655f7d` | Done: CBR150R seat rails, reported to Chassis | Nothing. `frames.gd` returns to Chassis |
-| Physics `local_08ab0bb6-6896-4c87-bd8a-93cc470fd5e3` | ZX-25R SE stall | `scripts/sim/engine_sim.gd`, `assets/engines/kawasaki_zx25r_se.json`, `scripts/ecu/ecu.gd` and its native twin in `gdextension/` |
-| 3D Geometry `local_3070caff-4964-4be9-bd74-d2f4a117928b` | Shading and sharp edges, all parts | `scripts/model/parts/revolved_mesh.gd` and a new helper beside it, `side_cover.gd`, `gearbox_model.gd`, `scripts/model/bike/parts/meshes.gd`. Chassis said yes, shading only: `chassis.gd`, `swingarm.gd`, `rear_suspension.gd`. `scripts/app/main.gd`. Mesh commit lines only: `part_appearance.gd`, `car_model.gd`, `forks.gd`, `rim.gd`, `tyre.gd`, `belt.gd`, `chain_link.gd`, `sprocket.gd`, `front_r1m.gd`, `footrest_r1m.gd`, `transmission_casting.gd`, `reciprocating_parts.gd`. After Valvetrains releases them: `engine_model.gd`, `engine_r1m.gd` |
+| Physics `local_08ab0bb6-6896-4c87-bd8a-93cc470fd5e3` | Dyno pulls with traction control off; tracing low power on the Sportster and the three 1000s (side copy only); idle stall fix, uncommitted | `scripts/dyno/dyno_test.gd`, `tests/integration/dyno/dyno_traction_test.gd` (new). Still to commit: idle lines in `scripts/ecu/ecu.gd` (`ahead`, `gain`, `_outside_s`, `learn_dt`; not the launch-cut lines) and the same in `gdextension/src/ecu_model.cpp` and `gdextension/include/ecu_model.h`; `MAX_ADVANCE_DT` and `parts` in `scripts/sim/engine_sim.gd`; `tests/unit/engine/blip_stall_test.gd`; `docs/exhaust_references.md`. DLL not rebuilt, so `ecu_native_test` fails until it is |
+| Game arena `local_244e2ad1-351e-444e-bacd-3ab81e6f55bf` | Drive momentum fix and front/rear brakes, uncommitted | Nothing. Still to commit: `driven_axle.gd`, `explore_mode.gd`, `explore_mode_test.gd`, `driven_axle_test.gd`, `probe_ride.gd`, and four lines in `engine_sim.gd`: three with `rear_pedal` plus the `_brake_force` resync test (`front_wheel... and rear_wheel.brake_torque <= 0.0`) |
+| 3D Geometry `local_3070caff-4964-4be9-bd74-d2f4a117928b` | Committed `c1046fd` (R1M cockpit, shading) and `405329c` (R1M footrests, shift linkage). Queue free | Nothing. Still to commit: `SilencerArmBolt` in the uncommitted `pipe/exhaust_r1m_model.gd`; the rear fluid cup lines in `rear_r1m.gd` (`CUP_X`, `STRAP_X`, strap, tab and bolts in `add_master`), user said yes, waiting for R1M bodywork's hose commit |
 | Chassis `local_1a12afe1-c086-4723-a7ef-1b73676711af` | Committed `68c7fcd` (pivot step, intake test). Brake lines wait for R1M bodywork | Nothing. Still to commit: its lines in `brakes.gd`, `parts/rear_r1m.gd` |
+| Heat `local_38ca53ad-7a84-4f21-af8b-2f644e81a808` | Cooling model, uncommitted. Four tests not run on the final code | Nothing. Still to commit: `scripts/sim/cooling.gd`, `tests/unit/engine/cooling_test.gd`, `docs/thermal_references.md`, its lines in `engine_sim.gd`, `engine_spec.gd`, `dyno_runner.gd`, `panel_spec.gd`, `panel_builds.gd`, and the cooling keys in 18 bike presets |
+| Codex, bike data `01a2b6e0` | Moved bike-specific values from shared code into `oe_parts` in 22 presets (17:45-17:52), uncommitted | Nothing. Still to commit: that move, before any commit that reads `oe_parts` (Valvetrains' R1M values do) |
+| Codex, ZX-25R replica `01a2b5b6` | Stock K698 pressing and outlet refinement verified on desktop, uncommitted | Nothing. Model and evidence in `docs/zx25r_exhaust_references.md` |
+| Codex, slip-on exhaust `01a2b6d4` | Akrapovic slip-on, Ninja 300 (last edit 17:48), uncommitted | Nothing. Has lines in `exhaust.gd`, `exhaust_layout.gd`, `engine_spec.gd`, `schema.json`, `panel_builds.gd`, `control_panel.gd`, `engine_model.gd`, `docs/exhaust_references.md` |
+| Codex, garage and materials `01a2b359` | Paint, materials, garage (last active 17:25), uncommitted | Nothing. Has lines in `main.gd`, `materials.gd`, `exhaust.gd`, `car_model.gd`, `ground.gd` |
+| Electrical `local_394e31fc-5af9-482d-a25e-e3129a12d523` | Real instrument faces on the dash: committed | Nothing. Still to commit: the ignition move (`scripts/model/electrical/`, its lines in `ignition_hardware.gd` and `ignition_geometry_test.gd`) |
 
 ## Commit queue (`feat/boxer-six`)
 
 One at a time. The next session starts when the one before reports its commit hash or gives up its turn.
 
-Queue open. To take the next turn, get the user's yes in your own session, then add your line here.
-
-- Chassis: done for now (`68c7fcd`). Its brake lines in `brakes.gd` and `rear_r1m.gd` join the queue again when R1M bodywork releases those files.
+Queue open and empty after the 28 Dec checkpoint. To take the next turn, get the user's yes in your own session, then add your line here.
 
 ## Owners when nobody holds the file
 

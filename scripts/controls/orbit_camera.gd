@@ -18,6 +18,7 @@ var yaw := -PI / 2.0
 var pitch := 0.133
 var distance := 11.0
 var camera: Camera3D
+var room_bounds := AABB()
 var pad_enabled := true # false while main.gd is paused / in setup, so the menu owns the sticks
 var _orbiting := false
 var _panning := false
@@ -125,7 +126,12 @@ static func stick_pan(from_target: Vector3, cam_basis: Basis, stick_x: float, at
 func _update() -> void:
 	var offset := Vector3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
 	camera.position = target + offset * distance
-	camera.look_at(target)
+	var focus := target
+	if room_bounds.has_volume():
+		camera.position = camera.position.clamp(room_bounds.position, room_bounds.end)
+		focus = focus.clamp(room_bounds.position, room_bounds.end)
+	if camera.position.distance_squared_to(focus) > 0.00001:
+		camera.look_at(focus)
 
 
 # True when the pointer is over a Control that uses the mouse: a panel, or any button, slider, dropdown or spin box.

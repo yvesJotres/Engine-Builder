@@ -26,7 +26,7 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 
 | preset | pipes | total length | primary | collector | catalyst | canister | outlet |
 |---|---|---|---|---|---|---|---|
-| aprilia_rsv4_1100_factory | 11 | 3400 mm | 38.0 | 47.5 | 64.0 | 92.0 | 56.0 |
+| aprilia_rsv4_1100_factory | 11 | 3350 mm | 38.0 | 47.5 | 64.0 | 92.0 | 56.0 |
 | ducati_panigale_v4 | 11 | 1932 mm | 40.0 | 56.6 | 64.0 | 64.0 | 56.0 |
 | harley_sportster_883 | 10 | 2126 mm | 44.5 | 44.5 | 90.0 | 90.0 | 56.0 |
 | honda_cbr1000rrr_sp | 11 | 3233 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
@@ -38,16 +38,16 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 | honda_cbr250rr_sp_qs | 7 | 1875 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
 | honda_trx520 | 5 | 1532 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
 | honda_v3r900 | 8 | 3138 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_h2r | 9 | 3313 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
+| kawasaki_h2r | 9 | 3510 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_ninja_150rr | 4 | 1000 mm | — | — | — | — | — |
 | kawasaki_ninja_300 | 7 | 1914 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_zx25r | 10 | 2365 mm | 27.0 | 45.3 | 64.0 | 292.0 × 121.5 | 56.0 |
 | kawasaki_zx25r_se | 10 | 2365 mm | 27.0 | 45.3 | 64.0 | 292.0 × 121.5 | 56.0 |
 | new_engine | 5 | 1348 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
-| yamaha_mt07 | 7 | 2040 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
+| yamaha_mt07 | 7 | 2040 mm | 37.0 | 46.3 | 64.0 | 110.0 | 25.4 |
 | yamaha_rd350 | 8 | 2200 mm | — | — | — | — | — |
-| yamaha_yzf_r1m | 11 | 3741 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
-| yamaha_yzf_r6 | 11 | 3040 mm | 35.0 | 43.8 | 64.0 | 110.0 | 56.0 |
+| yamaha_yzf_r1m | 14 | 3220 mm | 39.0 | 210.0 | 290.0 × 140.0 | 290.0 × 140.0 | 50.0 |
+| yamaha_yzf_r6 | 11 | 3294 mm | 35.0 | 110.0 | 72.0 | 110.0 | 56.0 |
 
 ## `honda_cbr1000rrr_sp` in full
 
@@ -109,7 +109,7 @@ One build of `honda_cbr1000rrr_sp`, counted from the node tree:
 
 ## Mesh budget
 
-The exhaust is **52 meshes / 39064 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
+The exhaust is **52 meshes / 38464 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
 
 ## Clearances
 

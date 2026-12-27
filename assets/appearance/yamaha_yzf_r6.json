@@ -1,0 +1,51 @@
+{
+  "default": "blue",
+  "variants": {
+    "blue": {
+      "name": "Team Yamaha Blue",
+      "source": "https://irp-cdn.multiscreensite.com/6ca5070f/files/uploaded/2017_yamaha_YZF-R6%20Specs.pdf#page=1",
+      "parts": {
+        "body": {
+          "color": "#284ebb",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#292c33"
+          }
+        },
+        "wheels": {
+          "color": "#2446a6"
+        }
+      }
+    },
+    "black": {
+      "name": "Matte Black",
+      "source": "https://irp-cdn.multiscreensite.com/6ca5070f/files/uploaded/2017_yamaha_YZF-R6%20Specs.pdf#page=1",
+      "parts": {
+        "body": {
+          "color": "#242528",
+          "finish": "matte"
+        },
+        "wheels": {
+          "color": "#222327"
+        }
+      }
+    },
+    "white_silver": {
+      "name": "Intensity White / Matte Silver",
+      "source": "https://irp-cdn.multiscreensite.com/6ca5070f/files/uploaded/2017_yamaha_YZF-R6%20Specs.pdf#page=1",
+      "parts": {
+        "body": {
+          "color": "#e9ebec",
+          "finish": "gloss",
+          "accents": {
+            "side_panels": "#a2a8b0",
+            "front_fender": "#27292e"
+          }
+        },
+        "wheels": {
+          "color": "#d9e333"
+        }
+      }
+    }
+  }
+}

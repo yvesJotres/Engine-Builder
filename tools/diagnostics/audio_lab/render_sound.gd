@@ -50,7 +50,6 @@ func _init() -> void:
 	var pipes_on: bool = o.get("pipes", "on") != "off"
 	var intake_on: bool = o.get("intake", "on") != "off"
 	var exhaust_on: bool = o.get("exhaust", "on") != "off"
-	var rasp_on: bool = o.get("rasp", "on") != "off"
 	var muffler_on: bool = o.get("muffler", "on") != "off"
 	var layers_on: bool = o.get("layers", "on") != "off"
 	var out_path: String = o.get("out", "")
@@ -312,8 +311,6 @@ func _init() -> void:
 					peak_t = clock
 		sound.rpm = sim.rpm
 		sound.drive.update_from(sim, spec, throttle)
-		if not rasp_on:
-			sound.exh.outlet_area_m2 = 0.0
 		var exhaust_flow: PackedFloat32Array = sim.take_blowdown()
 		if shift_at > 0.0:
 			for v in exhaust_flow:

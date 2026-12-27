@@ -25,6 +25,11 @@ run/delta_smoothing=false
 
 Patcher="*res://scripts/platform/updates/patcher.gd"
 
+[presets]
+
+default_bike="honda_cbr150r"
+tutorial_comparison="kawasaki_ninja_300"
+
 [display]
 
 window/size/viewport_width=1920

@@ -27,7 +27,8 @@ func _init() -> void:
 	assert(lengths[0] > lengths[1] and lengths[1] > lengths[2])
 	# every muffler type builds, draws and stays one line to the outlet; each has its own gas path
 	var gas := {}
-	for style in ExhaustLayout.CANS:
+	var catalog := ExhaustLayout.LIBRARY.catalog("mufflers")
+	for style in catalog:
 		spec.muffler_style = style
 		var layout := ExhaustLayout.build(spec)
 		var can := layout.pipes[-2]
@@ -38,9 +39,19 @@ func _init() -> void:
 		var visual := Exhaust.new()
 		root.add_child(visual)
 		visual.build(layout)
-		assert((visual.get_node_or_null("MufflerHanger") == null) == (style in ExhaustLayout.CANLESS))
+		assert((visual.get_node_or_null("MufflerHanger") == null) == (style in ExhaustLayout.CANLESS or style == "r1m"))
 		visual.free()
-	assert(gas.size() == ExhaustLayout.CANS.size())
+	assert(gas.size() == catalog.size())
+	var ninja := preload("res://tools/diagnostics/exhaust_scene.gd").spec_for("kawasaki_ninja_300")
+	ninja.muffler_style = "sport"
+	var ninja_layout := ExhaustLayout.build(ninja)
+	var ninja_can := ninja_layout.pipes[-2]
+	var ninja_tip := ninja_layout.pipes[-1]
+	assert(ninja_can.style == ExhaustLayout.NINJA_SLIP_ON and ninja_can.pack_m > 0.0)
+	assert(ninja_tip.feeders == [ninja_layout.pipes.size() - 2])
+	assert(is_equal_approx(2.0 * ninja_tip.radii[-1] / Units.MM_TO_SCENE, 28.0))
+	ninja.exhaust_route = "underbody"
+	assert(ExhaustLayout.build(ninja).pipes[-2].style == "sport")
 	spec.stroke_type = "two_stroke"
 	spec.muffler_style = "stock"
 	var stock := ExhaustLayout.build(spec).total_length_m()

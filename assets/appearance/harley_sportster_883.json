@@ -1,0 +1,18 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "Black Denim",
+      "source": "https://www.harley-davidson.com/us/en/marketplace/motorcycle-for-sale/2018-Iron-883-6a2e6f381f1e697e2aba8723",
+      "parts": {
+        "body": {
+          "color": "#26272a",
+          "finish": "matte"
+        },
+        "wheels": {
+          "color": "#242529"
+        }
+      }
+    }
+  }
+}

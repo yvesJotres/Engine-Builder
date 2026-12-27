@@ -3,6 +3,18 @@
 Reference: 2020 Indonesian ZX-25R, selected by the user on 2026-11-14.
 Status: partial verification; this is not a dimensionally certified model.
 
+## Replica scope
+
+The first target is a stock Indonesian 2020 bike in Engine Builder. The Standard and ABS SE share parts where the references agree. Trim, rider aids and applicable controls are checked per variant. The 2023 modified-exhaust clip in Downloads identifies a separate generation and configuration.
+
+| Area | Current evidence and remaining work |
+| --- | --- |
+| Exterior | First pass fitted to both presets. Subtle panel surfaces, full livery, light internals, cockpit details and bracket geometry still need closer references. [Bodywork baseline](zx25r_bodywork_references.md) |
+| Rear assembly | Asymmetric swingarm, tyre hugger and chain cover fitted. Confirm the factory pivot location, rocker geometry and actual clearances through travel. [Swingarm and cover evidence](zx25r_swingarm_references.md) |
+| Running gear and controls | Wheel, rim, brake, fork and linkage assemblies need same-generation checks of their shapes, mounts and motion. |
+| Powertrain and exhaust | Validate the engine castings, intake, transmission, clutch, and stock muffler geometry against measured or dimensioned references. The right-side outlet and heat shield are readily visible in the Downloads still. |
+| Simulation and verification | Compare stock engine response, gear behavior, sound and ride to applicable references. Run the desktop and device gates once those assemblies are validated. [Stock sound investigation](zx25r_se_stock_sound.md) |
+
 ## Evidence and implementation
 
 | Assembly | Current model | Evidence / limitation |

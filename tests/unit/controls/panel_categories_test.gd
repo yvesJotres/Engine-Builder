@@ -23,19 +23,19 @@ func _init() -> void:
 	root.add_child(panel)
 	await process_frame
 
-	check(panel._tabs.size() == 10, "ten category tabs, got %d" % panel._tabs.size())
-	check(panel._pages_root.get_child_count() == 10, "ten pages, got %d" % panel._pages_root.get_child_count())
+	check(panel._category_selector.item_count == ControlPanel.CATEGORIES.size(), "each category has a selector entry")
+	check(panel._pages_root.get_child_count() == ControlPanel.CATEGORIES.size(), "each category has a page")
 	check(panel._pages_root.get_child(1).name == "Intake and fuel" and panel._pages_root.get_child(5).name == "Forced induction", "pages follow the tab order")
 
 	# a plain bike sees neither optional category; a quickshifter bike sees Rider aids; a compressor bike sees Forced induction
 	_pick(panel, "honda_cbr150r")
-	check(not panel._tabs[5].visible, "the CBR150R has no Forced induction tab")
-	check(panel._tabs[6].visible, "the CBR150R has a Rider aids tab: every bike can use the aids")
+	check(panel._category_selector.is_item_disabled(5), "the CBR150R has no Forced induction tab")
+	check(not panel._category_selector.is_item_disabled(6), "the CBR150R has a Rider aids tab: every bike can use the aids")
 	_pick(panel, "kawasaki_zx25r")
-	check(panel._tabs[6].visible, "the ZX-25R has a Rider aids tab")
-	check(not panel._tabs[5].visible, "the ZX-25R has no Forced induction tab")
+	check(not panel._category_selector.is_item_disabled(6), "the ZX-25R has a Rider aids tab")
+	check(panel._category_selector.is_item_disabled(5), "the ZX-25R has no Forced induction tab")
 	_pick(panel, "honda_v3r900")
-	check(panel._tabs[5].visible, "the V3R has a Forced induction tab")
+	check(not panel._category_selector.is_item_disabled(5), "the V3R has a Forced induction tab")
 	# the battery rows belong to the electric compressor, and a blower geared to the crank has no response time
 	for case in [["honda_v3r900", true, true], ["amg_m276_v6", false, true], ["kawasaki_h2r", false, false]]:
 		_pick(panel, case[0])
@@ -75,8 +75,16 @@ func _init() -> void:
 	fork.select((fork_before + 1) % fork.item_count)
 	panel._reset_category(8)
 	check(fork.selected != fork_before, "the Vehicle reset leaves the fork alone")
-	panel._reset_category(7) # Running gear
-	check(fork.selected == fork_before and panel._category_of_key("fork_model") == 7, "the Running gear reset restores the fork")
+	var chassis := ControlPanel.CATEGORIES.find("Chassis")
+	for key in ["frame_style", "fork_model", "rake", "swingarm_style", "rear_suspension"]:
+		check(panel._category_of_key(key) == chassis, key + " belongs to Chassis")
+	panel._apply_search("sidearm")
+	check(panel._category == chassis and panel._controls["swingarm_style"].visible, "sidearm search opens the swingarm setting")
+	panel._apply_search("")
+	panel._reset_category(chassis)
+	check(fork.selected == fork_before, "the Chassis reset restores the fork")
+	_pick(panel, "amg_m276_v6")
+	check(panel._category_selector.is_item_disabled(chassis) and panel._category == 8, "car presets use Vehicle")
 
 	# tyre size: the preset's sizes show on the fields, aspect as a percent, and an edit reaches the spec
 	_pick(panel, "kawasaki_zx25r")

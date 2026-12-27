@@ -15,6 +15,7 @@ const H2R_BLOWER_BORES := Vector3(1.9, 2.6, -1.66)
 # fig. 4 and clear of the gearbox. No dimension is published.
 const H2R_JACK_DEG := 55.0
 const EXHAUST_COLOR := Color(0.55, 0.5, 0.46)
+const FLANGE_NECK := 1.35 # ESTIMATE, 135 mm: from where the header pipes meet to the turbine flange, where no merge funnel sets it (Bugatti)
 
 
 # Forced-induction hardware beside the engine (BoostHardware), drawn only for engines that have a compressor. WHAT IS DRAWN IS A STAND-IN
@@ -39,7 +40,7 @@ static func attach(m: Node3D, spec: EngineSpec) -> void:
 			groups.append({"dir": d, "centre": m._ports[i], "n": 1})
 	var bore := spec.bore_mm * MM
 	if spec.mechanical_blower:
-		if m._preset_id == "kawasaki_h2r":
+		if m._oe_parts.get("blower_model") == "centrifugal_gear_drive":
 			_attach_h2r_blower(m, spec)
 		return
 	# a multi-bank engine gets one turbo per bank (a twin-turbo V6, the quad-turbo W16); a single-bank or single-turbo one gets one.
@@ -47,7 +48,7 @@ static func attach(m: Node3D, spec: EngineSpec) -> void:
 	m.boost_model = Node3D.new()
 	m.boost_model.name = "TurboSet"
 	m.boost_model.set_meta("boost_kind", "turbo") # not the name: a rebuild keeps the old node a frame longer, so Godot renames this one
-	var count: int = 1 if spec.header == "turbo" or m._preset_id == "amg_v6_w17" else mini(groups.size(), 4)
+	var count: int = 1 if spec.header == "turbo" or m._oe_parts.get("hot_v_single_turbo", false) else mini(groups.size(), 4)
 	for k in count:
 		var g: Dictionary = groups[k]
 		var t := BoostHardware.make_turbo(BoostHardware.load_part(), spec.turbo_blade_count)
@@ -109,10 +110,10 @@ static func _attach_h2r_blower(m: Node3D, spec: EngineSpec) -> void:
 	m.set_assembled_view(m._assembled)
 
 
-# Seats each drawn turbo on the exhaust: its turbine inlet at the start of a secondary (a twin-turbo's bank merge) or of the collector.
-# The shaft lies along that pipe and the gas leaves along it, except where a reference shows otherwise: the Bugatti W16's compressors face
-# outboard, and the F1 car's single turbo sits on the centre line. The pipes already exist and are not changed, and the sim's exhaust model
-# still has no turbine in the path. layout is an ExhaustLayout in this model's parent space.
+# Seats each drawn turbo on the exhaust the way one bolts to a manifold: the turbine inlet faces the header pipes where they have
+# merged, the shaft lies across the flow, and the downpipe leaves the turbine's end and drops back onto its own run. The drawn pipe
+# leaves that stretch out (Pipe.gap). The F1 car's single turbo stands apart on the centre line. Routes and the sim's exhaust model
+# are not changed; it still has no turbine in the path. layout is an ExhaustLayout in this model's parent space.
 static func place(m: Node3D, layout: ExhaustLayout) -> void:
 	if not is_turbo_set(m):
 		return
@@ -126,50 +127,132 @@ static func place(m: Node3D, layout: ExhaustLayout) -> void:
 				starts.append(pipe)
 	if starts.is_empty():
 		return
+	if m.boost_model.get_child_count() == 1 and starts.size() > 1 and not m._oe_parts.get("hot_v_single_turbo", false):
+		for pipe in layout.pipes: # a single turbo takes all the gas, so it sits after the halves have merged
+			if pipe.kind == "collector":
+				starts = [pipe]
+				break
 	build_charge_loop(m) # clears the old pipes; drawn again below, once the turbos are in place
 	var inverse := m.transform.affine_inverse()
 	var crank: Vector3 = m.transform * m._crank_node.position
 	var hot := BoostHardware._material(EXHAUST_COLOR, 0.6, 0.5)
 	var ducts: Array[PackedVector3Array] = []
+	var duct_radii: Array[float] = []
+	var necks: Array[Array] = []
+	# where a collector's feeders are redrawn to meet it, the turbo follows the pipe as drawn, not as routed
+	var drawn := {}
+	for pipe in layout.pipes:
+		if Exhaust._merges(layout, pipe):
+			Exhaust._cluster(layout, pipe, drawn)
 	for k in m.boost_model.get_child_count():
 		var turbo := m.boost_model.get_child(k) as Node3D
 		var pipe: ExhaustLayout.Pipe = starts[mini(k, starts.size() - 1)]
-		var flow := (pipe.pts[1] - pipe.pts[0]).normalized()
-		var x_axis := -flow # the turbine's exit end is its -X side
-		if m._preset_id == "bugatti_centodieci":
-			var out := pipe.pts[0] - crank
-			out.y = 0.0
-			x_axis = (out - flow * out.dot(flow)).normalized()
-		var y_axis := Vector3.UP - x_axis * Vector3.UP.dot(x_axis)
-		if y_axis.length() < 0.01:
-			y_axis = Vector3(0.0, 0.0, 1.0) - x_axis * x_axis.z
-		y_axis = y_axis.normalized()
-		var basis := Basis(x_axis, y_axis, x_axis.cross(y_axis))
 		var inlet: Vector3 = turbo.get_meta("turbine_inlet")
-		var world := Transform3D(basis, pipe.pts[0] - basis * inlet)
-		if m._preset_id == "amg_v6_w17":
-			world.origin = _f1_turbo_position(m, crank, flow)
+		if m._oe_parts.get("hot_v_single_turbo", false):
+			var back_flow := (pipe.pts[1] - pipe.pts[0]).normalized()
+			var across := Basis(-back_flow, Vector3.UP, (-back_flow).cross(Vector3.UP))
+			var seated := Transform3D(across, _f1_turbo_position(m, crank, back_flow))
 			for start in starts: # one turbine takes the gas of both banks
-				var top := world * inlet
+				var top := seated * inlet
 				ducts.append(PackedVector3Array([start.pts[0], Vector3(start.pts[0].x, top.y + 0.3, start.pts[0].z), top + Vector3.UP * 0.3, top]))
+				duct_radii.append(0.25)
+			var out_end: Vector3 = seated * (turbo.get_meta("turbine_outlet") as Vector3)
+			ducts.append(PackedVector3Array([out_end, out_end - seated.basis.x * 0.4, _pipe_point(pipe.pts, pipe.pts[0].distance_to(out_end) + 1.0)]))
+			duct_radii.append(0.25)
+			turbo.transform = inverse * seated
+			continue
+		var run := _run_from(layout, pipe)
+		# a merge funnel ends where its collector does; a pipe that starts at the merge itself needs a short neck first
+		var neck: float = _length(_path(pipe, drawn)) if Exhaust._merges(layout, pipe) else minf(FLANGE_NECK, _length(_path(pipe, drawn)))
+		var at := _run_point(run, drawn, neck)
+		var flow := (_run_point(run, drawn, neck + 0.1) - at).normalized()
+		var outboard := at - crank
+		outboard.y = 0.0
+		var x_axis := outboard - flow * outboard.dot(flow)
+		if x_axis.length() < 0.01:
+			x_axis = flow.cross(Vector3.UP)
+		x_axis = x_axis.normalized()
+		var basis := Basis(x_axis, -flow, x_axis.cross(-flow)) # the inlet duct's mouth is the turbo's +Y
+		var world := Transform3D(basis, at - basis * inlet)
+		# the turbine scroll reaches this far past its inlet, along the run
+		var span := inlet.y * 4.0 / 3.0 + inlet.z + pipe.outer_radii()[0]
+		var covered := 0.0
+		for part in run:
+			var from := maxf(neck - covered, 0.0)
+			var to := minf(neck + span - covered, _length(_path(part, drawn)))
+			if to > from:
+				part.gap = Vector2(from, to)
+			covered += _length(_path(part, drawn))
 		var exit: Vector3 = world * (turbo.get_meta("turbine_outlet") as Vector3)
-		var back := _pipe_point(pipe, pipe.pts[0].distance_to(exit) + 1.0)
-		ducts.append(PackedVector3Array([exit, exit - world.basis.x * 0.4, back])) # every turbine's gas goes back into its own pipe
+		var back := _run_point(run, drawn, neck + span)
+		var onward := (_run_point(run, drawn, neck + span + 0.1) - back).normalized()
+		var elbow := PackedVector3Array()
+		var reach := exit.distance_to(back) * 0.4
+		for i in 17: # leaves along the shaft and arrives along the pipe, so neither end shows a slot
+			elbow.append(exit.bezier_interpolate(exit - x_axis * reach, back - onward * reach, back, i / 16.0))
+		ducts.append(elbow)
+		# the elbow opens out to whatever it meets, which on a short collector is the catalyst's body
+		var back_r: float = pipe.outer_radii()[-1]
+		for part in run:
+			var path := _path(part, drawn)
+			if part.gap.y > 0.0 and part.gap.y < _length(path):
+				var sizes: PackedFloat32Array = drawn[part][1] if drawn.has(part) else part.outer_radii()
+				back_r = Exhaust._stretch(path, sizes, Vector2(part.gap.y, INF))[1][0]
+		duct_radii.append(back_r)
+		# the manifold necks into the turbine housing's smaller inlet
+		var rho := inlet.y / 3.0
+		var flange_r: float = pipe.outer_radii()[-1] if Exhaust._merges(layout, pipe) else pipe.outer_radii()[0]
+		necks.append([PackedVector3Array([at, at + flow * rho * 2.5]), flange_r, rho * 1.15])
 		turbo.transform = inverse * world
 	build_charge_loop(m)
 	var loop := m.get_node("ChargeLoop")
 	for i in ducts.size():
-		charge_pipe(loop, "ExhaustDuct%d" % i, inverse * ducts[i], 0.25, hot)
+		var outlet_r: float = minf(duct_radii[i], 0.28) # the drawn turbine outlet's size
+		_exhaust_tube(loop, "ExhaustDuct%d" % i, inverse * ducts[i], outlet_r, duct_radii[i], hot)
+	for i in necks.size():
+		_exhaust_tube(loop, "TurbineInlet%d" % i, inverse * (necks[i][0] as PackedVector3Array), necks[i][1], necks[i][2], hot)
+
+
+# A pipe and the ones it flows into, in order.
+static func _run_from(layout: ExhaustLayout, pipe: ExhaustLayout.Pipe) -> Array[ExhaustLayout.Pipe]:
+	var run: Array[ExhaustLayout.Pipe] = [pipe]
+	var index := layout.pipes.find(pipe)
+	for next in range(index + 1, layout.pipes.size()):
+		if layout.pipes[next].feeders.has(index):
+			run.append(layout.pipes[next])
+			index = next
+	return run
+
+
+static func _path(pipe: ExhaustLayout.Pipe, drawn: Dictionary) -> PackedVector3Array:
+	return drawn[pipe][0] if drawn.has(pipe) else pipe.pts
+
+
+static func _length(path: PackedVector3Array) -> float:
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += path[i - 1].distance_to(path[i])
+	return total
+
+
+static func _run_point(run: Array[ExhaustLayout.Pipe], drawn: Dictionary, along: float) -> Vector3:
+	for pipe in run:
+		var path := _path(pipe, drawn)
+		var length := _length(path)
+		if along <= length or pipe == run[-1]:
+			return _pipe_point(path, along)
+		along -= length
+	return Vector3.ZERO
 
 
 # The point `along` scene units down a pipe from its start, or its end.
-static func _pipe_point(pipe: ExhaustLayout.Pipe, along: float) -> Vector3:
-	for i in range(1, pipe.pts.size()):
-		var step := pipe.pts[i - 1].distance_to(pipe.pts[i])
+static func _pipe_point(path: PackedVector3Array, along: float) -> Vector3:
+	for i in range(1, path.size()):
+		var step := path[i - 1].distance_to(path[i])
 		if along <= step:
-			return pipe.pts[i - 1].lerp(pipe.pts[i], along / maxf(step, 1e-6))
+			return path[i - 1].lerp(path[i], along / maxf(step, 1e-6))
 		along -= step
-	return pipe.pts[pipe.pts.size() - 1]
+	return path[path.size() - 1]
 
 
 # On the crank's plane of symmetry with the shaft along the crank, as article 5.1.4 requires. No published drawing places it fore and aft or
@@ -325,6 +408,20 @@ static func _plenums(m: Node3D, loop: Node3D, mat: Material) -> Array[Vector3]:
 			BoostHardware._cylinder("Plenum%dEnd%d" % [i, int(end == b)], radius, radius, 0.02, end, mat, loop)
 		feeds.append(a)
 	return feeds
+
+
+# A short exhaust piece, built like the exhaust's own tubes, its radius changing evenly along it.
+static func _exhaust_tube(parent: Node3D, pipe_name: String, points: PackedVector3Array, from_r: float, to_r: float, mat: Material) -> void:
+	var path := ExhaustLayout._spline(Array(points)) if points.size() > 2 and points.size() < 17 else points
+	var radii := PackedFloat32Array()
+	for i in path.size():
+		radii.append(lerpf(from_r, to_r, float(i) / (path.size() - 1)))
+	var node := MeshInstance3D.new()
+	node.name = pipe_name
+	node.mesh = Exhaust._tube(path, radii, false, Exhaust.WALL)
+	node.material_override = mat
+	node.set_meta("path", path)
+	parent.add_child(node)
 
 
 # A round pipe swept through the points; more than two points make a smooth bend.

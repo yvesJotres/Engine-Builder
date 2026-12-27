@@ -689,7 +689,7 @@ func _on_skip_step() -> void:
 func _on_compare() -> void:
 	_end(true)
 	var panel: Node = _main._panel
-	var index: int = panel._preset_ids.find("kawasaki_ninja_300")
+	var index: int = panel._preset_ids.find(ProjectSettings.get_setting("presets/tutorial_comparison", ""))
 	if index >= 0:
 		PanelPresets.select_preset(panel, index)
 

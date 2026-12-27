@@ -35,7 +35,7 @@ the spring. The model keeps its existing head height, so the match is approximat
 - The TRX520's cam arrangement is not sourced; it reuses the Harley-style cam row. Its real engine sits lengthways.
 - `valves_per_cylinder` stays 4 for both, because friction and the valvetrain sound read it. Only the drawing shows two valves, each with
   the total area of the pair it replaces.
-- R1M lever lengths, cam size and valve angles: not found; it borrows the CBR1000RR-R estimates.
+- R1M lever lengths and cam size: not found, ESTIMATES. Its valve angles are read off a photo, see its own section below.
 - Follower type not confirmed for ZX-25R, CBR150R, MC22, MC14, V3R900 and the W16. They stay drawn as buckets.
 - The M276 probably has roller fingers with hydraulic lash adjusters (secondary sources only). It stays drawn as buckets.
 - The finger eye is smaller than in the photographs, because the estimated pivot sits close to the cam nose.
@@ -47,3 +47,17 @@ the spring. The model keeps its existing head height, so the match is approximat
 - Model: at each acceleration reversal above checking lift the valve crosses that play in free flight (gas load, oil, friction left out),
   about 2 m/s at 11000 rpm against 5.9 m/s at seating. Not compared with a recording.
 - Seen on the way: the cam model's fitted seat ramps have their own acceleration reversals near the seat.
+
+## Yamaha YZF-R1 / R1M 2015 (RN32), added 2026-12-27
+| Source | What it shows | Status |
+|---|---|---|
+| Yamaha valve diagram 2CR1300-P040 (fowlersparts.co.uk listing) | one rocker shaft per side with a locating bolt, finger rockers on it, tappet pad, single spring, a cup round each spring | SOURCED: parts and arrangement |
+| Cycle World 2015 R1 gallery pictures 13 and 14 (Yamaha photos) | thick camshafts, spring cups in section | SOURCED: form only |
+| Camshaft and chain diagram (motorcyclespareparts.eu CE_34690_1) | two sprockets, one chain, curved tensioner blade, guide, tensioner | SOURCED for layout; model guides are still straight bars |
+
+Picture 14 shows both rocker shafts forward of their valve, so the intake pivot is inboard. The curved guide shape, camshaft diameter
+(19 mm, the most the stick coils leave room for), shaft, cup and pad sizes: ESTIMATE. The cup's holes are not drawn. Lever lengths, cam base, valve angles, cam timing and lift: not sourced, unchanged.
+
+Valve angles: 11.5 deg intake, 14 deg exhaust, PHOTO-DERIVED from picture 16, the straight-on section (13.5 deg each side, read from the
+angled picture 14, before). Head 90 mm to the camshafts and spring cups 61 mm above the gasket face, also from picture 16. Lever arms
+20 mm to the cam and 24 mm to the valve: ESTIMATE fitted to that section. The head itself: `engine_block_references.md`, "R1M cylinder head".

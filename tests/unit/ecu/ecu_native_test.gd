@@ -11,7 +11,7 @@ const DT := 1.0 / 2400.0
 const REL_TOL := 1.0e-9
 const SPEC_KEYS := ["quickshifter", "quickshifter_cut_time", "quickshifter_cut_profile", "quickshifter_blip_time",
 	"quickshifter_blip_throttle", "quickshifter_flat_shift", "flat_shift_throttle", "launch_control", "launch_rpm",
-	"launch_throttle", "launch_speed_kmh", "redline_rpm", "speed_limit_enabled", "speed_limit_kmh"]
+	"launch_throttle", "launch_speed_kmh", "launch_cut_rpm", "launch_resume_rpm", "launch_cut_time", "redline_rpm", "speed_limit_enabled", "speed_limit_kmh"]
 
 var failures := 0
 
@@ -31,7 +31,7 @@ func _init() -> void:
 			spec.quickshifter = true
 			spec.launch_control = true
 			spec.quickshifter_cut_profile = [[], [], [[3000, 80], [9000, 40], [12000, 30]]]
-		for scenario in ["idle", "blip", "overrun", "qs_up", "qs_down", "qs_flat", "launch", "limiter"]:
+		for scenario in ["idle", "blip", "overrun", "qs_up", "qs_down", "qs_flat", "launch", "launch_cut", "launch_hold", "launch_retune", "limiter"]:
 			if failures == 0:
 				_run(preset, spec, scenario)
 	print("ecu_native_test: %s" % ("PASSED" if failures == 0 else "FAILED"))
@@ -56,6 +56,15 @@ func _run(preset: String, spec_in: EngineSpec, scenario: String) -> void:
 	if scenario == "limiter":
 		spec.speed_limit_enabled = true
 		spec.speed_limit_kmh = 100.0
+	if scenario == "launch_cut":
+		spec.launch_rpm = 8000.0
+		spec.launch_cut_rpm = 8500.0
+		spec.launch_resume_rpm = 8200.0
+	if scenario == "launch_hold":
+		spec.launch_rpm = 8000.0
+		spec.launch_cut_rpm = 8500.0
+		spec.launch_resume_rpm = 8200.0
+		spec.launch_cut_time = 0.05
 	var d := _spec_dict(spec)
 	var gd := ECU.new()
 	var nat = ClassDB.instantiate("EcuNative")
@@ -88,10 +97,28 @@ func _run(preset: String, spec_in: EngineSpec, scenario: String) -> void:
 				clutch = 1.0 if t < 1.0 else 0.0
 				rpm = 7500.0 + 500.0 * sin(t * 5.0)
 				speed = 0.0 if t < 1.0 else minf(15.0 * (t - 1.0), 14.0)
+			"launch_cut":
+				thr = 1.0
+				clutch = 1.0
+				rpm = 8400.0 + 300.0 * sin(t * 5.0)
+				speed = 0.0
+			"launch_hold":
+				thr = 1.0
+				clutch = 1.0
+				rpm = 8600.0 if t < 0.02 else 8000.0
+				speed = 0.0
+			"launch_retune":
+				thr = 1.0
+				clutch = 1.0
+				rpm = 7500.0 + 300.0 * sin(t * 5.0)
+				speed = 0.0
 			"limiter":
 				thr = 0.6
 				rpm = 6000.0
 				speed = 26.0 + 2.0 * sin(t * 4.0) # about 100 km/h with the 2 km/h hysteresis crossed both ways
+		if scenario == "launch_retune" and i == int(0.5 / DT):
+			spec.launch_rpm = 6500.0
+			d = _spec_dict(spec)
 		var a: float = gd.update(DT, rpm, thr, true, spec, speed, clutch, gear)
 		var b: float = nat.update(DT, rpm, thr, true, d, speed, clutch, gear)
 		var cut_i := int(1.0 / DT)

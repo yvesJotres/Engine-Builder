@@ -41,6 +41,13 @@ func _init() -> void:
 	check(spec.quickshifter_cut_profile.size() == 6, "a turned-on quickshifter has a cut profile for each gear, got %d" % spec.quickshifter_cut_profile.size())
 	check(spec.quickshifter_cut_time > 0.0 and spec.quickshifter_min_rpm > 0.0, "the quickshifter has a cut time and an engagement speed")
 	check(spec.launch_rpm > 0.0 and spec.launch_throttle > 0.0, "launch control has its default rpm and throttle")
+	check(spec.launch_cut_rpm == 0.0 and spec.launch_resume_rpm == 0.0, "launch cut-off and resume start on the automatic 1% band")
+	panel._controls["launch_rpm"].value = 7200.0
+	panel._controls["launch_cut_rpm"].value = 7400.0
+	panel._controls["launch_resume_rpm"].value = 7000.0
+	panel.apply_to(spec)
+	check(is_equal_approx(spec.launch_rpm, 7200.0) and is_equal_approx(spec.launch_cut_rpm, 7400.0)
+		and is_equal_approx(spec.launch_resume_rpm, 7000.0), "launch rpm, cut-off and resume reach the spec")
 	check(not spec.has_quickshifter and not spec.has_launch_control, "the factory fit is not changed by switching the aids on")
 
 	var zx := panel._preset_ids.find("kawasaki_zx25r")

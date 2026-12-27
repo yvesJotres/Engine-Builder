@@ -27,7 +27,7 @@ func _init() -> void:
 	spec.oil_pump_ratio = 0.5
 	spec.oil_pump_displacement_m3_rev = 1e-6
 	spec.oil_pump_efficiency = 1.0
-	spec.oil_viscosity_pa_s = 0.1
+	spec.oil_viscosity_pa_s = OilPressure.viscosity_pa_s(100.0) # the conductances are quoted at 100 C
 	spec.oil_viscosity_min_c = 90.0
 	spec.oil_viscosity_max_c = 110.0
 	spec.oil_gallery_conductance_m3_s_pa = 1e-9

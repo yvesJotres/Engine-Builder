@@ -1,5 +1,8 @@
 {
-  "display_name": "Mercedes-AMG F1 W17 V6 (2016)",
+  "display_name": "Mercedes-AMG F1 V6 (2016 W07-inspired)",
+  "oe_parts": {
+    "hot_v_single_turbo": true
+  },
   "geometry": {
     "cylinders": 6,
     "displacement_cc": 1600,

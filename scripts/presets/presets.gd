@@ -6,16 +6,19 @@ extends RefCounted
 # Schema: scripts/presets/schema.json
 
 const ENGINES_DIR := "res://assets/engines/"
+const EXHAUST_LIBRARY := preload("res://scripts/exhaust/exhaust_library.gd")
+
 const VISUAL_FITMENT_FIELDS := [
 	"intercooler_placement",
 	"casting_profile",
-	"exhaust_route", "underbody_joint", "underbody_volume_l", "header_balance_pipe", "exhaust_drop_mm",
+	"exhaust_system_id", "exhaust_header_model", "exhaust_catalyst_model", "muffler_style", "exhaust_outlets", "catalytic_converter",
+	"exhaust_route", "silencer_core", "underbody_joint", "underbody_volume_l", "header_balance_pipe", "exhaust_drop_mm",
 	"block_model", "rod_model", "fork_model", "front_brake_model", "front_master_model", "rear_brake_model", "wheel_model", "tyre_model",
 	"throttle_link_model", "clutch_link_model", "clutch_release_model", "clutch_spring_count", "clutch_bearing_mm", "clutch_washer_mm", "swingarm_style", "final_drive_chain_links",
 	"final_drive_chain_size", "front_sprocket_teeth", "rear_sprocket_teeth",
 	"frame_style", "frame_color", "seat_style", "rear_suspension", "fork_tube_mm", "fork_travel_mm", "rake_deg", "trail_mm",
 	"mainshaft_back_mm", "mainshaft_rise_mm", "output_shaft_back_mm", "output_shaft_rise_mm",
-	"engine_rise_mm", "pivot_rise_mm", "pivot_back_mm", "tank_back_mm", "frame_leg_tilt_deg",
+	"engine_rise_mm", "pivot_rise_mm", "pivot_back_mm", "tank_back_mm", "header_drop_back_mm", "r1_exhaust", "r6_exhaust", "frame_leg_tilt_deg",
 ]
 
 # Populate PRESETS at script load time (runs once when this script is first loaded)
@@ -57,6 +60,8 @@ static func _build_presets() -> Dictionary:
 
 static func _flatten_preset(data: Dictionary) -> Dictionary:
 	var flat: Dictionary = {}
+	if data.get("oe_parts") is Dictionary:
+		flat["oe_parts"] = data["oe_parts"]
 	# Copy display_name
 	if data.has("display_name"):
 		flat["display_name"] = data["display_name"]
@@ -82,6 +87,12 @@ static func _flatten_preset(data: Dictionary) -> Dictionary:
 	# Store raw ecu binary path for EngineSim
 	if data.has("ecu") and data["ecu"].has("binary_path"):
 		flat["ecu_binary"] = data["ecu"]["binary_path"]
+	if data.has("exhaust_system"):
+		var system_id := str(data["exhaust_system"])
+		var values := EXHAUST_LIBRARY.system_values(system_id)
+		if not values.is_empty():
+			flat.merge(values, true)
+			flat["exhaust_system_id"] = system_id
 	return flat
 
 static func _validate_preset(data: Dictionary, path: String) -> bool:
@@ -117,7 +128,11 @@ static func _validate_preset(data: Dictionary, path: String) -> bool:
 	
 	return true
 
-# Populate PRESETS at script load time (runs once when this script is first loaded)
+# Factory part data belongs to the preset. Builders keep accepting a preset ID so tools can
+# load stock fitment with the same API as the game.
+static func oe_parts(id: String) -> Dictionary:
+	return PRESETS.get(id, {}).get("oe_parts", {})
+
 
 # Convenience: list of preset names in load order
 static func names() -> Array:

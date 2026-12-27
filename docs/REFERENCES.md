@@ -44,15 +44,23 @@ Local files: 36 new copies under `docs/reference_images/` (see the local section
 **Top-down view (whole bike):** 2020 YZF-R1M seen square from above, DriveMag, https://riders.drivemag.com/?p=38849 (local copy `docs/reference_images/yamaha_r1m/dm_2020_r1m_05-4318.jpg`). No view of the bare engine from above has been found.
 
 **Engine (downloaded 2026-12-23; measurements in [engine_block_references.md](engine_block_references.md#yamaha-yzf-r1m-2015-engine-layout-2026-12-23)):**
+- Yamaha recall bulletin M2015-013R (all 2015 YZF-R1/R1M), workshop photos of the engine front, oil lines, sump and pump: https://static.nhtsa.gov/odi/rcl/2015/RCSB-15V802-4153.pdf
 - Cycle World gallery above, pictures 12 (left side close-up), 13 (bare engine, front), 14 (left cutaway), 15 (rear cutaway), 16 (cylinder cutaway), 08 (right side, no fairing).
 - MCNews 2015 YZF-R1 reveal, https://www.mcnews.com.au/2015-yamaha-yzf-r1-full-reveal/ : rear right cutaway and Yamaha's specification sheet (local copies in `docs/reference_images/yamaha_r1m/`).
 - CycleOnline test, https://www.cycleonline.com.au/2015/02/23/tested-2015-yamaha-yzf-r1/ : engine width against the earlier R1.
 - Total Motorcycle 2015 YZF-R1M photos, https://www.totalmotorcycle.com/motorcycles/2015/2015-Yamaha-YZF-R1M1.jpg (also 2, 4, 5, 6).
 
+Exhaust (measurements, estimates and gaps in `docs/exhaust_references.md`, "R1M stock system"):
+
+- Yoshimura fitting sheet, YZF-R1/R1M '15-, https://www.yoshimura-jp.com/files/expansion/1536824434_b7e8408d35193a39ad6fbb28ef7bf266.pdf (read from the local copy `tmp/r1m_refs/exhaust/yoshimura_r1_install.pdf`).
+- Cycle World 2015 YZF-R1 gallery: photos 08 and 18 in `tmp/r1m_refs/cycleworld/`, 09 and 19 in `docs/reference_images/other/cycleworld_2015_yzf_r1_gallery/`.
+- mcnews 2015 R1 detail photo, `tmp/r1m_refs/engine_top/mcn_2015_EU_MS1RB_DET_005_03.jpg`.
+
 Valvetrain: `docs/valvetrain_references.md` cites the Yamaha R1M features page for "compact rocker-arm valve actuation"; lever lengths, cam size and valve angles are not found.
 
 Frame, swingarm and bodywork:
 - Yamaha deltaBox page, https://global.yamaha-motor.com/business/mc/mc-tech/standard-technology/deltaBox.html (fetched; cited in `frame_references.md`).
+- 2015 YZF-R1 at the Warsaw show, left and right side, https://commons.wikimedia.org/wiki/File:Yamaha_YZF-R1_(MSP15).JPG and https://commons.wikimedia.org/wiki/File:Yamaha_YZF-R1_(2)_(MSP15).JPG, CC BY-SA 3.0 (foot controls; cited in `brake_references.md`).
 - CycleWorld 2015 YZF-R1 gallery article, https://www.cycleworld.com/sport-rider/sportbikes/image-gallery-inside-2015-yamaha-yzf-r1 (cited in `frame_references.md`). Local copies are listed under "Copied" below.
 - RevZilla 2015 R1M frame pages, https://www.revzilla.com/oem/yamaha/2015-yamaha-r1m/frame and https://www.revzilla.com/oem/yamaha/2015-yamaha-r1m/frame-603308 (fetched as text). Their frame-detail PNGs are missing; see "Missing".
 - Local R1M photos, absolute paths: `D:/Projects/Engine Builder/docs/reference_images/frame/r1m_2015_left_side_2015x1343.jpg`, `D:/Projects/Engine Builder/docs/reference_images/rear-suspension/r1_swingarm_1200x1200.jpg`, `D:/Projects/Engine Builder/docs/reference_images/frame/cycleworld_2015_yzf_r1_gallery08_side_bare_frame.jpg`.

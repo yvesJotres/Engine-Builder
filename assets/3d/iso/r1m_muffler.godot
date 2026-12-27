@@ -1,0 +1,5 @@
+node_type=R1MMufflerIsolated
+layer=1
+name=R1M Muffler Isolated
+mesh=r1m_muffler
+material=exhaust_titanium

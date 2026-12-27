@@ -1,97 +1,77 @@
 extends SceneTree
 
-# Exhaust heat glow. A pipe glows when its WALL is hot enough, the wall lags the gas, and what counts as "hot enough"
-# depends on the metal: dull red starts at about 480 C on plain steel, 620 C on stainless, later on chrome. Nothing
-# glows cold, and nothing glows because the gas passed 600 C for a moment.
-# Run: godot --headless --path . -s res://tests/unit/exhaust/exhaust_heat_test.gd   (prints PASS or FAIL)
-
+const HOT_FLOW := 0.050 # kg/s, held constant for the controlled thermal tests
 var _fails := 0
 
 
 func check(ok: bool, msg: String) -> void:
 	if not ok:
 		_fails += 1
-		print("FAIL " + msg)
+		push_error(msg)
 
 
-# Hold a gas temperature for `seconds` at 60 Hz and report the wall and the glow.
-func _hold(heat: ExhaustHeat, gas_c: float, seconds: float) -> Dictionary:
+func _hold(exhaust: Exhaust, gas_c: float, flow: float, seconds: float) -> void:
 	for i in int(seconds * 60.0):
-		heat.step(gas_c, 1.0 / 60.0)
-	return heat.glow()
+		exhaust.update_heat(gas_c, 1.0 / 60.0, flow)
 
 
 func _init() -> void:
 	await process_frame
-	var steel := ExhaustHeat.new("steel")
+	var steel := ExhaustHeat.new()
 	var stainless := ExhaustHeat.new("stainless")
+	var shielded := ExhaustHeat.new("shielded")
+	steel.wall_c = 520.0
+	check(steel.glow_strength() == 0.0, "520 C steel stays dark")
+	steel.wall_c = 551.0
+	check(steel.glow_strength() > 0.0 and steel.glow_strength() < 0.001, "onset is faint and continuous")
+	steel.wall_c = 800.0
+	stainless.wall_c = steel.wall_c
+	shielded.wall_c = steel.wall_c
+	check(steel.glow_strength() > stainless.glow_strength(), "the same wall temperature shows less glow on stainless")
+	check(shielded.glow_strength() == 0.0, "shielded surfaces have no visible emission")
 
-	# ---- nothing glows cold, whatever the material ----
-	var cold := _hold(steel, 200.0, 60.0)
-	print("steel at 200 C gas: wall %.0f C, glow %.3f" % [steel.wall_c, cold.strength])
-	check(float(cold.strength) == 0.0, "a cool pipe does not glow")
-	check(steel.wall_c < ExhaustHeat.MATERIALS.steel.onset_c, "the wall stays under the threshold (%.0f C)" % steel.wall_c)
-
-	# ---- it takes time: one second of hot gas does not light the pipe ----
-	var fresh := ExhaustHeat.new("steel")
-	for i in 60:
-		fresh.step(900.0, 1.0 / 60.0)
-	print("steel after 1 s at 900 C gas: wall %.0f C, glow %.3f" % [fresh.wall_c, fresh.glow().strength])
-	check(fresh.wall_c < 900.0 * 0.82 * 0.6, "the wall lags the gas (%.0f C after a second)" % fresh.wall_c)
-
-	# ---- hot enough on steel: it glows, and harder as it gets hotter ----
-	steel = ExhaustHeat.new("steel")
-	var warm := _hold(steel, 700.0, 60.0)
-	var wall_warm := steel.wall_c
-	steel = ExhaustHeat.new("steel")
-	var hot := _hold(steel, 950.0, 60.0)
-	print("steel: 700 C gas -> wall %.0f C, glow %.3f ; 950 C gas -> wall %.0f C, glow %.3f"
-		% [wall_warm, warm.strength, steel.wall_c, hot.strength])
-	check(float(warm.strength) > 0.0, "a steel header glows at 700 C of gas")
-	check(float(hot.strength) > float(warm.strength), "and glows harder when it is hotter")
-
-	# ---- the material decides when ----
-	stainless = ExhaustHeat.new("stainless")
-	var same := _hold(stainless, 700.0, 60.0)
-	print("stainless at the same 700 C gas: wall %.0f C, glow %.3f" % [stainless.wall_c, same.strength])
-	check(float(same.strength) < float(warm.strength),
-		"the same gas heats stainless to less of a glow (%.3f vs %.3f)" % [same.strength, warm.strength])
-	stainless = ExhaustHeat.new("stainless")
-	var stainless_hot := _hold(stainless, 1000.0, 90.0)
-	check(float(stainless_hot.strength) > 0.0, "stainless does glow once it is hot enough (%.3f)" % stainless_hot.strength)
-	var chrome := ExhaustHeat.new("chrome")
-	var chrome_glow := _hold(chrome, 1000.0, 90.0)
-	check(float(chrome_glow.strength) < float(stainless_hot.strength),
-		"chrome needs more heat than stainless for the same glow (%.3f vs %.3f)" % [chrome_glow.strength, stainless_hot.strength])
-
-	# ---- the colour follows the temperature, dull red to orange ----
-	var dim := ExhaustHeat.glow_colour(0.1)
-	var bright := ExhaustHeat.glow_colour(0.9)
-	print("colour at 10%% %.2f,%.2f,%.2f  at 90%% %.2f,%.2f,%.2f" % [dim.r, dim.g, dim.b, bright.r, bright.g, bright.b])
-	check(dim.g < bright.g and dim.b <= bright.b, "a dull glow is redder than a hot one")
-
-	# ---- the drawing: parts glow from the sim's exhaust temperature, each by its own material ----
-	var spec: EngineSpec = DynoRunner.spec_for("kawasaki_zx25r_se")
-	var layout := ExhaustLayout.build(spec)
+	var layout := ExhaustLayout.build(DynoRunner.spec_for("kawasaki_zx25r_se"))
 	var exhaust := Exhaust.new()
 	root.add_child(exhaust)
 	exhaust.build(layout)
-	print("parts drawn: %d (heat states %d)" % [layout.pipes.size(), exhaust.part_count()])
-	check(exhaust.part_count() == layout.pipes.size(), "every drawn part has a wall temperature")
-	exhaust.update_heat(300.0, 5.0)
-	var any_cold := 0.0
-	for i in exhaust.part_count():
-		any_cold += exhaust.part_glow(i)
-	check(any_cold == 0.0, "a cold start draws no glow anywhere (%.3f)" % any_cold)
-	for i in 600: # ten seconds of hot gas
-		exhaust.update_heat(900.0, 1.0 / 60.0)
-	var header_glow := exhaust.part_glow(0)
-	var tail_glow := exhaust.part_glow(exhaust.part_count() - 1)
-	print("after 10 s at 900 C gas: first part %.2f, last part %.2f, walls %.0f..%.0f C"
-		% [header_glow, tail_glow, exhaust.part_wall_c(0), exhaust.part_wall_c(exhaust.part_count() - 1)])
-	check(header_glow > 0.0, "the header glows once it is hot")
-	check(header_glow > tail_glow, "the header glows harder than the tail, which the gas has left cooler")
+	check(exhaust.part_count() == layout.pipes.size(), "all routed sections have a thermal state")
+	var header: MeshInstance3D = exhaust._heat[0].meshes[0]
+	var shell := header.mesh.surface_get_arrays(0)
+	var path: PackedVector3Array = exhaust.drawn[layout.pipes[0]][0] if exhaust.drawn.has(layout.pipes[0]) else layout.pipes[0].pts
+	var sizes: PackedFloat32Array = exhaust.drawn[layout.pipes[0]][1] if exhaust.drawn.has(layout.pipes[0]) else layout.pipes[0].outer_radii()
+	var original := Exhaust._tube(path, sizes, false, Exhaust.WALL).surface_get_arrays(0)
+	check(shell[Mesh.ARRAY_VERTEX] == original[Mesh.ARRAY_VERTEX] and shell[Mesh.ARRAY_INDEX] == original[Mesh.ARRAY_INDEX],
+		"heat coordinates preserve the pipe geometry")
+	var uv: PackedVector2Array = shell[Mesh.ARRAY_TEX_UV2]
+	check(not uv.is_empty() and uv[0].x < 0.05 and Array(uv).any(func(p: Vector2): return p.x > 0.95),
+		"the shell maps the inlet and outlet to distinct heat coordinates")
+
+	_hold(exhaust, 950.0, 0.0, 60.0)
+	check(exhaust.part_wall_c(0) == ExhaustHeat.AMBIENT_C, "stale hot gas readings cannot heat the pipe with the engine stopped")
+	_hold(exhaust, 950.0, 0.001, 60.0)
+	check(exhaust.part_glow(0) == 0.0, "very low flow cannot sustain a glowing wall")
+	_hold(exhaust, 950.0, HOT_FLOW, 1.0)
+	check(header.material_overlay == null, "a brief hot pulse leaves the pipe dark")
+
+	var time_to_glow := 0
+	while header.material_overlay == null and time_to_glow < 100:
+		_hold(exhaust, 1000.0, HOT_FLOW, 1.0)
+		time_to_glow += 1
+	check(header.material_overlay != null, "sustained hot gas lights the exposed header")
+	check(exhaust.part_wall_c(0, true) < ExhaustHeat.VISIBLE_ONSET_C, "first visible heat stays near the engine outlet")
+	_hold(exhaust, 1000.0, HOT_FLOW, 90.0)
+	check(exhaust.part_wall_c(0, true) > ExhaustHeat.VISIBLE_ONSET_C, "the glow creeps along the same header as its outlet heats")
+	for i in layout.pipes.size():
+		if layout.pipes[i].kind in ["catalyst", "muffler", "tail"]:
+			check(exhaust.part_glow(i) == 0.0 and exhaust._heat[i].meshes.is_empty(),
+				"shielded canisters and tail trim never receive glow overlays")
+	print("Exhaust heat: first glow after %d s, settled header inlet %.0f C, outlet %.0f C"
+		% [time_to_glow + 1, exhaust.part_wall_c(0), exhaust.part_wall_c(0, true)])
+	_hold(exhaust, 950.0, 0.0, 120.0)
+	check(header.material_overlay == null, "shutdown removes the overlay when the wall cools")
+	exhaust.build(layout)
+	check(exhaust.part_glow(0) == 0.0, "rebuilding clears the previous exhaust's heat")
 
 	if _fails == 0:
-		print("exhaust_heat_test: PASS (no glow cold, glow above the material's threshold, hotter glows harder)")
+		print("exhaust_heat_test: PASS")
 	quit(0 if _fails == 0 else 1)

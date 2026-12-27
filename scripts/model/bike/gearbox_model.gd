@@ -242,7 +242,7 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float, drive_x := NAN, 
 			"input_angle": 0.0, "output_angle": 0.0, "free_on_counter": true, "receiver": null})
 		_gear_pairs[i].input_hub = _hub(x, main.y, main.z, steel)
 		_gear_pairs[i].output_hub = _hub(x, counter.y, counter.z, steel)
-	var race_mat := _mat(Color(0.34, 0.36, 0.40), 0.27)
+	var race_mat := Materials.named("bearing_race")
 	var ball := SphereMesh.new()
 	ball.radial_segments = 12
 	ball.rings = 6

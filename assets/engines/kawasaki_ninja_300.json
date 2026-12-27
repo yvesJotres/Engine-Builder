@@ -1,5 +1,13 @@
 {
   "display_name": "Kawasaki Ninja 300 (2013)",
+  "oe_parts": {
+    "air_cleaner": "top_side",
+    "mid_pipe_mount": true,
+    "seat": {
+      "style": "sport",
+      "height_mm": 785
+    }
+  },
   "geometry": {
     "clutch_release_model": "cover_pull",
     "clutch_spring_count": 3,
@@ -23,6 +31,16 @@
     "rear_tire_aspect": 0.7,
     "rear_rim_in": 17,
     "cylinders": 2,
+    "wall_heat_capacity_j_k": 5300.0,
+    "coolant_heat_capacity_j_k": 3400.0,
+    "wall_coolant_conductance_w_k": 156.0,
+    "radiator_core_mm": [189.0, 161.0, 22.0],
+    "coolant_flow_lpm": 60.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 2700.0,
+    "oil_cooler_conductance_w_k": 13.0,
+    "oil_coolant_conductance_w_k": 67.0,
     "displacement_cc": 296,
     "bore_mm": 62,
     "stroke_mm": 49,
@@ -80,6 +98,7 @@
     "fuel": "ron95",
     "electrical_load_w": 125.0,
     "idle_target_rpm": 1400,
+    "sport_muffler_model": "akrapovic_ninja_300",
     "slip_on_outlet_mm": 28.0,
     "slip_on_insert_length_mm": 68.0,
     "slip_on_sleeve_mm": 300.0,

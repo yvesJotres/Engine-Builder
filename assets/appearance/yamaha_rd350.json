@@ -1,0 +1,21 @@
+{
+  "default": "red",
+  "variants": {
+    "red": {
+      "name": "Red / White",
+      "source": "https://davesbikebrochures.weebly.com/uploads/4/8/4/5/4845046/_rd350ypvs1983brochure.pdf#page=1",
+      "parts": {
+        "body": {"color": "#ad2029", "finish": "gloss", "accents": {"tail": "#ece9e3"}},
+        "wheels": {"color": "#28292d"}
+      }
+    },
+    "white_blue": {
+      "name": "White / Blue",
+      "source": "https://davesbikebrochures.weebly.com/uploads/4/8/4/5/4845046/_rd350ypvs1983brochure.pdf#page=6",
+      "parts": {
+        "body": {"color": "#eae9e5", "finish": "gloss", "accents": {"tail": "#244984"}},
+        "wheels": {"color": "#28292d"}
+      }
+    }
+  }
+}

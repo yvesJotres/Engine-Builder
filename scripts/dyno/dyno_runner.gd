@@ -29,6 +29,7 @@ static func run(spec: EngineSpec, reference_id: String) -> Dictionary:
 	sim.fuel.set_kind(spec.fuel)
 	sim.audio_enabled = false
 	sim.set_audio_layout(ExhaustLayout.build(spec), spec.cylinders)
+	sim.set_oil_temperature(spec.oil_temp_c, spec) # a warmed engine, as the dyno screen sets it
 	var dyno := DynoTest.new()
 	dyno.reference_id = reference_id
 	dyno.start(spec, sim)

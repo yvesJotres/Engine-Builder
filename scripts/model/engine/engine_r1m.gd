@@ -215,7 +215,7 @@ static func build(model: Node3D, case_material: Material) -> void:
 # On the outside of the cam chain tunnel: two ribs from the top to the foot and two raised panels between them.
 static func _build_block_end(model: Node3D, frame: Node3D) -> void:
 	var casting: Material = model._mat(Color(0.48, 0.5, 0.53), 0.48)
-	var wall: float = (model.primary_gear_x() - 0.12 - model.TIMING_LANE * 0.5) / MM + 10.0 # the tunnel's outer face, 10 mm out
+	var wall: float = model.HeadR1M.end_x(model) / MM + 10.0 # the tunnel's outer face, 10 mm out
 	for i in 2:
 		_cover(model, frame, "BlockPanel%d" % i, slab(BLOCK_PANELS[i], wall - 14.0, wall - 9.0, 2.0), casting)
 		var rib: Array = BLOCK_RIBS[i]

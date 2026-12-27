@@ -18,7 +18,7 @@ static func build(bike: Drivetrain, engine: EngineModel, clutch: Clutch, engine_
 	var lines := Node3D.new()
 	lines.name = "ControlLines"
 	bike.add_child(lines)
-	var jacket := BikeMaterials.make(Color(0.095, 0.10, 0.11), 0.54)
+	var jacket := Materials.named("cable_jacket")
 	var steel := Materials.steel()
 	var throttle := engine.throttle_cable_position()
 	if throttle.is_finite():
@@ -131,7 +131,7 @@ static func _build_radial_master(bike: Drivetrain, perch: Node3D, lever: Node3D,
 	Release.bar(perch, "ClutchMasterRib", Vector3(BORE_X - 0.09, 0, reach + 0.06), Vector3(BORE_X - 0.06, 0, reach + 0.22), 0.06, 0.08, Vector3.UP, casting)
 	Release.banjo(perch, "ClutchMasterBanjo", Vector3(BORE_X, 0, reach + 0.46), Vector3(0, 0, 1), Vector3(-1, 0, 0), steel)
 	var cup := Vector3(BORE_X - 0.14, 0.42, reach + 0.30)
-	Release.member(perch, "ClutchReservoir", cup + Vector3(0, -0.11, 0), cup + Vector3(0, 0.10, 0), 0.11, BikeMaterials.make(Color(0.84, 0.78, 0.55), 0.35), 0.12)
+	Release.member(perch, "ClutchReservoir", cup + Vector3(0, -0.11, 0), cup + Vector3(0, 0.10, 0), 0.11, Materials.named("clutch_reservoir"), 0.12)
 	Release.member(perch, "ClutchReservoirCap", cup + Vector3(0, 0.10, 0), cup + Vector3(0, 0.14, 0), 0.13, casting)
 	Release.bar(perch, "ClutchReservoirBracket", Vector3(BORE_X - 0.02, 0.06, reach + 0.18), cup + Vector3(0, 0, -0.115), 0.05, 0.02, Vector3(0, 0, 1), steel)
 	CableMesh.add(perch, "ClutchReservoirHose", _ease(PackedVector3Array([cup + Vector3(0, -0.10, 0), Vector3(cup.x, 0.19, cup.z), Vector3(BORE_X, 0.19, reach + 0.34), Vector3(BORE_X, 0.07, reach + 0.34)])), 0.03, casting)

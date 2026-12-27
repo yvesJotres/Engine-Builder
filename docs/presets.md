@@ -29,7 +29,7 @@ Sections are flattened into one dictionary, so keys must be unique across sectio
 Fitted hardware is set in `drivetrain`:
 
 - Quickshifter: `has_quickshifter`, `quickshifter`, `quickshifter_cut_time`, `quickshifter_min_rpm`, `quickshifter_down` (false = upshifts only).
-- Launch control: `has_launch_control`, `launch_control`, `launch_rpm`, `launch_throttle`, `launch_speed_kmh`.
+- Launch control: `has_launch_control`, `launch_control`, `launch_rpm`, `launch_throttle`, `launch_speed_kmh`, `launch_cut_rpm`, `launch_resume_rpm`, `launch_cut_time`. The cut/resume RPMs are 0 by default, which keeps the 1% cut/resume band around the launch target. `launch_cut_time` is seconds (the panel shows ms): a minimum hold for the fuel cut, 0 = cut only while the rpm is above the resume point.
 - ABS and traction control: `has_abs`, `has_traction_control`.
 
 `has_*` says the bike is fitted with the hardware. The rider switch (`quickshifter`, etc.) only works when `has_*` is true. The control panel shows a switch only for fitted hardware.
@@ -85,3 +85,19 @@ Start from an existing file with the same layout, such as `assets/engines/honda_
 1. Boot the game headless: `godot --headless --path . --quit-after 120`. Any `Preset validation failed` line means the file was rejected.
 2. Run `tests/unit/controls/panel_defaults_test.gd`. It checks that the control panel's values match each preset and that every preset validates.
 3. Run `tests/unit/test_engine.gd` (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+## Factory part data
+
+Put factory part dimensions, placement, and profile selections in the vehicle's
+`oe_parts` object in `assets/engines/<preset_id>.json`. Shared builders read
+those fields and use generic defaults when a part has no factory data.
+Part models can use the same profile when the existing references support
+that fitment. Use stable part names for profiles and keep the preset ID for
+asset paths, lookup, and save identity.
+
+The migrated seat heights, cooling hose routes, ignition parts, and valvetrain
+dimensions retain their original source or estimate status. See
+[frame and seat references](frame_references.md),
+[engine block and cooling references](engine_block_references.md),
+[ignition references](ignition_references.md), and
+[valvetrain references](valvetrain_references.md).

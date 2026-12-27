@@ -32,6 +32,17 @@ func _init() -> void:
 	print("300 J pop: radius %.3f units, visible %s" % [big, str(flame.visible_now())])
 	check(flame.visible_now(), "a reference pop is drawn")
 	check(is_equal_approx(big, BackfireFlame.MAX_RADIUS), "a reference pop fills the max radius (%.3f)" % big)
+	var idle_length := flame._mesh.scale.z
+	flame.set_conditions(1.0, 0.0, 14000, 750)
+	flame.update(0.0)
+	var open_length := flame._mesh.scale.z
+	check(open_length > idle_length, "throttle increases jet length at equal energy")
+	flame.set_conditions(1.0, 13500, 14000, 750)
+	flame.update(0.0)
+	check(flame._mesh.scale.z > open_length, "RPM increases jet length")
+	check(is_zero_approx(flame._mesh.position.z + flame._mesh.scale.z), "base stays at the outlet")
+	flame.place(Vector3.ZERO, Vector3.UP)
+	check((-flame.global_basis.z).is_equal_approx(Vector3.UP), "vertical outlet direction")
 
 	flame.update(BackfireFlame.POP_SECONDS * 0.5)
 	print("half way through: visible %s" % str(flame.visible_now()))

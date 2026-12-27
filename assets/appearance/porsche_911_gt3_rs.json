@@ -1,0 +1,31 @@
+{
+  "default": "white_red",
+  "variants": {
+    "white_red": {
+      "name": "White / Red wheels",
+      "source": "https://newsroom.porsche.com/pdf/49c9f086-91bd-4bba-ad1c-cb968149a192?print=",
+      "parts": {
+        "body": {
+          "color": "#f0eeea",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#ae252b"
+        }
+      }
+    },
+    "tribute": {
+      "name": "Tribute to Carrera RS",
+      "source": "https://newsroom.porsche.com/en_US/2022/products/celebration-of-an-icon-911-gt3-rs-tribute-to-carrera-rs-package-announced-30130.html",
+      "parts": {
+        "body": {
+          "color": "#eeece6",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#4f892d"
+        }
+      }
+    }
+  }
+}

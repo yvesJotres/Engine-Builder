@@ -45,6 +45,8 @@ func _check_preset(spec: EngineSpec, id: String) -> void:
 	tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5, spec.tank_back_mm)
 	tank.fit_zx25r(model.intake_envelope()) # as main does after placing it
 	var bounds: AABB = model.chassis_envelope()
+	if id == EngineModel.EngineR1M.PRESET: # as main does: the R1M shell is shaped about the swingarm pivot
+		tank.fit_r1m(BikeChassis.swingarm_pivot(GearboxModel.countershaft_position(model.crank_position(), spec), bounds, Vector3(0.0, spec.pivot_rise_mm, -spec.pivot_back_mm) * Units.MM_TO_SCENE))
 	var half_width := maxf(0.85, maxf(absf(bounds.position.x), absf(bounds.end.x)) + 0.25)
 	var dt := Drivetrain.new()
 	dt.name = "Bike"
@@ -56,6 +58,7 @@ func _check_preset(spec: EngineSpec, id: String) -> void:
 	dt.build(Ground.Y, GearboxModel.countershaft_position(model.crank_position(), spec), tank.outlet_position(),
 		half_width, spec.abs_hardware(), bounds, spec, id)
 	var layout := ExhaustLayout.build(spec, model.exhaust_ports(), model.crank_position(), Ground.Y, dt.rear_axle, model.exhaust_port_directions(), dt._rear_axle_span)
+	layout.r1_factory_mounts = layout.r1 and layout.r1_box and Presets.oe_parts(id).get("exhaust_factory_mounts", false) and spec.muffler_style in ["stock", "r1m"] # as main does
 	var exhaust := Exhaust.new()
 	exhaust.name = "Exhaust"
 	root.add_child(exhaust)

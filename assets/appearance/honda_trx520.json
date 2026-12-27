@@ -1,0 +1,15 @@
+{
+  "default": "red",
+  "variants": {
+    "red": {
+      "name": "Foreman Red",
+      "source": "https://hondanews.com/en-US/powersports/releases/release-a245607d40c547988d83d16dd880d83b-2020-honda-fourtrax-foreman-4x4-specifications",
+      "parts": {"body": {"color": "#bd1c24", "finish": "gloss"}}
+    },
+    "olive": {
+      "name": "Foreman Olive",
+      "source": "https://hondanews.com/en-US/powersports/releases/release-a245607d40c547988d83d16dd880d83b-2020-honda-fourtrax-foreman-4x4-specifications",
+      "parts": {"body": {"color": "#565b38", "finish": "satin"}}
+    }
+  }
+}

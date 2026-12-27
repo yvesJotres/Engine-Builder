@@ -1,0 +1,60 @@
+{
+  "default": "green",
+  "variants": {
+    "green": {
+      "name": "Green",
+      "source": "https://www.sobatmotor.com/2015/03/warna-dan-striping-baru-kawasaki-ninja.html?m=0",
+      "parts": {
+        "body": {
+          "color": "#64aa2a",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#22232a"
+        }
+      }
+    },
+    "orange": {
+      "name": "Orange",
+      "source": "https://www.sobatmotor.com/2015/03/warna-dan-striping-baru-kawasaki-ninja.html?m=0",
+      "parts": {
+        "body": {
+          "color": "#e57127",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#22232a"
+        }
+      }
+    },
+    "silver": {
+      "name": "Silver",
+      "source": "https://www.sobatmotor.com/2015/03/warna-dan-striping-baru-kawasaki-ninja.html?m=0",
+      "parts": {
+        "body": {
+          "color": "#a7aaaf",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#22232a"
+        }
+      }
+    },
+    "se": {
+      "name": "White / Black Special Edition",
+      "source": "https://www.sobatmotor.com/2015/03/warna-dan-striping-baru-kawasaki-ninja.html?m=0",
+      "parts": {
+        "body": {
+          "color": "#eceeea",
+          "finish": "gloss",
+          "accents": {
+            "tail": "#22232a"
+          }
+        },
+        "wheels": {
+          "color": "#22232a"
+        }
+      }
+    }
+  }
+}

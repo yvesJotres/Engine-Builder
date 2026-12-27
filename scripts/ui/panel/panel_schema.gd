@@ -1,10 +1,13 @@
 class_name PanelSchema
 extends RefCounted
 
+const EXHAUST_LIBRARY := preload("res://scripts/exhaust/exhaust_library.gd")
+const NINJA_SLIP_ON_LABEL := "Akrapovič Slip-On Carbon (S-K3SO1-HZC)"
+
 # F33: player-facing words for enum item values. Only the display changes: the stored value and every comparison
 # against it go through PanelSchema.raw()/display(), so "four_stroke" stays the value and "Four-stroke" is the word.
 const DISPLAY_ITEMS := {
-	"muffler_style": {"stock": "Stock can", "sport": "Sport slip-on", "short": "Short GP can", "chambered": "Chambered", "straight": "Straight-through can", "megaphone": "Megaphone", "none": "No muffler (open pipe)"},
+	"intake_display": {"stock": "Factory inlet", "velocity_stack": "Open velocity stacks", "side_cleaner": "Side air cleaner"},
 	"exhaust_outlets": {"by_count": "Auto", "single": "One muffler", "twin": "Two mufflers"},
 	"exhaust_route": {"side": "Side, raised", "underbody": "Under the engine", "ducati_box": "Ducati Panigale V4 box"},
 	"header": {"stock": "As the bike came", "4-1": "4 into 1", "4-2-1": "4 into 2 into 1"},
@@ -27,12 +30,14 @@ const DISPLAY_ITEMS := {
 
 
 static func display(key: String, item: String) -> String:
-	var map: Dictionary = DISPLAY_ITEMS.get(key, {})
+	var map: Dictionary = DISPLAY_ITEMS.get(key, EXHAUST_LIBRARY.labels(key))
 	return map.get(item, item)
 
 
 static func raw(key: String, shown: String) -> String:
-	var map: Dictionary = DISPLAY_ITEMS.get(key, {})
+	if key == "muffler_style" and shown == NINJA_SLIP_ON_LABEL:
+		return "sport"
+	var map: Dictionary = DISPLAY_ITEMS.get(key, EXHAUST_LIBRARY.labels(key))
 	for value in map:
 		if map[value] == shown:
 			return value
@@ -41,6 +46,10 @@ static func raw(key: String, shown: String) -> String:
 
 # Used where the key is not at hand (the preset text matcher): the display words are unique across all maps.
 static func raw_of_display(shown: String) -> String:
+	for key in EXHAUST_LIBRARY.COMPONENT_FOLDERS:
+		var value := raw(key, shown)
+		if value != shown:
+			return value
 	for map in DISPLAY_ITEMS.values():
 		for value in map:
 			if map[value] == shown:
@@ -71,7 +80,9 @@ const CATEGORIES: Array[String] = [
 	"Rider aids",
 	"Running gear",
 	"Vehicle",
+	"Chassis",
 	"Sound",
+	"Appearance",
 ]
 
 # Short tab labels shown on the buttons.
@@ -85,7 +96,9 @@ const CATEGORY_TABS: Array[String] = [
 	"Aids",
 	"Running gear",
 	"Vehicle",
+	"Chassis",
 	"Sound",
+	"Appearance",
 ]
 
 # Values the preset sets that are not on screen.
@@ -113,10 +126,10 @@ const CATEGORY_KEYS := {
 	],
 	"Intake and fuel": [
 		"intake_valve_mm", "runner_length_m", "fuel", "lambda",
-		"intake_display", "stack_length",
+		"intake_display", "stack_length", "throttle_bore_mm", "runner_bore_mm",
 	],
 	"Exhaust": [
-		"header", "header_primary_mm", "collector_mm", "collector_back_mm", "exhaust_outlets", "catalytic_converter", "catalyst_length_mm", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint", "muffler_style",
+		"header", "header_primary_mm", "collector_mm", "collector_back_mm", "exhaust_outlets", "catalytic_converter", "catalyst_length_mm", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "exhaust_header_model", "exhaust_catalyst_model", "underbody_joint", "muffler_style", "db_killer", "db_killer_mm",
 	],
 	"Valvetrain": [
 		"in_dur", "in_lift", "in_centre", "ex_dur", "ex_lift", "ex_centre", "cam_drive_style", "cam_layout",
@@ -129,18 +142,23 @@ const CATEGORY_KEYS := {
 	],
 	"Rider aids": [
 		"qs_enabled", "qs_min_rpm", "qs_down", "qs_sensitivity", "qs_cut_base", "qs_blip_time",
-		"qs_blip_throttle", "qs_flat_shift", "launch_control", "slipper_clutch",
-		"abs_enabled", "traction_control_enabled",
+		"qs_blip_throttle", "qs_flat_shift", "launch_control", "launch_rpm", "launch_cut_rpm", "launch_resume_rpm",
+		"launch_cut_time", "slipper_clutch", "abs_enabled", "traction_control_enabled",
 	],
 	"Running gear": [
-		"fork_model", "rear_suspension", "swingarm_style", "wheel_model", "tyre_model", "front_brake_model", "rear_brake_model",
+		"wheel_model", "tyre_model", "front_brake_model", "rear_brake_model",
 		"front_tire_width", "front_tire_aspect", "front_rim", "rear_tire_width", "rear_tire_aspect", "rear_rim",
-		"engine_rise", "pivot_rise", "pivot_back", "frame_leg_tilt", "rake",
 	],
 	"Vehicle": [
-		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "frame_style", "seat_style", "chain_side",
+		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "seat_style", "chain_side",
 		"throttle_link_model", "clutch_link_model",
 	],
+	"Chassis": [
+		"frame_style", "engine_rise", "frame_leg_tilt",
+		"swingarm_style", "pivot_rise", "pivot_back", "rear_suspension",
+		"fork_model", "rake",
+	],
+	"Appearance": [],
 	"Sound": [
 		"sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline",
 		"sound_turbo", "sound_knock", "sound_intake",
@@ -226,11 +244,11 @@ const CONTROLS := {
 		"label": "Layout",
 		"type": "option",
 		"category": "Engine",
-		"items": ["inline", "V", "W"],
+		"items": ["inline", "V", "W", "boxer"],
 		"default_index": 0,
 		"spec_field": "layout",
 		"preset_key": "layout",
-		"tooltip": "Cylinder arrangement.",
+		"tooltip": "Cylinder arrangement. Boxer is a flat-six with three opposed throws.",
 	},
 	"stroke_type": {
 		"label": "Stroke type",
@@ -261,8 +279,9 @@ const CONTROLS := {
 		"tooltip": "Select the large-end bearing and rod geometry in cutaway view.",
 	},
 	"fork_model": {
-		"label": "Front fork", "type": "option", "category": "Running gear",
+		"label": "Front fork type", "type": "option", "category": "Chassis",
 		"items": ["standard_fork", "inverted_37", "conventional_37", "inverted_fork", "ohlins_43"], "default_index": 0,
+		"search": "front forks suspension",
 		"spec_field": "fork_model", "preset_key": "fork_model",
 		"tooltip": "Select the drawn fork layout. Each fork includes its axle and steering geometry.",
 	},
@@ -303,8 +322,9 @@ const CONTROLS := {
 		"tooltip": "Draw a mechanical clutch cable or a hydraulic line to the clutch.",
 	},
 	"swingarm_style": {
-		"label": "Swingarm", "type": "option", "category": "Running gear",
+		"label": "Swingarm", "type": "option", "category": "Chassis",
 		"items": ["double_sided", "single_sided", "double_sided_box", "double_sided_braced", "double_sided_window", "gull"], "default_index": 0,
+		"search": "sidearm swing arm single sided double sided",
 		"spec_field": "swingarm_style", "preset_key": "swingarm_style",
 		"tooltip": "Choose twin cast arms, a single-sided casting, twin box-section arms, or the CBR250RR aluminium gull arm.",
 	},
@@ -345,38 +365,40 @@ const CONTROLS := {
 		"tooltip": "Wheel diameter at the bead seat: the 17 in 180/55-17. The rear size also sets the rolling radius, so it changes road speed and gearing.",
 	},
 	"engine_rise": {
-		"label": "Engine height (mm)", "type": "spin", "category": "Running gear",
+		"label": "Engine height (mm)", "type": "spin", "category": "Chassis",
 		"min": -100.0, "max": 250.0, "step": 1.0, "default": 0.0, "unit": "mm",
 		"spec_field": "engine_rise_mm", "preset_key": "engine_rise_mm",
 		"tooltip": "Drawing only. Moves the whole engine and gearbox up or down in the frame.",
 	},
 	"pivot_rise": {
-		"label": "Pivot height (mm)", "type": "spin", "category": "Running gear",
+		"label": "Pivot height (mm)", "type": "spin", "category": "Chassis",
 		"min": -100.0, "max": 100.0, "step": 1.0, "default": 0.0, "unit": "mm",
 		"spec_field": "pivot_rise_mm", "preset_key": "pivot_rise_mm",
 		"tooltip": "Drawing only. Moves the swingarm pivot up or down from its place behind the gearbox.",
 	},
 	"pivot_back": {
-		"label": "Pivot setback (mm)", "type": "spin", "category": "Running gear",
+		"label": "Pivot setback (mm)", "type": "spin", "category": "Chassis",
 		"min": -100.0, "max": 100.0, "step": 0.1, "default": 0.0, "unit": "mm",
 		"spec_field": "pivot_back_mm", "preset_key": "pivot_back_mm",
 		"tooltip": "Drawing only. Moves the swingarm pivot back; the arm gets shorter, the axle stays.",
 	},
 	"frame_leg_tilt": {
-		"label": "Frame leg angle (°)", "type": "spin", "category": "Running gear",
+		"label": "Frame leg angle (°)", "type": "spin", "category": "Chassis",
 		"min": -30.0, "max": 30.0, "step": 0.5, "default": 0.0, "unit": "°",
 		"spec_field": "frame_leg_tilt_deg", "preset_key": "frame_leg_tilt_deg",
 		"tooltip": "Drawing only. Turns the frame's rear legs about the pivot on a bike with chain-window arms; positive leans the top back.",
 	},
 	"rake": {
-		"label": "Fork angle (°)", "type": "spin", "category": "Running gear",
+		"label": "Steering rake (°)", "type": "spin", "category": "Chassis",
 		"min": 0.0, "max": 45.0, "step": 0.01, "default": 0.0, "unit": "°",
+		"search": "fork angle steering head angle",
 		"spec_field": "rake_deg", "preset_key": "rake_deg",
 		"tooltip": "Drawing only. Steering angle from vertical; 0 uses the fork's own.",
 	},
 	"frame_style": {
-		"label": "Chassis", "type": "option", "category": "Vehicle",
+		"label": "Frame type", "type": "option", "category": "Chassis",
 		"items": ["standard", "twin_spar", "deltabox", "deltabox_r1", "beam", "trellis", "trellis_plate", "truss", "truss_cbr250rr", "diamond", "backbone", "double_cradle", "backbone_cradle", "perimeter_cradle", "monocoque", "front_frame"], "default_index": 0,
+		"search": "chassis chatc frame",
 		"spec_field": "frame_style", "preset_key": "frame_style",
 		"tooltip": "Choose the main frame: aluminium spars, steel trellis or tube frames, a cradle under the engine, or a monocoque box. Appearance only: no simulated number changes.",
 	},
@@ -387,7 +409,7 @@ const CONTROLS := {
 		"tooltip": "Choose the seat and tail shape on any bike; the seat height stays the bike's. Appearance only: no simulated number changes.",
 	},
 	"rear_suspension": {
-		"label": "Rear suspension", "type": "option", "category": "Running gear",
+		"label": "Rear suspension", "type": "option", "category": "Chassis",
 		"items": ["link", "frame_rocker", "horizontal_back_link", "twin_shock"], "default_index": 0,
 		"spec_field": "rear_suspension", "preset_key": "rear_suspension",
 		"tooltip": "Choose how the rear shock is mounted, or a shock on each side. Appearance only: no simulated number changes.",
@@ -485,7 +507,7 @@ const CONTROLS := {
 		"tooltip": "Intake valve head diameter. Sets the largest flow area. Four-stroke only.",
 	},
 	"runner_length_m": {
-		"label": "Runner (m)",
+		"label": "Runner length (m)",
 		"type": "spin",
 		"category": "Intake and fuel",
 		"min": 0.01, "max": 1.0, "step": 0.001, "default": 0.25, # a millimetre: presets give runner lengths like 0.257, and a coarser step moves the intake tuning
@@ -494,25 +516,37 @@ const CONTROLS := {
 		"preset_key": "runner_length_m",
 		"tooltip": "Throttle body to valve. A shorter runner holds its fill to a higher rpm. Four-stroke only.",
 	},
+	"throttle_bore_mm": {
+		"label": "Throttle bore (mm)", "type": "spin", "category": "Intake and fuel",
+		"min": 1.0, "max": 150.0, "step": 0.1, "default": 30.0,
+		"spec_field": "throttle_bore_mm", "preset_key": "throttle_bore_mm",
+		"tooltip": "Diameter of each butterfly. Sets available throttle area and the drawn body bore.",
+	},
+	"runner_bore_mm": {
+		"label": "Runner bore (mm)", "type": "spin", "category": "Intake and fuel",
+		"min": 0.0, "max": 100.0, "step": 0.1, "default": 0.0,
+		"spec_field": "runner_bore_mm", "preset_key": "runner_bore_mm",
+		"tooltip": "Equivalent bore of the runner. 0 keeps the simulator’s default runner area.",
+	},
 	"intake_display": {
-		"label": "Intake appearance",
+		"label": "Inlet assembly",
 		"type": "option",
 		"category": "Intake and fuel",
-		"items": ["Stock", "Velocity stack", "Side air cleaner"],
+		"items": ["stock", "velocity_stack", "side_cleaner"],
 		"default_index": 0,
 		"spec_field": "intake_display",
 		"preset_key": "intake_display",
-		"tooltip": "Stock, velocity stacks, or a round air cleaner on the right side (two-cylinder V engines). Appearance only: airflow physics does not change.",
+		"tooltip": "Open stacks replace the factory airbox and ram-air duct. The round side cleaner fits naturally aspirated V twins.",
 	},
 	"stack_length": {
 		"label": "Stack length (mm)",
 		"type": "spin",
 		"category": "Intake and fuel",
-		"min": 0.0, "max": 200.0, "step": 1.0, "default": 70.0,
+		"min": 1.0, "max": 200.0, "step": 1.0, "default": 70.0,
 		"unit": "mm",
 		"spec_field": "velocity_stack_length_mm",
 		"preset_key": "velocity_stack_length_mm",
-		"tooltip": "Drawn length of the velocity stack. Not a factory dimension.",
+		"tooltip": "Exposed trumpet length in the model. Change runner length to tune the simulated intake path.",
 	},
 	"fuel": {
 		"label": "Fuel",
@@ -778,6 +812,50 @@ const CONTROLS := {
 		"preset_key": "launch_control",
 		"tooltip": "Holds launch RPM while the clutch is pulled and throttle is high.",
 	},
+	"launch_rpm": {
+		"label": "Launch target (rpm)",
+		"search": "launch control",
+		"type": "spin",
+		"category": "Rider aids",
+		"min": 1000.0, "max": 25000.0, "step": 100.0, "default": 8000.0,
+		"unit": "rpm",
+		"spec_field": "launch_rpm",
+		"preset_key": "launch_rpm",
+		"tooltip": "Engine speed launch control holds while the throttle is open and the clutch is pulled. The redline caps it at 95%.",
+	},
+	"launch_cut_rpm": {
+		"label": "Launch cut-off (rpm)",
+		"search": "launch control",
+		"type": "spin",
+		"category": "Rider aids",
+		"min": 0.0, "max": 25000.0, "step": 100.0, "default": 0.0,
+		"unit": "rpm",
+		"spec_field": "launch_cut_rpm",
+		"preset_key": "launch_cut_rpm",
+		"tooltip": "Fuel cuts above this engine speed during a launch. 0 = 1% over the launch target.",
+	},
+	"launch_resume_rpm": {
+		"label": "Launch resume (rpm)",
+		"search": "launch control",
+		"type": "spin",
+		"category": "Rider aids",
+		"min": 0.0, "max": 25000.0, "step": 100.0, "default": 0.0,
+		"unit": "rpm",
+		"spec_field": "launch_resume_rpm",
+		"preset_key": "launch_resume_rpm",
+		"tooltip": "Fuel returns below this engine speed after a launch cut. 0 = 1% under the launch target.",
+	},
+	"launch_cut_time": {
+		"label": "Fuel cut hold (ms)",
+		"search": "launch control",
+		"type": "spin",
+		"category": "Rider aids",
+		"min": 0.0, "max": 1000.0, "step": 10.0, "default": 0.0,
+		"unit": "ms",
+		"spec_field": "launch_cut_time",
+		"preset_key": "launch_cut_time",
+		"tooltip": "Minimum time the fuel stays cut once the launch cut-off is crossed. 0 = the cut ends as soon as the rpm falls below the resume point.",
+	},
 	"slipper_clutch": {
 		"label": "Slipper clutch",
 		"type": "toggle",
@@ -804,7 +882,7 @@ const CONTROLS := {
 		"default": false,
 		"spec_field": "traction_control_enabled",
 		"preset_key": "traction_control_enabled",
-		"tooltip": "Traction control. Not built yet; switch is locked.",
+		"tooltip": "Traction control: trims the throttle and cuts spark when the rear wheel spins. It waits until the clutch is home so it does not stall a launch.",
 		"visible_when": "wheel_aids_available",
 	},
 
@@ -916,6 +994,15 @@ const CONTROLS := {
 		"spec_field": "exhaust_route", "preset_key": "exhaust_route",
 		"tooltip": "Four-stroke bikes can carry a raised side can or a low chamber with a short outlet. Manual placement takes priority.",
 	},
+	"exhaust_header_model": {
+		"label": "Header set", "type": "option", "category": "Exhaust",
+		"default_index": 0, "spec_field": "exhaust_header_model", "preset_key": "exhaust_header_model",
+	},
+	"exhaust_catalyst_model": {
+		"label": "Catalyst model", "type": "option", "category": "Exhaust",
+		"items": ["auto", "standard", "r1m"], "default_index": 0,
+		"spec_field": "exhaust_catalyst_model", "preset_key": "exhaust_catalyst_model",
+	},
 	"underbody_joint": {
 		"label": "Under-engine joint", "type": "option", "category": "Exhaust",
 		"items": ["separate", "integrated"], "default_index": 0,
@@ -976,11 +1063,21 @@ const CONTROLS := {
 		"label": "Outlet diameter (mm)",
 		"type": "spin",
 		"category": "Exhaust",
-		"min": 0.0, "max": 90.0, "step": 1.0,
+		"min": 0.0, "max": 90.0, "step": 0.1,
 		"default": 0.0,
 		"spec_field": "exhaust_tail_mm",
 		"preset_key": "exhaust_tail_mm",
 		"tooltip": "0 = 56 mm.",
+	},
+	"db_killer_mm": {
+		"label": "DB killer bore (mm)",
+		"type": "spin",
+		"category": "Exhaust",
+		"min": 0.0, "max": 90.0, "step": 0.1,
+		"default": 0.0,
+		"spec_field": "db_killer_mm",
+		"preset_key": "db_killer_mm",
+		"tooltip": "Inside diameter of the insert. 0 = 26 mm. Smaller is quieter and chokes more.",
 	},
 	"exhaust_outlets": {
 		"label": "Number of mufflers",
@@ -990,7 +1087,7 @@ const CONTROLS := {
 		"default_index": 0,
 		"spec_field": "exhaust_outlets",
 		"preset_key": "exhaust_outlets",
-		"tooltip": "Inline bikes: one system, or one down each side. Auto gives a six two, as the Honda CBX has.",
+		"tooltip": "Choose one or two mufflers. Auto uses two on an inline six.",
 	},
 	"catalytic_converter": {
 		"label": "Catalytic converter",
@@ -1002,11 +1099,21 @@ const CONTROLS := {
 		"preset_key": "catalytic_converter",
 		"tooltip": "Off = catalytic delete: the catalyst is removed and a plain pipe takes its place. Changes backpressure and sound.",
 	},
+	"db_killer": {
+		"label": "DB killer",
+		"type": "toggle",
+		"words": ["Removed", "Fitted"],
+		"category": "Exhaust",
+		"default": false,
+		"spec_field": "db_killer",
+		"preset_key": "db_killer",
+		"tooltip": "A baffle insert in the muffler outlet. Fitted: quieter, with more back pressure.",
+	},
 	"muffler_style": {
 		"label": "Muffler type",
 		"type": "option",
 		"category": "Exhaust",
-		"items": ["stock", "sport", "short", "chambered", "straight", "megaphone", "none"],
+		"items": ["stock", "sport", "short", "chambered", "straight", "megaphone", "none", "r1m"],
 		"default_index": 0,
 		"spec_field": "muffler_style",
 		"preset_key": "muffler_style",
@@ -1118,7 +1225,11 @@ static func get_fuel_items() -> Array:
 # Look up a control definition by key.
 static func get_def(key: String) -> Dictionary:
 	if CONTROLS.has(key):
-		return CONTROLS[key]
+		var definition: Dictionary = CONTROLS[key]
+		if EXHAUST_LIBRARY.COMPONENT_FOLDERS.has(key):
+			definition = definition.duplicate()
+			definition["items"] = EXHAUST_LIBRARY.labels(key).keys()
+		return definition
 	push_error("PanelSchema: unknown key: " + key)
 	return {}
 

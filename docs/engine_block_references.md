@@ -237,6 +237,35 @@ Gap outside the oil parts: the crank model has four main journals, so there is n
 
 Not found: pump rotors and drive tooth counts, pump displacement, relief and bypass pressure, specified oil pressure, gallery sizes. Oil pressure is therefore not simulated on the R1M. `OilPressure.viscosity_pa_s` is not yet used by the engine: `engine_sim.gd` still passes one fixed viscosity.
 
+## R1M cylinder head (2026-12-27)
+
+Applies to the 2015 YZF-R1 / R1M (RN32) only. Code: `scripts/model/engine/head_r1m.gd`. No head dimensions published by Yamaha were found.
+
+Sources
+- SOURCED: 79.0 mm bore, 33 / 26.5 mm valves, 13.0:1 (preset figures). These set the scale and the chamber volume.
+- PHOTO-DERIVED, about 5 percent either way: Cycle World 2015 R1 gallery pictures 14 and 16 (section, straightened and scaled on the 33 mm valve), 13 (across the engine, scaled on the drawn 86.9 mm bore spacing). Files in `reference_images/other/cycleworld_2015_yzf_r1_gallery/`.
+- PHOTO-DERIVED: outside of the cover from photos of a used cover, part 2CR-11191-00-00.
+
+| Part | Status |
+|---|---|
+| Head outline, cam box, valley, three water passages, port centrelines and shapes, block water slots | read off picture 16 |
+| Intake and exhaust flange angle, height and stud pattern | read off pictures 13, 14 and 16 |
+| Spring cups 61 mm above the gasket face | read off picture 16 |
+| Intake valves 17 mm either side of the cylinder and 15 mm behind it | COMPUTED: where two 33 mm valves clear each other by 1 mm in a 79 mm bore. Picture 16 reads about 17 mm behind, 3 mm either way |
+| Pent roof height, piston dome and valve pockets | COMPUTED from 13.0:1 and the modelled valve and piston travel; about 17.7 cc of crown, 17.1 cc wanted. The chamber is not exactly 13.0:1 |
+| Cover roof height, wall thickness, 1 mm squish, head bolt position, water holes along the engine | ESTIMATE |
+| 33 mm coil holes in the cover | PHOTO-DERIVED, about 5 percent either way, from the used cover |
+| Header flange: stud places | PHOTO-DERIVED; its outline, 8 mm plate and 13 mm nuts are ESTIMATES |
+| Front engine lug 6 mm wide, was 10 | ESTIMATE, to clear the outer exhaust stud |
+| Chain end of the head | drawn about 201 mm out; the photo has 213 to 221 mm |
+
+- Block water slots: 7.6 mm wide at the front, 4.8 at the back, read off picture 16.
+- The chain tunnel's outer wall runs down to the edges of the crank and clutch covers, as in photo 08; its depth there is an ESTIMATE.
+- Checked 2026-12-27: section laid over picture 16; valve to piston crown 1.43 mm intake, 1.44 mm exhaust at the closest, every 2 degrees.
+- Simpler than picture 13: the port surrounds, cap webs, stud bosses and block front are plain shapes without the blended casting surface; the dimple panels are smaller.
+- Not found: what the two round bosses on the left end serve. The lug's place in picture 13 differs from the drawn one and was left alone.
+- The plain flange is still drawn if another muffler is fitted to the R1M; its lugs then touch the head's studs.
+
 ## Generic motorcycle radiator (2026-12-27)
 
 `scripts/model/bike/parts/cooling_generic.gd`: every liquid-cooled bike except the R1M (traced) and the air-cooled Sportster. A generic part, not any one bike's.

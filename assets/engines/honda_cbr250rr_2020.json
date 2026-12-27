@@ -1,5 +1,24 @@
 {
   "display_name": "Honda CBR250RR MC51 (2020)",
+  "oe_parts": {
+    "casting_detail": "inline_twin_ribbed",
+    "air_cleaner": "top_side",
+    "seat": {
+      "style": "sport",
+      "height_mm": 790
+    },
+    "lead_coils": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ],
+    "valvetrain": {
+      "bucket_radius": 0.1
+    }
+  },
   "geometry": {
     "final_drive_chain_size": 520,
     "front_sprocket_teeth": 14,
@@ -28,6 +47,16 @@
     "rear_rim_in": 17,
     "exhaust_drop_mm": 10.0,
     "cylinders": 2,
+    "wall_heat_capacity_j_k": 4500.0,
+    "coolant_heat_capacity_j_k": 3000.0,
+    "wall_coolant_conductance_w_k": 142.0,
+    "radiator_core_mm": [181.0, 154.0, 22.0],
+    "coolant_flow_lpm": 53.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 2300.0,
+    "oil_cooler_conductance_w_k": 12.0,
+    "oil_coolant_conductance_w_k": 60.0,
     "displacement_cc": 249.7,
     "bore_mm": 62.3,
     "stroke_mm": 41.4,

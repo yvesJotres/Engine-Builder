@@ -1,0 +1,7 @@
+{
+  "name": "No muffler (open pipe)",
+  "model": "none",
+  "order": 6,
+  "length_mm": 300,
+  "radius_mm": 16
+}

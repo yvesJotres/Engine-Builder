@@ -15,15 +15,15 @@ func _init() -> void:
 		await process_frame
 	main.set_process(false)
 
-	var engine_tab: Button = main._panel._tabs[0] # CATEGORIES[0] is "Engine"
-	var valve_tab: Button = main._panel._tabs[3] # CATEGORIES[3] is "Valvetrain"
+	var selector: OptionButton = main._panel._category_selector
+
 
 	main._panel.set_warning("Rod ratio must be 1.2 to 3.5", "rod_ratio")
-	check(String(engine_tab.text).contains("*"), "the tab that owns the control is marked")
-	check(not String(valve_tab.text).contains("*"), "the other tabs are not")
+	check(selector.get_item_text(0).contains("*"), "the tab that owns the control is marked")
+	check(not selector.get_item_text(3).contains("*"), "the other tabs are not")
 
 	main._panel.set_warning("", "")
-	check(not String(engine_tab.text).contains("*"), "clearing the warning clears the mark")
+	check(not selector.get_item_text(0).contains("*"), "clearing the warning clears the mark")
 
 	# clicking the warning jumps to the page
 	main._panel._select_category(3)

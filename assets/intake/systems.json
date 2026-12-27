@@ -1,0 +1,21 @@
+[
+  {
+    "id": "factory",
+    "name": "Vehicle factory intake",
+    "parts": {}
+  },
+  {
+    "id": "open_stacks",
+    "name": "Open velocity stacks",
+    "parts": {
+      "intake_display": "velocity_stack"
+    }
+  },
+  {
+    "id": "side_cleaner",
+    "name": "Side air cleaner",
+    "parts": {
+      "intake_display": "side_cleaner"
+    }
+  }
+]

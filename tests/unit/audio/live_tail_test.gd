@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Direct gas-to-audio and tailpipe turbulence tests.
+# Direct gas-to-audio tests.
 var failures := 0
 
 
@@ -11,28 +11,27 @@ func check(ok: bool, label: String) -> void:
 
 
 # Run the same firing rate at two pulse strengths above steady tail flow.
-func measure_outlet(amplitude: float, area: float) -> Dictionary:
+func measure_outlet(amplitude: float) -> Dictionary:
 	var source := ExhaustSound.new()
-	source.outlet_area_m2 = area
 	var flow := PackedFloat32Array()
 	for i in 8820:
 		flow.append(0.1 + amplitude * sin(TAU * 500.0 * i / ExhaustSound.RATE))
 	source.push(flow)
-	var power := Vector2.ZERO
+	var power := 0.0
 	var orders: Array[int] = [2, 4, 5]
 	var projections := PackedVector2Array()
 	projections.resize(orders.size())
 	for i in flow.size():
 		var pressure := source.excite()
 		if i >= 4410:
-			power += Vector2(pressure * pressure, source.outlet_noise * source.outlet_noise)
+			power += pressure * pressure
 			for j in orders.size():
 				var phase := TAU * 500.0 * orders[j] * i / ExhaustSound.RATE
 				projections[j] += pressure * Vector2(cos(phase), sin(phase))
 	var harmonics := {}
 	for j in orders.size():
 		harmonics[orders[j]] = sqrt(2.0) * projections[j].length() / 4410.0
-	return {"pressure": sqrt(power.x / 4410.0), "noise": sqrt(power.y / 4410.0), "harmonics": harmonics}
+	return {"pressure": sqrt(power / 4410.0), "harmonics": harmonics}
 
 
 func run_engine(style: String, feedback: bool, spark: bool, preset := "kawasaki_zx25r_se") -> PackedVector2Array:
@@ -164,7 +163,6 @@ func check_slip_on() -> void:
 	check(ExhaustLayout.build(spec).insert_area_m2 == 0.0, "swapping silencers removes the insert")
 
 	var source := ExhaustSound.new()
-	source.outlet_area_m2 = layout.insert_area_m2
 	var samples := PackedFloat32Array([0.0, 0.001, 0.001, -0.001, 0.0])
 	source.push(samples)
 	var previous := 0.0
@@ -236,8 +234,7 @@ func check_pressure_playback() -> void:
 	player.rpm = 1500.0
 	player.drive.running = true
 	player._layers.enabled = false
-	player.exh.outlet_area_m2 = 0.0 # the pulses alone
-	player.exh.outlet_radius_m = 0.0 # and without the mouth's own roll-off, checked below
+	player.exh.outlet_radius_m = 0.0 # without the mouth's own roll-off, checked below
 	var flow := PackedFloat32Array([0.001, 0.0011, 0.001, 0.0012])
 	player.push_flow(flow)
 	player.render(flow.size())
@@ -286,12 +283,9 @@ func _init() -> void:
 	check_slip_on()
 	check_garage()
 	run_engine("stock", false, true, "kawasaki_ninja_300")
-	var quiet := measure_outlet(0.01, 0.0025)
-	var loaded := measure_outlet(0.08, 0.0025)
-	var clean := measure_outlet(0.08, 0.0)
-	check(quiet.noise > 0.0 and loaded.noise > quiet.noise, "jet texture still rises with the pulse")
-	check(loaded.noise < loaded.pressure * 0.65, "strong exhaust pressure remains above jet texture")
-	check(clean.noise == 0.0 and clean.pressure == loaded.pressure, "gas noise leaves tailpipe pressure intact")
+	var quiet := measure_outlet(0.01)
+	var loaded := measure_outlet(0.08)
+	check(absf(loaded.pressure / quiet.pressure - 8.0) < 0.01, "the outlet plays the pulses and nothing else")
 	var stock := run_engine("stock", false, true)
 	check(stock != run_engine("short", false, true), "changing pipe geometry changes the waveform")
 	check(stock != run_engine("stock", false, false), "cylinder combustion changes the waveform at the same target rpm")

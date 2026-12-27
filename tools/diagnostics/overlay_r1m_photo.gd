@@ -29,11 +29,11 @@ const PHOTOS := { # pixels, read off each photo: the near ends of the axles and 
 	"disc": {"file": "res://tmp/r1m_refs/cycleworld/cycleworld_2015-yzf-r1_gallery-20_rear-wheel-swingarm-chain_1600x1067.jpg", "side": -1,
 		"front": Vector2(3292.2, 296.4), "rear": Vector2(772.27, 518.62), "pivot": Vector2(772.27, 518.62)},
 }
-const SHOWN := ["Swingarm", "PivotPlate", "PivotNut", "PivotBoss", "FrameSpar", "FrameArm", "FrameMount", "FrameFront", "FrameUpper", "FrameLower", "Seat0", "Seat1", "Tank", "Axle", "ChainSlider", "HeadTube", "Chain", "Teeth", "Rearset", "HeelGuard"]
+const SHOWN := ["Swingarm", "PivotPlate", "PivotNut", "PivotBoss", "FrameSpar", "FrameArm", "FrameMount", "FrameFront", "FrameUpper", "FrameLower", "Seat0", "Seat1", "Tank", "Axle", "ChainSlider", "HeadTube", "Chain", "Teeth", "FootControls"]
 const DISC_STOPPED := -20.9 # where the close-up's wheel stopped
 const ENGINE := {"BlockEnd": Color(0.1, 0.9, 0.2, 0.4), "BlockRib": Color(1, 0, 1, 0.5), "LowerCrankcase": Color(0, 0.9, 0.9, 0.3), "OilPan": Color(1, 0.5, 0, 0.4), "SumpBowl": Color(1, 1, 0, 0.35), "WaterPumpHousing": Color(1, 0, 1, 0.4), "WaterPumpPipe": Color(0.1, 0.4, 1, 0.45), "WaterPumpHose": Color(1, 0.1, 0.1, 0.45), "OilFillerCap": Color(1, 1, 0, 0.45), "ClutchReleaseHousing": Color(0.1, 1, 0.1, 0.5), "ClutchCover": Color(1, 0.1, 0.1, 0.4), "CrankEndCover": Color(0.1, 0.4, 1, 0.45), "InlineCylinderCasting": Color(0.1, 0.9, 0.2, 0.4), "InlineCylinderHead": Color(1, 0.8, 0, 0.35), "CrankcaseCover": Color(0.8, 0.2, 1, 0.25)}
 const WHEELS := ["Tyre", "Rim"]
-const REAR := ["RearCaliper", "BrakeRotor", "RearReservoir", "RearMaster", "RearBrakeHose", "RearFeed", "RearHose", "ABSModule", "HeelGuard-1", "RearsetHanger-1", "Footpeg-1", "RearBrakePedal"]
+const REAR := ["RearCaliper", "BrakeRotor", "RearReservoir", "RearMaster", "RearBrakeHose", "RearFeed", "RearHose", "ABSModule", "FootControls"]
 const FRONT := ["Fork", "FrontCaliperLeft", "RotorLeft", "Yoke", "ClipOn", "Grip"]
 
 

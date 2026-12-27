@@ -3,7 +3,6 @@ extends RefCounted
 # ZX-25R air cleaner and injector details, in engine space. Layout from the OEM Air Cleaner and Throttle diagrams; sizes
 # are estimates (docs/fuel_system_references.md). 1 unit = 100 mm, +X rider's left, +Z front.
 
-const PRESETS := ["kawasaki_zx25r", "kawasaki_zx25r_se"]
 
 
 # Lower case round the stack mouths, the flat element, the ribbed lid and the ram air duct to the front.

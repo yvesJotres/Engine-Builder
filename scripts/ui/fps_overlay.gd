@@ -7,13 +7,12 @@ const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
 # start there; it never sits on a panel header or sheet at any viewport, and it never grows past the left edge.
 
 const REFRESH_MS := 250
-const NARROW := 1280.0 # below this viewport width the full five-field line cannot fit: it collapses (R1)
+const NARROW := 1280.0
 
 var shown := false
 var stats := FrameStats.new()
 var label: Label
 var last_write := -REFRESH_MS
-var _narrow := false
 
 
 func _ready() -> void:
@@ -27,10 +26,9 @@ func _ready() -> void:
 	label.anchor_bottom = 0.0
 	label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	label.offset_left = -16.0
-	label.offset_top = UiTheme.SP_2
-	label.offset_right = -UiTheme.SP_2
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_color_override("font_color", UiTheme.TEXT)
+	label.offset_top = 16.0
+	label.offset_right = -16.0
+	label.add_theme_color_override("font_color", UiTheme.MUTED)
 	label.add_theme_font_override("font", UiTheme.font(UiTheme.Face.MONO, 500))
 	var strip := UiTheme.plate(UiTheme.R_CTL, 12, 6)
 	label.add_theme_stylebox_override("normal", strip)
@@ -43,13 +41,9 @@ func _ready() -> void:
 # at 540 px wide (the "e 10.64ms" cut) nor sit on the ENGINE STATS header at 1920 px.
 func _apply_layout() -> void:
 	var wide := get_viewport().get_visible_rect().size.x
-	_narrow = OS.has_feature("mobile") or wide < NARROW
-	label.add_theme_font_size_override("font_size", 15 if _narrow else 20)
-	# A resize re-shapes the text NOW, on the same frame: waiting for the 250 ms throttle left the wide-form
-	# line hanging off the left edge of a phone-sized viewport for a quarter second (capturable, and real).
-	if shown:
-		last_write = Time.get_ticks_msec()
-		label.text = stats.format_line(_narrow)
+	# Keep the toolbar compact. Hover for detailed GPU and memory counters.
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE if wide < NARROW else Control.MOUSE_FILTER_STOP
+	label.add_theme_font_size_override("font_size", 15)
 
 
 func _process(_delta: float) -> void:
@@ -59,7 +53,7 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	stats.tick(now)
 	stats.gpu_ms = RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
-	var txt := stats.format_line(_narrow) # F14: a narrow viewport gets the collapsed one-line form
+	var txt := stats.format_line(true)
 	# The 250 ms throttle is for readability, but it used to strand the first write at "n/a": a screen (or a
 	# capture rig) that looked at the strip under 250 ms after enabling it saw placeholders until the throttle
 	# expired. As soon as real numbers exist they land on the next frame, whatever the throttle says.
@@ -67,3 +61,4 @@ func _process(_delta: float) -> void:
 	if now - last_write >= REFRESH_MS or (stale and not txt.contains("n/a")):
 		last_write = now
 		label.text = txt
+		label.tooltip_text = stats.format_line(false)

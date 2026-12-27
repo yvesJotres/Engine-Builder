@@ -1,0 +1,9 @@
+{
+  "name": "Yamaha R1M stock",
+  "headers": "r1m",
+  "catalyst": "r1m",
+  "muffler": "r1m",
+  "routing": "side",
+  "outlets": "single",
+  "catalytic_converter": true
+}

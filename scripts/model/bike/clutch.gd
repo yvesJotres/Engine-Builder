@@ -132,6 +132,12 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 		var thickness: float = spec.clutch_washer_mm[2] * Units.MM_TO_SCENE
 		hub_start = maxf(hub_start, BACK_WEB_U + 0.0175 + thickness) # the washer fits between the basket and the hub
 		washer_start = hub_start - thickness
+		# The bearing is wider than the shaft stub drawn without one: move the pack out so it reaches no further into the
+		# crankcase than that stub did.
+		var stub := -0.15 - _out * GearboxModel.GEAR_WIDTH * 0.5 - GearboxModel.GEAR_WIDTH * 0.5 - 0.03
+		var shift_out := maxf(0.0, stub - (washer_start - spec.clutch_bearing_mm[2] * Units.MM_TO_SCENE))
+		position.x += _out * shift_out
+		gear_x -= _out * shift_out
 		bearing_start = _build_needle_bearing(spec, boss_radius, out_u(gear_x), washer_start, steel, dark)
 	else: # no sourced bearing size for this bike: a solid boss
 		_add_disc(_basket, BASKET_RADIUS + 0.01, 0.035, dark, _out * BACK_WEB_U)

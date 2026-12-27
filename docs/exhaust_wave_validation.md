@@ -52,7 +52,7 @@ Tests: `exhaust_native_test.gd` (loss along a pipe, packed silencer, no note fro
 ## Not measured (estimates)
 
 - Catalyst cell density (400 per square inch) and the friction factor (0.045).
-- The inside of each stock, sport and short can: modelled as a straight packed core. Many stock cans have baffles instead; no dimensioned cutaway or drawing has been found. The "chambered" can has no packing.
+- The inside of each stock, sport and short can: modelled as a straight packed core, except the MT-07 can and the Panigale V4 box, which have their real chambers with estimated sizes (`silencer_core`, docs/exhaust_references.md). Many stock cans have baffles instead; no dimensioned cutaway or drawing has been found. The "chambered" can has no packing.
   Removing one part at a time (full throttle, 2 to 4 kHz) shows how much rests on this: the can takes 26 dB on the CBR150R at 9,010 rpm and 10 dB on the R1M at 11,000 rpm; the catalyst takes 9 dB on the CBR150R and none on the R1M.
   Searched 2026-12-22: [Mohite and Bhatia, Mahindra, 2015](https://www.comsol.com/paper/download/296821/bhatia_presentation.pdf), slides 5 to 13, draw the stock can of the single-cylinder Mojo: a perforated baffle, three volumes,
   a connecting pipe and a tailpipe that doubles back. Its loss rises with frequency. No lengths, bores, hole sizes or frequency scale are given, so it cannot be built from.

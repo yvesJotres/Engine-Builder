@@ -1,0 +1,9 @@
+﻿extends SceneTree
+const Scene := preload("res://tools/diagnostics/exhaust_scene.gd")
+func _init() -> void:
+	await process_frame
+	var built: Dictionary = await Scene.build(self, "yamaha_yzf_r6")
+	for node in built.world.find_children("*Frame*", "MeshInstance3D", true, false):
+		print("MESH ", node.name, " ", (node as Node3D).global_position)
+	built.world.queue_free()
+	quit()

@@ -27,8 +27,10 @@ func run() -> void:
 		PanelPresets.select_preset(main._panel, main._panel._preset_ids.find(id), false)
 		await main.flush_rebuild()
 		var sim: EngineSim = main._sim
+		sim.physics_dt = 1.0 / 2400.0 # not the saved setting: the figures must not depend on it
 		main._explore.restart()
 		main._touch_brake = false
+		main._explore._touch_rear = false
 		main._touch_throttle = 0.0
 		sim.gear.gear = 0
 		sim.speed = 0.0
@@ -53,6 +55,7 @@ func run() -> void:
 		var v := sim.speed
 		main._touch_throttle = 0.0
 		main._touch_brake = true
+		main._explore._touch_rear = true
 		var dist := 0.0
 		var frames := 0
 		while sim.speed > 0.3 and frames < 900:

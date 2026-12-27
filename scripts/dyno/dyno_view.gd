@@ -5,6 +5,7 @@ extends CanvasLayer
 # Stop ends a running test; Close hides the screen once the test is over.
 
 signal stop_requested
+signal closed
 signal brake_load_changed(fraction: float) # the dyno cell's drum load, 0 to 1
 
 const BRAKE_LOADS := [0.25, 0.5, 0.75, 1.0]
@@ -378,6 +379,7 @@ func _on_button() -> void:
 		stop_requested.emit()
 	else:
 		_root.visible = false
+		closed.emit()
 
 
 # The pad's R3 on an open dyno: stop a running pull, or close the finished screen. main.gd routes it here while this

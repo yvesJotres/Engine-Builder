@@ -43,6 +43,7 @@ func build(spec: EngineSpec, ground_y: float, engine: EngineModel = null) -> voi
 	var rear_rim := spec.rear_rim_in * 25.4 * 0.5 * MM
 	var front_rim := spec.front_rim_in * 25.4 * 0.5 * MM
 	var tire_material := _material(Color(0.055, 0.06, 0.065), 0.85, 0.0)
+	preload("res://scripts/model/wear.gd").apply(tire_material, "rubber")
 	var rim_material := _material(Color(0.48, 0.5, 0.53), 0.32, 0.65)
 	for side in [-1, 1]:
 		var rear_at := rear_axle + Vector3(side * spec.rear_track_mm * MM * 0.5, 0.0, 0.0)
@@ -51,8 +52,10 @@ func build(spec: EngineSpec, ground_y: float, engine: EngineModel = null) -> voi
 		_add_wheel(front_at, front_radius, front_rim, spec.front_tire_width_mm * MM, tire_material, rim_material, side, true)
 	var body := MeshInstance3D.new()
 	body.name = "Body"
+	body.set_meta(&"appearance_part", "body")
 	body.mesh = _body_mesh(spec, ground_y)
 	var paint := _material(Color(0.8, 0.82, 0.85, 0.7), 0.35, 0.15)
+	preload("res://scripts/model/wear.gd").apply(paint, "paint")
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	body.material_override = paint
@@ -152,6 +155,7 @@ func _add_wheel(at: Vector3, radius: float, rim_radius: float, width: float, tir
 	wheel.add_child(tire)
 	preload("res://scripts/model/bike/parts/tire_tread.gd").add_to(wheel, radius, rim_radius, width, 64)
 	var rim := MeshInstance3D.new()
+	rim.set_meta(&"appearance_part", "wheels")
 	var rim_mesh := TorusMesh.new()
 	rim_mesh.inner_radius = rim_radius - 0.1
 	rim_mesh.outer_radius = rim_radius + 0.1
@@ -161,6 +165,7 @@ func _add_wheel(at: Vector3, radius: float, rim_radius: float, width: float, tir
 	wheel.add_child(rim)
 	for spoke_index in 10:
 		var spoke := MeshInstance3D.new()
+		spoke.set_meta(&"appearance_part", "wheels")
 		var spoke_mesh := BoxMesh.new()
 		spoke_mesh.size = Vector3(0.2, rim_radius, 0.18)
 		spoke.mesh = spoke_mesh

@@ -1,0 +1,33 @@
+{
+  "default": "lime",
+  "variants": {
+    "lime": {
+      "name": "Lime Green",
+      "source": "https://kawasakikorea.com",
+      "parts": {
+        "body": {
+          "color": "#61a62a",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#22232a"
+        }
+      },
+      "source_detail": "Kawasaki Heavy Industries, 2013 Ninja 300 service manual, Color listing (Lime Green 777 and Pearl Stardust White 25Y)."
+    },
+    "white": {
+      "name": "Pearl Stardust White",
+      "source": "https://kawasakikorea.com",
+      "parts": {
+        "body": {
+          "color": "#eff1ef",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#22232a"
+        }
+      },
+      "source_detail": "Kawasaki Heavy Industries, 2013 Ninja 300 service manual, Color listing (Lime Green 777 and Pearl Stardust White 25Y)."
+    }
+  }
+}

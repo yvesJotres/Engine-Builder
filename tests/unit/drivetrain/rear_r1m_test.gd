@@ -4,7 +4,8 @@ extends SceneTree
 # rest of the bike, and a pushrod that the pedal really moves.
 # Run: godot --headless --path . -s tests/unit/drivetrain/rear_r1m_test.gd
 
-const LINES := ["FrontFeed0", "FrontBrakeHose0", "RearFeed0", "RearBrakeHose0", "RearReservoirHose"]
+const LINES := ["FrontFeed0", "FrontBrakeHose0", "RearFeed0", "RearBrakeHose0", "RearReservoirHose", "FrontBrakeHoseLeft0"]
+const MIN_BEND := 0.38 # 38 mm for a 10.2 mm hose, docs/brake_references.md
 
 var _fails := 0
 
@@ -84,6 +85,32 @@ func _init() -> void:
 		var route: PackedVector3Array = line.get_meta("route")
 		var radius := RearR1M.FEED_R if line_name == "RearReservoirHose" else BikeBrakes.HOSE_RADIUS
 		_clear(line_name, route, radius, boxes, ["Hose", "Feed", "Banjo", "Clip", "Spigot", "RearReservoir"] )
+	for i in LINES.size():
+		var route: PackedVector3Array = brakes.get_node(LINES[i]).get_meta("route")
+		if LINES[i] != "RearReservoirHose": # the soft low-pressure hose
+			_bends(LINES[i], route)
+		for j in range(i + 1, LINES.size()):
+			var other: PackedVector3Array = brakes.get_node(LINES[j]).get_meta("route")
+			var radii: float = brakes.get_node(LINES[i]).get_meta("sheath_radius") + brakes.get_node(LINES[j]).get_meta("sheath_radius")
+			var gap := INF
+			for a in route.size() - 1:
+				for b in other.size() - 1:
+					var near := Geometry3D.get_closest_points_between_segments(route[a], route[a + 1], other[b], other[b + 1])
+					gap = minf(gap, near[0].distance_to(near[1]) - radii)
+			check(gap > 0.0, "%s runs %.1f mm into %s" % [LINES[i], -gap * 100.0, LINES[j]])
+	# with the bars turned to 25 degrees left, the feed must still reach its spar clip (straight-line test, lock angle an estimate)
+	var feed: PackedVector3Array = brakes.get_node("FrontFeed0").get_meta("route")
+	var clip := (brakes.get_node("FrontFeedClip0") as Node3D).global_position
+	var free := 0.0
+	for i in feed.size() - 1:
+		free += feed[i].distance_to(feed[i + 1])
+		if Geometry3D.get_closest_point_to_segment(clip, feed[i], feed[i + 1]).distance_to(clip) < 0.01:
+			break
+	var steer := BikeForks.steer_point(bike, 0.0)
+	var axis := (steer - BikeForks.steer_point(bike, -2.0)).normalized()
+	var need := (steer + (feed[0] - steer).rotated(axis, deg_to_rad(25.0))).distance_to(clip)
+	print("front feed, bar to spar clip: %.0f mm of hose, %.0f mm needed at 25 degrees left" % [free * 100.0, need * 100.0])
+	check(free > need, "the front feed pulls tight at left lock")
 	var cup := brakes.get_node("RearReservoir") as MeshInstance3D
 	var cap := brakes.get_node("RearReservoirCap") as MeshInstance3D
 	_clear("cup", PackedVector3Array([cup.position - Vector3(0, 0.1, 0), cap.position]), RearR1M.CUP_R * 0.01 + 0.01, boxes, ["RearReservoir"])
@@ -103,6 +130,28 @@ func _init() -> void:
 	check(tips[1].y - tips[0].y > 0.01, "the pedal pushes the rod up")
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))
 	quit(1 if _fails > 0 else 0)
+
+
+# The tightest bend, from how far the hose turns over any 20 mm of its length.
+func _bends(what: String, route: PackedVector3Array) -> void:
+	const STEP := 0.02
+	const SPAN := 10
+	var curve := Curve3D.new()
+	curve.bake_interval = STEP
+	for p in route:
+		curve.add_point(p)
+	var points := PackedVector3Array()
+	for i in int(curve.get_baked_length() / STEP) + 1:
+		points.append(curve.sample_baked(i * STEP))
+	var tightest := INF
+	var spot := Vector3.ZERO
+	for i in points.size() - SPAN - 1:
+		var turn := (points[i + 1] - points[i]).angle_to(points[i + SPAN + 1] - points[i + SPAN])
+		if turn > 0.001 and SPAN * STEP / turn < tightest:
+			tightest = SPAN * STEP / turn
+			spot = points[i + SPAN / 2]
+	print("%s: tightest bend %.0f mm near %s" % [what, tightest * 100.0, spot])
+	check(tightest >= MIN_BEND, "%s bends to %.0f mm near %s" % [what, tightest * 100.0, spot])
 
 
 func _clear(what: String, route: PackedVector3Array, radius: float, boxes: Array, skip: Array) -> void:
@@ -125,7 +174,10 @@ func _clear(what: String, route: PackedVector3Array, radius: float, boxes: Array
 			var c := part.global_transform * faces[i + 2]
 			if not AABB(a, Vector3.ZERO).expand(b).expand(c).grow(0.001).intersects(hull):
 				continue
+			var near := AABB(a, Vector3.ZERO).expand(b).expand(c).grow(radius + 0.3) # past 30 mm it is not worth measuring
 			for k in route.size() - 1:
+				if not near.has_point(route[k]) and not near.has_point(route[k + 1]):
+					continue
 				var here := _segment_to_triangle(route[k], route[k + 1], a, b, c)
 				if here < gap:
 					gap = here

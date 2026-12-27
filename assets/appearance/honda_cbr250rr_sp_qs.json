@@ -1,0 +1,21 @@
+{
+  "default": "hrc_tricolor",
+  "variants": {
+    "hrc_tricolor": {
+      "name": "HRC Tricolor",
+      "source": "https://www.astra-honda.com/hondabigbike/news/read/ahm-luncurkan-cbr600rr-dan-lengkapi-jajaran-cbr-tricolor-series",
+      "parts": {
+        "body": {
+          "color": "#c71922",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#194787",
+            "tail": "#efefec",
+            "side_panels": "#efefec"
+          }
+        }
+      },
+      "note": "Owner-selected HRC theme. The palette uses the panels available in each CBR model."
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "default": "race_blu",
+  "variants": {
+    "race_blu": {
+      "name": "Race Blu",
+      "source": "https://droomersyamaha.com/wp-content/uploads/2015/09/Yamaha-2014-MT07.pdf#page=5",
+      "parts": {
+        "body": {
+          "color": "#9096a0",
+          "finish": "satin"
+        },
+        "wheels": {
+          "color": "#344889"
+        },
+        "frame": {
+          "color": "#344889"
+        }
+      }
+    },
+    "deep_armor": {
+      "name": "Deep Armor",
+      "source": "https://droomersyamaha.com/wp-content/uploads/2015/09/Yamaha-2014-MT07.pdf#page=5",
+      "parts": {
+        "body": {
+          "color": "#35323d",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#292a2d"
+        }
+      }
+    },
+    "matt_grey": {
+      "name": "Matt Grey",
+      "source": "https://droomersyamaha.com/wp-content/uploads/2015/09/Yamaha-2014-MT07.pdf#page=5",
+      "parts": {
+        "body": {
+          "color": "#575b60",
+          "finish": "matte"
+        }
+      }
+    },
+    "competition_white": {
+      "name": "Competition White",
+      "source": "https://droomersyamaha.com/wp-content/uploads/2015/09/Yamaha-2014-MT07.pdf#page=5",
+      "parts": {
+        "body": {
+          "color": "#efefed",
+          "finish": "gloss"
+        }
+      }
+    },
+    "racing_red": {
+      "name": "Racing Red",
+      "source": "https://droomersyamaha.com/wp-content/uploads/2015/09/Yamaha-2014-MT07.pdf#page=5",
+      "parts": {
+        "body": {
+          "color": "#b92229",
+          "finish": "gloss"
+        }
+      }
+    }
+  }
+}

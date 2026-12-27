@@ -55,7 +55,7 @@ func _init() -> void:
 	spec.sound_physical_pipe = true
 	var sound := EngineSound.new()
 	sound.setup(spec, layout)
-	check(sound.exh.outlet_area_m2 > 0.0, "outlet uses the layout area")
+	check(sound.exh.outlet_radius_m > 0.0, "outlet uses the layout radius")
 	spec.exhaust_ir_path = "res://assets/ir/mild_exhaust.wav"
 	sound.apply_levels(spec)
 	sound.free()

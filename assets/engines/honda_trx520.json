@@ -1,9 +1,59 @@
 {
-  "display_name": "Honda TRX520 (2015)",
+  "display_name": "Honda TRX520 (518 cc)",
+  "oe_parts": {
+    "air_cleaner": "rear_round",
+    "oil_filter": "right",
+    "swingarm_pivot_clearance_mm": 40,
+    "footrest_setback_mm": 25,
+    "seat": {
+      "style": "utility",
+      "height_mm": 880
+    },
+    "radiator_hoses_mm": {
+      "RadiatorLowerHose": [
+        [
+          -120.5,
+          265.9,
+          223.0
+        ],
+        [
+          -90.4,
+          206.9,
+          258.0
+        ],
+        [
+          -73.6,
+          162.0,
+          271.2
+        ]
+      ]
+    },
+    "angled_spark_plug": true,
+    "spark_plug_mm": [
+      6,
+      19,
+      9.2
+    ],
+    "lead_coils": [
+      [
+        0
+      ]
+    ]
+  },
   "geometry": {
     "clutch_release_model": "automatic",
     "exhaust_drop_mm": 35.0,
     "cylinders": 1,
+    "wall_heat_capacity_j_k": 9300.0,
+    "coolant_heat_capacity_j_k": 5100.0,
+    "wall_coolant_conductance_w_k": 180.0,
+    "radiator_core_mm": [217.0, 185.0, 22.0],
+    "coolant_flow_lpm": 92.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 4000.0,
+    "oil_cooler_conductance_w_k": 19.0,
+    "oil_coolant_conductance_w_k": 97.0,
     "displacement_cc": 517.4,
     "bore_mm": 96.0,
     "stroke_mm": 71.5,

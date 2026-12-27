@@ -99,6 +99,26 @@ func _init() -> void:
 		model.update_combustion(cyls, 0.02)
 	check(not model.flame_visible(0), "the glow is gone once the burn is over")
 
+	# Cutting ignition can empty the energy budget without releasing heat.
+	cyls[0].phi = 720.0
+	model.update_combustion(cyls, 0.018)
+	check(not model.spark_visible(0) and not model.flame_visible(0), "cut charge stays dark")
+	# A complete burn can fall between two draws at high RPM.
+	cyls[0]._burnt = 0.999
+	cyls[0].burn_energy_left = 1.0
+	model.update_combustion(cyls, 0.033)
+	check(model.spark_visible(0) and model.flame_visible(0), "short burn survives a slow frame")
+	model.update_combustion(cyls, 0.0)
+	check(model.spark_visible(0), "paused spark holds")
+	model.update_combustion(cyls, 0.04)
+	check(not model.flame_visible(0), "residual energy cannot sustain a glow")
+	cyls[0].phi += 720.0
+	model.update_combustion(cyls, 0.016)
+	check(model.spark_visible(0), "next firing detected even if intake was skipped")
+	cyls[0].phi += 200.0
+	model.update_combustion(cyls, 0.001)
+	check(not model.flame_visible(0), "exhaust stroke stays dark")
+
 	# ---- the real engine: something must actually light up ----
 	var main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)

@@ -41,7 +41,7 @@ static func add_engine_mounts(chassis: Node3D, pivot: Vector3, tilt: float, cyli
 				own = casting
 		if own.is_empty(): # an engine whose cylinders are not drawn as castings
 			continue
-		var lug := Vector2(outer - 0.13, outer - 0.03) # outside the outer header
+		var lug := Vector2(outer - 0.09, outer - 0.03) # outside the outer header and its stud; 6 mm wide, an ESTIMATE
 		_bolt(chassis, "FrameMountBolt%d" % side, front, side * lug.x, side * (arm.y + 0.02), steel)
 		BikeChassis.add_member(chassis, "FrameMountSpacer%d" % side, _off(front, side * lug.y), _off(front, side * (arm.x - 0.03)), SPACER, steel)
 		var place: Transform3D = own[0]

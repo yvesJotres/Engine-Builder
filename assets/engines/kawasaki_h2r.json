@@ -1,5 +1,16 @@
 {
   "display_name": "Kawasaki Ninja H2R (2022)",
+  "oe_parts": {
+    "inline_crank_direction": 1,
+    "muffler_stay": "footrest",
+    "mid_pipe_mount": true,
+    "oil_filter": "right",
+    "seat": {
+      "style": "sport",
+      "height_mm": 830
+    },
+    "blower_model": "centrifugal_gear_drive"
+  },
   "geometry": {
     "final_drive_chain_size": 525,
     "front_sprocket_teeth": 18,
@@ -14,6 +25,16 @@
     "clutch_release_model": "shaft_arm",
     "clutch_spring_count": 6,
     "cylinders": 4,
+    "wall_heat_capacity_j_k": 18000.0,
+    "coolant_heat_capacity_j_k": 8400.0,
+    "wall_coolant_conductance_w_k": 444.0,
+    "radiator_core_mm": [256.0, 218.0, 22.0],
+    "coolant_flow_lpm": 150.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 6600.0,
+    "oil_cooler_conductance_w_k": 30.0,
+    "oil_coolant_conductance_w_k": 150.0,
     "displacement_cc": 998.0,
     "bore_mm": 76.0,
     "stroke_mm": 55.0,

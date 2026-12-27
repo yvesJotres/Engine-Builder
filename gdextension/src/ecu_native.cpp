@@ -17,6 +17,9 @@ static engine_physics::EcuSpec to_spec(const Dictionary &d) {
 	s.launch_rpm = d.get("launch_rpm", s.launch_rpm);
 	s.launch_throttle = d.get("launch_throttle", s.launch_throttle);
 	s.launch_speed_kmh = d.get("launch_speed_kmh", s.launch_speed_kmh);
+	s.launch_cut_rpm = d.get("launch_cut_rpm", s.launch_cut_rpm);
+	s.launch_resume_rpm = d.get("launch_resume_rpm", s.launch_resume_rpm);
+	s.launch_cut_time = d.get("launch_cut_time", s.launch_cut_time);
 	s.redline_rpm = d.get("redline_rpm", s.redline_rpm);
 	s.speed_limit_enabled = d.get("speed_limit_enabled", s.speed_limit_enabled);
 	s.speed_limit_kmh = d.get("speed_limit_kmh", s.speed_limit_kmh);

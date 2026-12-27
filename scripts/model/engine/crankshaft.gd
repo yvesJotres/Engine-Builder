@@ -243,6 +243,9 @@ static func _mat(c: Color, rough: float, alpha := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(c, alpha)
 	m.roughness = rough
+	if alpha == 1.0 and rough < 0.5:
+		m.metallic = 0.88
+		preload("res://scripts/model/wear.gd").apply(m, "steel")
 	if alpha < 1.0:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	return m

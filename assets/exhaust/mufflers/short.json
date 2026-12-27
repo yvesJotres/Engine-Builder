@@ -1,0 +1,7 @@
+{
+  "name": "Short GP can",
+  "model": "short",
+  "order": 2,
+  "length_mm": 190,
+  "radius_mm": 42
+}

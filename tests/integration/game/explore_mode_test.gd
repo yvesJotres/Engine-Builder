@@ -37,6 +37,7 @@ func run() -> void:
 		return
 	main.set_process(false) # stepped by hand below, at a fixed rate
 	explore.set_process(false)
+	main._sim.physics_dt = 1.0 / 2400.0 # not the saved setting
 	var map: BadungMap = explore.map
 	check(map.segments.size() / 4 > 100000, "the streets of Badung load (%d segments)" % (map.segments.size() / 4))
 	check(map.nearest(explore.pos).distance < 0.5, "the bike starts on a street")
@@ -72,9 +73,19 @@ func run() -> void:
 	var fast: float = main._sim.speed
 	run_for(main, 1.0)
 	check((fast - main._sim.speed) / 9.81 < 1.4, "braking stays within what two tyres and the air can do (%.2f g)" % ((fast - main._sim.speed) / 9.81))
+	check(main._sim.front_wheel.brake_torque > 0.0 and main._sim.rear_wheel.brake_torque == 0.0, "the lever works the front brake alone")
 	run_for(main, 11.0)
 	check(main._sim.speed < 1.0 and main._sim.running, "brakes to a stop without stalling (%.2f m/s, %.0f rpm)" % [main._sim.speed, main._sim.rpm])
 	main._touch_brake = false
+
+	run_for(main, 0.5)
+	main._sim.speed = 20.0
+	explore._touch_rear = true
+	run_for(main, 0.5)
+	check(main._sim.rear_wheel.brake_torque > 0.0 and main._sim.front_wheel.brake_torque == 0.0 and main._sim.speed < 19.5, "the pedal works the rear brake alone (%.1f m/s)" % main._sim.speed)
+	explore._touch_rear = false
+	run_for(main, 0.5)
+	check(main._sim.rear_wheel.brake_torque == 0.0, "letting go of the pedal frees the rear wheel")
 
 	explore.pos = map.points[explore.target]
 	explore.advance_clock(0.016)

@@ -10,13 +10,14 @@
 ;---------------------------------------------------------------
 ; General Settings
 ;---------------------------------------------------------------
-!define PROJECT_ROOT "D:\Projects\Engine Builder"
+!define PROJECT_ROOT "${__FILEDIR__}\.."
 !ifndef PRODUCT_VERSION
-!define PRODUCT_VERSION "0.1.5"
+  !error "PRODUCT_VERSION is not defined. Pass /DPRODUCT_VERSION=<project version>."
 !endif
-!define OUTPUT_FILE "D:\Projects\Engine Builder\build\installer\EngineBuilder_Setup_${PRODUCT_VERSION}.exe"
+!define OUTPUT_FILE "${PROJECT_ROOT}\build\installer\EngineBuilder_Setup_${PRODUCT_VERSION}.exe"
 Name "Engine Builder"
 OutFile "${OUTPUT_FILE}"
+SetCompressor /SOLID lzma
 InstallDir "$PROGRAMFILES64\Engine Builder"
 InstallDirRegKey HKCU "Software\Engine Builder" "Install_Dir"
 RequestExecutionLevel admin
@@ -55,7 +56,7 @@ Unicode true
 ; Pages
 ;---------------------------------------------------------------
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "LICENSE.txt"
+!insertmacro MUI_PAGE_LICENSE "${__FILEDIR__}\LICENSE.txt"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -78,9 +79,9 @@ Section "MainApplication" SEC_MAIN
   SetOutPath "$INSTDIR"
   
   ; Copy application files
-  File "D:\Projects\Engine Builder\build\windows\EngineBuilder.exe"
-  File "D:\Projects\Engine Builder\build\windows\EngineBuilder.pck"
-  File "D:\Projects\Engine Builder\build\windows\libengine_sim.windows.template_release.x86_64.dll"
+  File "${PROJECT_ROOT}\build\windows\EngineBuilder.exe"
+  File "${PROJECT_ROOT}\build\windows\EngineBuilder.pck"
+  File "${PROJECT_ROOT}\build\windows\libengine_sim.windows.template_release.x86_64.dll"
   
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -124,6 +125,7 @@ Section "Uninstall"
   ; Remove application files
   Delete "$INSTDIR\EngineBuilder.exe"
   Delete "$INSTDIR\EngineBuilder.pck"
+  Delete "$INSTDIR\libengine_sim.windows.template_release.x86_64.dll"
   Delete "$INSTDIR\Uninstall.exe"
   
   ; Remove install directory
@@ -142,10 +144,11 @@ Function .onInit
   ; Check for previous installation
   ReadRegStr $0 HKCU "${PRODUCT_DIR_REGKEY}" "Install_Dir"
   StrCmp $0 "" NoPreviousInstall
-  
+
+  IfSilent UninstallPrevious
   MessageBox MB_YESNO "A previous version of ${PRODUCT_NAME} is installed at:\n$0\n\nDo you want to uninstall it first?" IDYES UninstallPrevious
   Abort
-  
+
   UninstallPrevious:
   ClearErrors
   ExecWait '"$0\Uninstall.exe" /S'
@@ -155,8 +158,10 @@ Function .onInit
 FunctionEnd
 
 Function un.onUninstSuccess
+  IfSilent Done
   HideWindow
   MessageBox MB_OK|MB_ICONINFORMATION "${PRODUCT_NAME} has been successfully uninstalled."
+  Done:
 FunctionEnd
 
 ;---------------------------------------------------------------

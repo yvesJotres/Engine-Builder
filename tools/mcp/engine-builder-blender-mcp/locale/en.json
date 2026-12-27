@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Blender MCP",
+    "description": "Connects the open Blender scene through the MCP for Blender bridge.",
+    "detail": "docs/DETAIL.md"
+  }
+}

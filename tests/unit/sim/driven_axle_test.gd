@@ -83,5 +83,27 @@ func _init() -> void:
 	var r_big := _run(big, 3000.0, 0.3) # per-wheel demand 5000 N > 4200 N
 	check(not big.all_stuck() and big.omega[0] * R > r_big.v, "over the limit the wheels spin")
 	check(absf(big.omega[0] - big.omega[1]) < 1e-9, "equal grip and open: both wheels spin alike")
+	_momentum_kept()
 	print("driven_axle_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(1 if _fails > 0 else 0)
+
+
+# A single cylinder's torque arrives in pulses: each one flicks the light wheel ahead of the road. What it gains there must
+# reach the vehicle when it grips again, so the momentum of vehicle plus wheels equals the impulse put in.
+func _momentum_kept() -> void:
+	for hz: int in [1200, 2400, 7200]:
+		var a := _axle("locked", 1.0, 1.0)
+		a.load_n = [700.0, 700.0] # a motorcycle's rear, 1470 N at most
+		a.inertia_kgm2 = 0.4
+		var dt := 1.0 / hz
+		var v := 2.0
+		a.resync(v)
+		var start: float = 215.0 * v + 2.0 * a.inertia_kgm2 * a.omega[0] / R
+		var put_in := 0.0
+		for i in hz * 3:
+			# 75 pulses a second, mean 270 N.m (900 N, well under the grip), peaks of 5 times that
+			var torque := 1350.0 if fmod(i * dt * 75.0, 1.0) < 0.2 else 0.0
+			v += a.advance(dt, v, torque) * dt / 215.0
+			put_in += torque / R * dt
+		var kept: float = 215.0 * v + 2.0 * a.inertia_kgm2 * a.omega[0] / R - start
+		check(absf(kept - put_in) < 0.05 * put_in, "pulsed drive at %d Hz keeps its momentum (%.0f of %.0f N.s)" % [hz, kept, put_in])

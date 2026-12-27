@@ -85,3 +85,13 @@ the speed for its figure.
 Duct layout: ZX-25R from the OEM air cleaner diagram (one duct, left side); R6 from photos of the removed pair of ducts
 (2003-05 and 2008-16 parts, not the 2017 model: gap). Route, diameter and mouth position are estimates. R1M,
 CBR1000RR-R, Panigale V4 and H2R have the pressure rise but no drawn duct: layout not verified.
+
+## Selectable intake assemblies
+
+- **SOURCED**, 2024 ZX-25R SE E1130 and E1530 (linked above), and the Kawasaki workshop photo in
+  [reference_images/intake-fuel/zx25r/zx25r_airbox_workshop.jpg](reference_images/intake-fuel/zx25r/zx25r_airbox_workshop.jpg).
+  The factory housing carries the ECU and supports the inlet hardware. The ZX-25R and ZX-25R SE builder keeps the housing
+  because an alternate ECU mount has not been verified. No new fit dimensions were derived.
+- **ESTIMATE**, existing generic intake models. The selectable open bellmouth is a simulator assembly using the existing throttle
+  outlet and stack mesh. The short-runner geometry uses the existing mesh-wall thickness as the minimum visible coupler.
+  Tank and bodywork clearance for arbitrary custom sizes requires verification on the specific vehicle.

@@ -1,0 +1,21 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "Ducati Red",
+      "source": "https://www.ducati.com/ww/en/news/ducati-uk-attend-motorcycle-live-with-new-2020-model-range",
+      "parts": {
+        "body": {
+          "color": "#c9161e",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#1f2024"
+          }
+        },
+        "wheels": {
+          "color": "#202126"
+        }
+      }
+    }
+  }
+}

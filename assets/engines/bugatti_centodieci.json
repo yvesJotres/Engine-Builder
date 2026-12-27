@@ -1,5 +1,8 @@
 {
   "display_name": "Bugatti Centodieci W16 (2020)",
+  "oe_parts": {
+    "dry_sump": true
+  },
   "geometry": {
     "cylinders": 16,
     "displacement_cc": 8000,

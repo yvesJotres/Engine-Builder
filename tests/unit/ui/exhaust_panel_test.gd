@@ -9,6 +9,7 @@ func _init() -> void:
 	await process_frame
 	await process_frame
 	var panel = main._panel
+	PanelPresets.select_preset(panel, panel._preset_ids.find("honda_cbr250rr"), false)
 	# start from an inline four, whichever bike the app happened to load
 	var start_layout: OptionButton = panel._controls["layout"]
 	panel._controls["cyl"].value = 4
@@ -28,7 +29,7 @@ func _init() -> void:
 	muffler.item_selected.emit(6)
 	main._on_panel_changed()
 	assert(main.spec.muffler_style == "none")
-	assert(not panel._controls["exhaust_route"].visible and not panel._controls["underbody_joint"].visible)
+	assert(panel._controls["exhaust_route"].visible and not panel._controls["underbody_joint"].visible)
 	muffler.select(0)
 	muffler.item_selected.emit(0)
 	assert(panel._controls["exhaust_route"].visible)
@@ -40,6 +41,18 @@ func _init() -> void:
 	main._on_panel_changed()
 	for key in values:
 		assert(is_equal_approx(main.spec.get(key), values[key]), key)
+	# the DB killer narrows the outlet bore, and its bore row only shows while it is fitted
+	var killer = panel._controls["db_killer"]
+	assert(killer.get_item_text(killer.selected) == "Removed" and not panel._controls["db_killer_mm"].visible)
+	killer._toggle()
+	await process_frame
+	panel._controls["db_killer_mm"].value = 30.0
+	main._on_panel_changed()
+	var tail: ExhaustLayout.Pipe = ExhaustLayout.build(main.spec).pipes[-1]
+	assert(main.spec.db_killer and panel._controls["db_killer_mm"].visible)
+	assert(is_equal_approx(tail.radii[-1], 0.15) and tail.outer_radii()[-1] > tail.radii[-1])
+	killer._toggle()
+	await process_frame
 	panel._controls["cyl"].value = 6
 	var layout_box: OptionButton = panel._controls["layout"]
 	for i in layout_box.item_count:
@@ -50,7 +63,7 @@ func _init() -> void:
 	outlets.item_selected.emit(0)
 	main._on_panel_changed()
 	assert(outlets.visible and ExhaustLayout.twin_outlets(main.spec))
-	assert(not panel._controls["exhaust_route"].visible)
+	assert(panel._controls["exhaust_route"].visible)
 	outlets.select(1)
 	outlets.item_selected.emit(1)
 	main._on_panel_changed()
@@ -63,7 +76,7 @@ func _init() -> void:
 	for cylinders in [4, 3]:
 		panel._controls["cyl"].value = cylinders
 		outlets.item_selected.emit(outlets.selected)
-		assert(panel._controls["exhaust_route"].visible == (cylinders == 4))
+		assert(panel._controls["exhaust_route"].visible)
 		assert(not panel._controls["underbody_joint"].visible)
 	main.free()
 	print("exhaust_panel_test: PASS")

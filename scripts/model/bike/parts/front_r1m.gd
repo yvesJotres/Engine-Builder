@@ -181,7 +181,7 @@ static func add_disc(wheel: Node3D, x: float, steel: Material, dark: Material, s
 	var side := signf(x)
 	if _meshes.is_empty():
 		_build_disc()
-	var rotor := _part(wheel, "BrakeRotor" + suffix, _meshes.ring, steel)
+	var rotor := _part(wheel, "BrakeRotor" + suffix, _meshes.ring, Materials.brake_track(steel))
 	rotor.position.x = x
 	rotor.rotation_degrees.x = DISC_TURN
 	var carrier := _part(wheel, "RotorCarrier" + suffix, _meshes.carrier, dark)

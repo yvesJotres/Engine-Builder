@@ -154,5 +154,13 @@
 		"dyno_args": "44833ae5628aa7909f56640ebac4dd4bc217d3c1c2ea8ab75020729d0e6d543e",
 		"total_length_m_default": 2.9030564147979,
 		"total_length_m_dyno_args": 3.34935422893614
+	},
+	"aprilia_rsv4_1100_factory": {
+		"default": "9dc9482664bd402a1cb5ba1c3a438c36a280f77bd2f66c99ec5fe5aab9b16e6b",
+		"dyno_args": "22bea624fd419509dac429e7afac1923cbc9eaafd97129cf571cbbb02f686d7b"
+	},
+	"toyota_supra_2jz_gte": {
+		"default": "84371bd18cb5fc24f1a4c0b9cf31fde0c0d2ca26d900d7c3f516786686d09203",
+		"dyno_args": "2deb4218a87ef8e7dcc45444a1c59a840dff8887f5328d9dda6eade2aa0ab123"
 	}
 }

@@ -1,0 +1,31 @@
+{
+  "default": "blue",
+  "variants": {
+    "blue": {
+      "name": "EB110 Blue",
+      "source": "https://newsroom.bugatti.com/press-releases/bugatti-delivers-the-first-of-ten-coachbuilt-centodieci-units",
+      "parts": {
+        "body": {
+          "color": "#285099",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#aeb6c0"
+        }
+      }
+    },
+    "white": {
+      "name": "Quartz White",
+      "source": "https://newsroom.bugatti.com/press-releases/bugatti-delivers-the-tenth-and-final-centodieci-hyper-sports-car",
+      "parts": {
+        "body": {
+          "color": "#eeeeec",
+          "finish": "gloss"
+        },
+        "calipers": {
+          "color": "#467bc2"
+        }
+      }
+    }
+  }
+}

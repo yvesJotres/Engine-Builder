@@ -13,12 +13,12 @@ const SPECIAL_SPIN := {
 	"cyl": "int",           # int() conversion
 	"qs_cut_base": "/1000", # milliseconds to seconds
 	"qs_blip_time": "/1000",# milliseconds to seconds
+	"launch_cut_time": "/1000", # milliseconds to seconds
 	"front_tire_aspect": "/100", # shown as the percent on the sidewall
 	"rear_tire_aspect": "/100",
 }
 const SPECIAL_OPTION := {
 	"twin": "custom",       # custom_pin if "Custom", else the item text as float
-	"intake_display": "conditional", # velocity_stack only if injection + four_stroke
 	"fuel": "fuel_kind",
 }
 const SPECIAL_TOGGLE := {
@@ -59,7 +59,7 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 	# vehicle setting must not inherit the previous engine's: a bike would come back as the last car.
 	for key in ["vehicle_type", "transmission_type", "wheelbase_mm", "wheel_radius_m", "vehicle_length_mm", "vehicle_width_mm", "vehicle_height_mm", "front_track_mm", "rear_track_mm", "front_wheel_radius_m", "front_tire_width_mm", "rear_tire_width_mm", "front_tire_aspect", "rear_tire_aspect", "front_rim_in", "rear_rim_in", "fuel_capacity_l", "drag_area_m2", "electric_compressor", "intake_area_scale", "manifold_volume_scale", "clutch_capacity_nm", "ecu_binary", "has_quickshifter", "quickshifter_min_rpm", "quickshifter_down", "has_launch_control", "has_abs", "has_traction_control"]:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
-	for key in ["throttle_bore_mm", "throttle_count", "individual_throttles", "throttle_body_length_mm", "runner_bore_mm", "rider_kg", "vehicle_mass_includes_rider", "wall_heat_capacity_j_k", "coolant_heat_capacity_j_k", "wall_coolant_conductance_w_k", "radiator_conductance_w_k", "oil_heat_capacity_j_k", "oil_cooler_conductance_w_k", "flywheel_draw_diameter_mm"]:
+	for key in ["throttle_count", "individual_throttles", "throttle_body_length_mm", "rider_kg", "vehicle_mass_includes_rider", "wall_heat_capacity_j_k", "coolant_heat_capacity_j_k", "wall_coolant_conductance_w_k", "radiator_conductance_w_k", "radiator_core_mm", "coolant_flow_lpm", "thermostat_c", "radiator_fan_c", "oil_cooler_core_mm", "oil_flow_lpm", "oil_coolant_conductance_w_k", "oil_heat_capacity_j_k", "oil_cooler_conductance_w_k", "flywheel_draw_diameter_mm"]:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
 	for key in OIL_PRESSURE_FIELDS:
 		spec.set(key, panel._vehicle_settings.get(key, default_spec.get(key)))
@@ -98,12 +98,6 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 					var twin: OptionButton = panel._controls["twin"]
 					var custom_pin: SpinBox = panel._controls["custom_pin"]
 					value = custom_pin.value if twin.get_item_text(twin.selected) == "Custom" else float(twin.get_item_text(twin.selected))
-				elif mode == "conditional":
-					var induction: String = str(panel._vehicle_settings.get("induction", "injection"))
-					# F33: read the stored value through the display mapping, never the on-screen word
-					var stroke_type: String = PanelSchema.raw("stroke_type", panel._controls["stroke_type"].get_item_text(panel._controls["stroke_type"].selected))
-					var chosen: String = ["stock", "velocity_stack", "side_cleaner"][option.selected]
-					value = chosen if induction == "injection" and stroke_type == "four_stroke" else "stock"
 				elif mode == "selected_eq_1":
 					value = option.selected == 1
 
@@ -130,11 +124,18 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 				value = toggle.selected == 1
 			spec.set(spec_field, value)
 
+	# The R1M system is a fixed package: its primary pipe size is part of the header clearance, so a smaller donor engine
+	# must not shrink the pipes and open a gap the R1M does not have. ExhaustR1M.add also uses this constant directly.
+	spec.r1_exhaust = PanelSchema.EXHAUST_LIBRARY.model("exhaust_header_model", spec.exhaust_header_model) == "r1m"
+	if ExhaustR1M.fitted(spec):
+		spec.header_primary_mm = ExhaustR1M.PRIMARY_MM
+
 	# ---- 3. Displacement (computed, not from a control) ----
 	spec.displacement_cc = Units.displacement_cc(spec.bore_mm, spec.stroke_mm, spec.cylinders)
 
 	# ---- 4. Induction from vehicle settings ----
 	spec.induction = str(panel._vehicle_settings.get("induction", "injection"))
+	spec.intake_display = spec.resolved_intake_display()
 
 	# ---- Plain vars (not controls, set on panel by preset) ----
 	# The split crankpin of a V4 is wiring, not a control: without this the spec lost the flag and any engine whose
@@ -196,8 +197,6 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 			p[1] = p[1] * (1.0 - g * 0.05)  # shorter cut in higher gears
 		spec.quickshifter_cut_profile.append(profile)
 
-	# ---- slipper_ramp hardcoded (technical debt) ----
-	spec.slipper_ramp = 0.5 # fixed for now, could add a spin box later
 
 	# Quickshifter detailed controls (toggle and spin values not in SPECIAL_* maps)
 	spec.quickshifter = panel._controls["qs_enabled"].selected == 1

@@ -1,5 +1,25 @@
 {
   "display_name": "Harley-Davidson Sportster 883 (2018)",
+  "oe_parts": {
+    "seat": {
+      "style": "cruiser",
+      "height_mm": 710
+    },
+    "radiator_model": "none",
+    "swingarm_pivot_half_width_mm": 60,
+    "angled_spark_plug": true,
+    "spark_plug_mm": [
+      6,
+      19,
+      9.2
+    ],
+    "lead_coils": [
+      [
+        0,
+        1
+      ]
+    ]
+  },
   "geometry": {
     "fork_tube_mm": 39,
     "fork_travel_mm": 92,

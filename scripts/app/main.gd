@@ -5,6 +5,7 @@ extends Node3D
 # the screen in scripts/ui; the floor in scripts/world.
 
 const ExhaustMounts := preload("res://scripts/model/pipe/exhaust_mounts.gd")
+const ExhaustZX25RModel := preload("res://scripts/model/pipe/exhaust_zx25r_model.gd")
 const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
 const CoolingGeneric := preload("res://scripts/model/bike/parts/cooling_generic.gd")
 const CoolingR1M := preload("res://scripts/model/bike/parts/cooling_r1m.gd")
@@ -90,6 +91,7 @@ var _sim_task := -1
 var _blur: MotionBlur
 var _sound: EngineSound
 var _light: DirectionalLight3D
+var _garage := Ground.new()
 var _orbit: OrbitCamera
 var _model: EngineModel
 var _drivetrain: Drivetrain
@@ -97,12 +99,14 @@ var _car = CAR_MODEL.new()
 var _car_mode := false
 var _bike_camera_target := Vector3.ZERO
 var _bike_camera_distance := 11.0
+var _bike_camera_angles := Vector2.ZERO
 var _clutch: Clutch
 var _gearbox: GearboxModel
 var _tank: FuelTankModel
 var _fuel_line: FuelLine
 var _exhaust: Exhaust
 var _panel: ControlPanel
+var _workspace: CanvasLayer
 var _stats
 var _hud: Hud
 var _pause: PauseMenu
@@ -170,6 +174,7 @@ var _sound_gate := 0.0 # 0 = exhaust silent, 1 = exhaust full, fades between
 var _idle_audio_cleared := false
 const SOUND_FADE_TIME := 0.05 # s, fade in and out of the exhaust note
 var _backfires_heard := 0 # the sim's backfire count the sound has already played
+var _outlets := preload("res://scripts/exhaust/outlet_effects.gd").new()
 var _backfire_flame: BackfireFlame # the flash at the pipe mouth
 var _exhaust_fume: ExhaustFume # the vapour and soot leaving the pipe
 var _dyno = DYNO_TEST_SCRIPT.new()
@@ -248,7 +253,14 @@ func _ready() -> void:
 
 	_orbit = OrbitCamera.new()
 	add_child(_orbit)
-	add_child(Ground.new())
+	_frame_bike()
+	add_child(_garage)
+	_garage.setup(env, _orbit.camera)
+	var half := Ground.GarageRoom.HALF
+	_orbit.room_bounds = AABB(Vector3(-half, Ground.Y, -half),
+		Vector3(2.0 * half, Ground.GarageRoom.EAVE, 2.0 * half)).grow(-0.65)
+	_light.light_energy = 0.58
+	_light.light_color = Color(1.0, 0.91, 0.76)
 
 	_model = EngineModel.new()
 	add_child(_model)
@@ -270,14 +282,7 @@ func _ready() -> void:
 	_spl_rig = SPL_RIG_SCRIPT.new()
 	add_child(_spl_rig)
 	_spl_rig.build()
-	# a backfire is a flash at the pipe mouth as well as a bang: sized by the energy the cylinder released
-	_backfire_flame = BackfireFlame.new()
-	add_child(_backfire_flame)
-	_backfire_flame.build()
-	# and what comes out of the pipe between the bangs: vapour while the gas is cool, soot while it is rich
-	_exhaust_fume = ExhaustFume.new()
-	add_child(_exhaust_fume)
-	_exhaust_fume.build()
+	add_child(_outlets)
 	_sound = EngineSound.new()
 	add_child(_sound)
 	# the clank is a body-borne mechanical tick inside the right-hand bar, so it comes from there: a 3D player at the
@@ -312,6 +317,9 @@ func _ready() -> void:
 	_panel = ControlPanel.new()
 	add_child(_panel)
 	_panel.changed.connect(_on_panel_changed)
+	_panel.appearance_changed.connect(_apply_appearance)
+	_panel.section_changed.connect(_preview_car_appearance)
+	_panel.visibility_changed.connect(_preview_car_appearance)
 	_rebuild_timer = Timer.new()
 	_rebuild_timer.one_shot = true
 	_rebuild_timer.wait_time = REBUILD_DELAY
@@ -353,6 +361,7 @@ func _ready() -> void:
 	_dyno_view = DYNO_VIEW_SCRIPT.new()
 	add_child(_dyno_view)
 	_dyno_view.stop_requested.connect(func() -> void: _dyno.cancel())
+	_dyno_view.closed.connect(_apply_cell)
 	_build_cell_panel()
 
 	_pause = preload("res://scenes/pause_menu.tscn").instantiate()
@@ -364,7 +373,7 @@ func _ready() -> void:
 	_pause.has_unsaved = _panel.has_unsaved_edits
 	_pause.tutorial_running = func() -> bool: return _tutorial != null and is_instance_valid(_tutorial)
 	_pause.resume_requested.connect(func() -> void: _set_paused(false))
-	_pause.quality_changed.connect(_on_quality_changed)
+	_pause.quality_changed.connect(_apply_graphics)
 	_pause.accuracy_changed.connect(_on_accuracy_changed)
 	_blur = MotionBlur.new()
 	add_child(_blur)
@@ -402,6 +411,11 @@ func _ready() -> void:
 	
 	if OS.has_feature("mobile"):
 		_set_setup_open(false)
+	else:
+		_workspace = preload("res://scripts/ui/workspace_bar.gd").new()
+		add_child(_workspace)
+		_workspace.build(_panel, _stats)
+		_workspace.menu_requested.connect(func() -> void: _set_paused(true))
 	_trace("scene built")
 	if staged:
 		await get_tree().process_frame
@@ -452,7 +466,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _placement != null and _placement.handle_key(event.keycode, Input.is_physical_key_pressed(KEY_SHIFT)):
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_ESCAPE:
+		if event.keycode == KEY_F and event.is_command_or_control_pressed() and _workspace and not _paused and _explore == null:
+			_workspace.find_setting()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ESCAPE:
 			if _setup_open:
 				_close_setup() # one press leaves setup back to the pause plate; the next resumes the game
 			else:
@@ -907,13 +924,12 @@ func _process(delta: float) -> void:
 		# clutch open. The blip is triggered where a lower gear actually engages with the clutch closed.
 		_shift(false)
 
+	_sim.cell_load_n = _cell_brake_force()
 	if _dyno.active() and not _paused:
 		# the dyno test drives the throttle, clutch and gearbox itself, and steps the same engine physics
 		_dyno.advance(delta, _sim, spec, _panel.lambda(), _ignition)
 		_throttle = _dyno.throttle
 		_clutch_held = _dyno.clutch_held
-		_crank = fmod(_crank + _sim.rpm * 6.0 * delta, 720.0)
-		_update_vehicle_wheels(delta)
 	elif not _paused:
 		# the starter button and the touch pad crank the engine; the throttle keys do not, so opening the throttle
 		# on a stopped engine winds it over instead of starting it. The starter only turns in neutral or with the
@@ -949,7 +965,10 @@ func _process(delta: float) -> void:
 			_stall_armed = true
 		_update_shift_request(delta)
 		if _frame <= 3: _trace("sim stepped")
-		_crank = fmod(_crank + _sim.rpm * 6.0 * delta, 720.0)
+	if not _paused:
+		# Use the same completed simulation step for piston position and ignition.
+		if not _sim.cylinders.is_empty() and not _model._pin_phase.is_empty():
+			_crank = fposmod(_sim.cylinders[0].phi - _model._pin_phase[0], 720.0)
 		_update_vehicle_wheels(delta)
 		if _frame <= 3: _trace("drivetrain updated")
 	_model.set_throttle(_throttle)
@@ -959,7 +978,7 @@ func _process(delta: float) -> void:
 		shaft_rpm = BoostHardware.DRAWN_RPM_CAP # no shaft model for this turbo; any that makes boost turns far above the drawn cap
 	_model.update_boost(shaft_rpm, _sim.rpm, 0.0 if _paused else delta)
 	# the flame and the spark come from the sim's own burn state, after the crank has placed the pistons
-	_model.update_combustion(_sim.cylinders, delta)
+	_model.update_combustion(_sim.cylinders, 0.0 if _paused else delta)
 	if _frame <= 3: _trace("engine model updated")
 	var basket_angle := _gearbox.advance_primary(_sim.rpm, 0.0 if _paused else delta, spec.primary_ratio, _model._rotation_direction)
 	if spec.vehicle_type != "car":
@@ -975,24 +994,23 @@ func _process(delta: float) -> void:
 	_sound.drive.update_from(_sim, spec, _throttle)
 	_sound.compressor_load = _sim.intake.compressor_load if spec.electric_compressor else 0.0
 	_sound.position = _tail_tip
-	if _backfire_flame != null:
-		_backfire_flame.place(_tail_tip, _tail_dir)
-	if _exhaust_fume != null:
-		_exhaust_fume.place(_tail_tip, _tail_dir)
 	# the clank comes from the right bar end, which moves when the bike is rebuilt
 	if _drivetrain != null:
 		_clank.position = _drivetrain.throttle_housing_position()
 	_update_spl_meter(delta)
+	var outlet_samples := _sim.take_blowdown()
 	# the pipes glow when their walls are hot enough, which takes hot running: see ExhaustHeat for the thresholds
-	_exhaust.update_heat(_sim.exhaust_temp_c(), delta)
-	_backfire_flame.update(delta)
-	# the plume is the engine's own gas: temperature decides the vapour, mixture decides the soot, mass flow scales both
-	_exhaust_fume.update(_sim.exhaust_temp_c() + 273.15, _sim.exhaust_mass_flow(), _sim.o2_lambda(), delta)
+	if not _paused:
+		_exhaust.update_heat(_sim.exhaust_temp_c(), delta,
+			_sim.exhaust_mass_flow() if _sim.running else 0.0, spec.ambient_temp_k - 273.15)
+		_outlets.advance(delta, _sim, spec, _exhaust, _throttle, _sim.cell_mass_kg > 0.0, outlet_samples)
+	if _garage.high:
+		# Outlet-local refraction handles the gas. Keep the garage pass for rollers.
+		_garage.heat(_tail_tip, 0.0, _cell.brake_heat if _cell else 0.0)
 	if _sound_on:
-		_sound.push_flow(_sim.take_blowdown())
+		_sound.push_flow(outlet_samples)
 		_sound.push_intake_flow(_sim.take_intake_flow())
 	else:
-		_sim.take_blowdown()
 		_sim.take_intake_flow()
 	# The starter relay closes before the crank begins to turn.
 	var gate_target := 1.0 if _sim.rpm > 1.0 or _sim.last_starter_held else 0.0
@@ -1011,7 +1029,7 @@ func _process(delta: float) -> void:
 	if _sim.backfire_count != _backfires_heard:
 		_backfires_heard = _sim.backfire_count
 		_hud.flash("BACKFIRE")
-		_backfire_flame.pop(_sim.last_backfire_j)
+		_outlets.pop(_sim.last_backfire_j)
 		if not _sim.uses_pipe_sound():
 			_sound.backfire(_sim.last_backfire_j)
 	# Dog-ring feedback: drain the gearbox's own engagement events and play them. The queue holds everything
@@ -1084,7 +1102,7 @@ const MOBILE_MAX_FPS := 60
 
 
 func _apply_fps_cap(index: int) -> void:
-	Engine.max_fps = preload("res://scripts/ui/pause_menu.gd").FPS_CAPS[clampi(index, 0, 1)]
+	Engine.max_fps = PauseMenu.FPS_CAPS[clampi(index, 0, PauseMenu.FPS_CAPS.size()-1)]
 
 
 # Times one frame of the running app on this device, phase by phase, into user://frame_phases.txt.
@@ -1297,8 +1315,15 @@ func _build_cell_panel() -> void:
 	panel.add_child(box)
 	var title := Label.new()
 	title.text = "DYNO CELL"
-	box.add_child(title)
 	var drum := CheckButton.new()
+	title.draw.connect(func() -> void:
+		var centre := Vector2(title.size.x - 10.0, title.size.y * 0.5)
+		if drum.button_pressed:
+			title.draw_circle(centre, 9.0, Color(0.2, 1.0, 0.55, 0.09))
+			title.draw_circle(centre, 6.0, Color(0.2, 1.0, 0.55, 0.22))
+		title.draw_circle(centre, 3.5, Color("92ffbf") if drum.button_pressed else Color("455252")))
+	box.add_child(title)
+	drum.toggled.connect(func(_on: bool) -> void: title.queue_redraw())
 	drum.text = "Drum on"
 	drum.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # R7/ruling 2: the cell card is outside the panel's own sweep
 	drum.toggled.connect(_set_cell)
@@ -1345,26 +1370,34 @@ func _build_cell_equipment() -> void:
 	var rear_z := _drivetrain.rear_axle.z
 	# The shared stats panel already displays the sensor values.
 	_cell.build(Ground.Y, rear_z, _drivetrain.front_axle.z, false)
-	_cell.set_drum(_cell_on)
+	_apply_cell()
 
 
 # Per frame: rollers and fan follow the drum speed, and the readouts and run status update
 func _update_cell(delta: float) -> void:
-	if _cell == null or not _cell_on:
+	if _sim.cell_mass_kg <= 0.0:
 		return
-	# the brake comes on once the engine is past launch speed, so the pull-away is unloaded like a real cell
-	_sim.cell_load_n = CELL_MAX_LOAD_N * _cell_load if _sim.rpm > CELL_LOAD_RPM else 0.0
-	_cell.update(delta, _sim.speed / EngineSim.tire_radius_m(spec) * 60.0 / TAU)
+	_cell.update(delta, _sim.speed)
+	_cell.update_brake_glow(delta, _sim.cell_load_n * absf(_sim.speed))
 	_cell.show_readings(_sim, spec, _cell_load * 100.0)
 	_cell_status.text = _dyno.status_text() if _dyno.active() else "Idle: press Run dyno sweep"
 
 
-# Pushes the drum and brake settings into the sim; with the drum off the bike runs on the road as before
+func _cell_brake_force() -> float:
+	# Leave pull-away unloaded until the engine revs past launch speed.
+	return CELL_MAX_LOAD_N * _cell_load if _sim.cell_mass_kg > 0.0 and _sim.rpm > CELL_LOAD_RPM else 0.0
+
+
+# The sweep borrows the cell until its results close. The toggle belongs to the rider.
 func _apply_cell() -> void:
-	_sim.cell_mass_kg = DRUM_MASS_KG if _cell_on else 0.0
-	_sim.cell_load_n = CELL_MAX_LOAD_N * _cell_load if _cell_on else 0.0
+	var engaged: bool = _cell != null and _drivetrain.visible and _explore == null \
+		and (_cell_on or _dyno_view.is_open())
+	_garage.set_dyno(engaged, _drivetrain.rear_axle.z, _drivetrain.front_axle.z)
+	_sim.cell_mass_kg = DRUM_MASS_KG if engaged else 0.0
+	_sim.cell_load_n = _cell_brake_force()
+	_cell_status.text = "Idle: press Run dyno sweep" if engaged else ""
 	if _cell != null:
-		_cell.set_drum(_cell_on)
+		_cell.set_drum(engaged)
 
 
 # The dyno test button: starts the automatic test, or stops it when it is already running.
@@ -1389,8 +1422,9 @@ func _on_dyno_pressed() -> void:
 	var selected_preset: int = _panel._preset_button.selected
 	_dyno.reference_id = str(_panel._preset_ids[selected_preset]) if selected_preset >= 0 else ""
 	_sim.set_oil_temperature(spec.oil_temp_c, spec) # a dyno pull is run on a warmed engine
-	_dyno.start(spec, _sim)
 	_dyno_view.open()
+	_apply_cell()
+	_dyno.start(spec, _sim)
 	_dyno_view.refresh(_dyno)
 
 
@@ -1624,7 +1658,7 @@ func _start_explore() -> void:
 	var picked: int = _panel._preset_button.selected
 	var id: String = _panel._preset_ids[picked] if picked >= 0 and picked < _panel._preset_ids.size() else ""
 	if id == "" or id == "new_engine" or str(_panel._vehicle_settings.get("vehicle_type", "motorcycle")) == "car":
-		var index: int = _panel._preset_ids.find(EXPLORE_SCRIPT.DEFAULT_BIKE)
+		var index: int = _panel._preset_ids.find(ProjectSettings.get_setting("presets/default_bike", ""))
 		if index >= 0:
 			PanelPresets.select_preset(_panel, index)
 	var explore: Node = EXPLORE_SCRIPT.new()
@@ -1634,14 +1668,24 @@ func _start_explore() -> void:
 		_hud.flash("MAP FILE MISSING: UPDATE THE GAME")
 		return
 	_explore = explore
+	_apply_cell()
+	if _workspace:
+		_workspace.set_available(false)
 	_set_setup_open(false)
 	_stats.visible = false
 	_spl_rig.visible = false
 	for child in get_children():
 		if child is Ground:
 			child.visible = false
+			child.quality(false)
+			_orbit.room_bounds = AABB()
+			_light.light_energy = 1.6
+			_light.light_color = Color.WHITE
 		elif child is WorldEnvironment:
-			var env: Environment = child.environment
+			var env := Environment.new()
+			child.environment = env
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.ambient_light_color = Color(0.45, 0.45, 0.5)
 			env.background_color = Color(0.45, 0.62, 0.8)
 			env.fog_enabled = true # hides where the streets end
 			env.fog_light_color = env.background_color
@@ -1672,6 +1716,10 @@ func _set_paused(on: bool) -> void:
 			_slow_pad = false
 			_apply_time_scale()
 	_paused = on
+	_outlets.set_paused(on)
+	_blur.set_paused(on)
+	if _workspace:
+		_workspace.set_available(not on and _explore == null)
 	_sound.stream_paused = on or not _sound_on
 	_pause.visible = on
 	if _fps != null:
@@ -1685,28 +1733,52 @@ func _set_paused(on: bool) -> void:
 		_touch_starter = false
 
 
-# High: 4x anti-aliasing and shadows. Low: neither, for slower machines.
 func _on_accuracy_changed(_index: int) -> void:
 	_sim.physics_dt = 1.0 / float(_pause.physics_rate())
 
 
+const GraphicsOptions := preload("res://scripts/ui/graphics_options.gd")
+
 func _on_quality_changed(index: int) -> void:
-	get_viewport().msaa_3d = Viewport.MSAA_4X if index == 1 else Viewport.MSAA_DISABLED
-	_light.shadow_enabled = index == 1
+	_apply_graphics_values(GraphicsOptions.HIGH if index == 1 else GraphicsOptions.LOW)
+
+func _apply_graphics(_index: int) -> void:
+	_apply_graphics_values(_pause.graphics.values)
+
+func _apply_graphics_values(values: Dictionary) -> void:
+	var viewport := get_viewport()
+	viewport.msaa_3d = values.aa
+	viewport.scaling_3d_scale = GraphicsOptions.SCALES[values.scale]
+	_light.shadow_enabled = bool(values.shadows)
+	_garage.quality(bool(values.atmosphere), values)
+	_blur.set_strength(GraphicsOptions.SHUTTERS[values.get("shutter",1)])
 
 
 func _on_camera_requested(view: String) -> void:
+	if _workspace:
+		_workspace.select_camera(view)
 	_orbit.yaw = -PI / 2.0
 	_orbit.pitch = 0.133
 	if view == "Engine":
 		_orbit.target = _model.crank_position()
 		_orbit.distance = maxf(3.5, _model._span * 2.0 + 2.0)
 	elif _car_mode:
-		_orbit.target = _car.world_point(Vector3(0.0, 2.0, (_car.front_axle.z + _car.rear_axle.z) * 0.5))
-		_orbit.distance = 36.0
+		_frame_car()
 	else:
-		_orbit.target = Vector3(0.0, 1.0, -2.0)
-		_orbit.distance = 11.0
+		_frame_bike()
+
+
+func _frame_bike() -> void:
+	_orbit.target = Vector3(0.0, 1.0, -2.0)
+	_orbit.distance = 11.0
+	var viewport := get_viewport().get_visible_rect().size
+	if not OS.has_feature("mobile") and viewport.x >= 1280:
+		# Leave room for both inspectors when entering vehicle view. A resize
+		# never resets a camera the player has already panned or zoomed.
+		_orbit.target.y = 2.6
+		_orbit.pitch = 0.28
+		_orbit.yaw = -PI / 2.0 + 0.38
+		_orbit.distance = clampf(14.0 * viewport.y / (viewport.x - 900.0), 14.0, 26.0)
 
 
 # The engine, the clank and the gear clash share one scale, so one volume moves them together.
@@ -1793,6 +1865,7 @@ func _rebuild_scene() -> void:
 	_fuel_line.visible = not is_car
 	_car.visible = is_car
 	if is_car:
+		_apply_cell()
 		_car.build(spec, Ground.Y, _model)
 	else:
 		var tank_scene: PackedScene = null
@@ -1803,9 +1876,9 @@ func _rebuild_scene() -> void:
 		_tank.set_shell_scene(tank_scene)
 		_tank.set_capacity(spec.fuel_capacity_l)
 		_tank.place(_model.highest_y() + 0.4, (_model.crank_position().z + _model.throttle_position().z) * 0.5, spec.tank_back_mm)
-		_tank.fit_zx25r(_model.intake_envelope())
+		_tank.fit_zx25r(_model.intake_envelope(), preload("res://scripts/model/bike/parts/bodywork_zx25r.gd").applies(selected_id))
 		var engine_bounds := _model.chassis_envelope()
-		if selected_id == EngineModel.EngineR1M.PRESET:
+		if Presets.oe_parts(selected_id).get("tank_model") == "crossplane_inline_four":
 			_tank.fit_r1m(BikeChassis.swingarm_pivot(GearboxModel.countershaft_position(_model.crank_position(), spec), engine_bounds, Vector3(0.0, spec.pivot_rise_mm, -spec.pivot_back_mm) * Units.MM_TO_SCENE))
 		var frame_half_width := maxf(0.85, maxf(absf(engine_bounds.position.x), absf(engine_bounds.end.x)) + 0.25)
 		_drivetrain.airbox = _model.intake_envelope()
@@ -1818,7 +1891,7 @@ func _rebuild_scene() -> void:
 			_drivetrain.add_v3r_bodywork(_tank.outlet_position())
 		var primary_x: float = -_model.primary_gear_x() if _drivetrain._chain_x < 0.0 else _model.primary_gear_x()
 		_clutch.build(_model.crank_position(), spec, primary_x)
-		if selected_id == EngineModel.EngineR1M.PRESET: # before the cables, which find their way round it
+		if Presets.oe_parts(selected_id).get("radiator_model") == "crossplane_inline_four": # before the cables, which find their way round it
 			CoolingR1M.build(_drivetrain, _model)
 		BikeControlLines.build(_drivetrain, _model, _clutch, engine_bounds, spec)
 		_gearbox.build(_model.crank_position(), spec, primary_x, _drivetrain._chain_x, not GearboxModel.CASE_CONFLICTS.has(selected_id))
@@ -1831,24 +1904,53 @@ func _rebuild_scene() -> void:
 		if is_car:
 			_bike_camera_target = _orbit.target
 			_bike_camera_distance = _orbit.distance
-			_orbit.target = _car.world_point(Vector3(0.0, 2.0, (_car.front_axle.z + _car.rear_axle.z) * 0.5))
-			_orbit.distance = 36.0
+			_bike_camera_angles = Vector2(_orbit.yaw, _orbit.pitch)
+			_frame_car()
 		else:
 			_orbit.target = _bike_camera_target
 			_orbit.distance = _bike_camera_distance
+			_orbit.yaw = _bike_camera_angles.x
+			_orbit.pitch = _bike_camera_angles.y
 		_car_mode = is_car
 	# only sound inputs reset the stream, so bore/stroke tweaks don't cut the sound
 	_reroute_exhaust()
 	# shortcut: once per bike change, not on every exhaust edit (it takes about a second); re-placed on the next rebuild
 	if not is_car:
 		CoolingGeneric.build(_drivetrain, _model, _exhaust, spec, selected_id)
+	_apply_appearance()
 	if has_meta("staged_start"):
 		await get_tree().process_frame
 
 
+const PART_APPEARANCE := preload("res://scripts/model/part_appearance.gd")
+
+func _apply_appearance() -> void:
+	var samples := {}
+	var style := _panel.applied_appearance()
+	var roots := [_model, _car] if spec.vehicle_type == "car" else [_tank, _drivetrain, _model, _clutch]
+	for root in roots:
+		PART_APPEARANCE.apply(root, style, samples)
+	PART_APPEARANCE.apply(_exhaust, style, samples)
+	_panel.set_appearance_samples(samples)
+	_preview_car_appearance()
+
+
+func _preview_car_appearance() -> void:
+	if spec.vehicle_type == "car":
+		var preview := _panel.visible and ControlPanel.CATEGORIES[_panel._category] == "Appearance"
+		_car.set_shell_visible(preview or CarModel.SHELL_VISIBLE)
+
+
+func _frame_car() -> void:
+	_orbit.target = _car.world_point(_car.rear_axle.lerp(_car.front_axle, 0.24))
+	_orbit.distance = 40.0
+	_orbit.yaw = -PI / 2.0 + 0.36
+	_orbit.pitch = 0.60
+
+
 # Re-applied after every rebuild: new parts come in on the normal layer.
 func _apply_parts() -> void:
-	ControlPanel.PartsFilter.apply(_panel.hidden_parts, {"engine": [_model], "exhaust": [_exhaust, _exhaust_fume, _backfire_flame],
+	ControlPanel.PartsFilter.apply(_panel.hidden_parts, {"engine": [_model], "exhaust": [_exhaust, _outlets],
 		"fuel": [_tank, _fuel_line], "driveline": [_clutch, _gearbox]}, _drivetrain)
 
 
@@ -1865,17 +1967,35 @@ func _reroute_exhaust() -> ExhaustLayout:
 	_exhaust.build(layout, muffler_scene)
 	if spec.vehicle_type != "car":
 		ExhaustMounts.attach(_exhaust, layout, _drivetrain, _selected_preset_id)
+	var zx25r_outlet := {}
+	if muffler_scene == null and ExhaustZX25RModel.fitted(_selected_preset_id, spec, layout):
+		zx25r_outlet = ExhaustZX25RModel.dress(_exhaust, layout, _drivetrain.rear_axle)
+	var fit_issues := {}
+	if spec.vehicle_type != "car" and (layout.r1 or layout.r1_box or layout.pipes.any(func(pipe): return pipe.style == "r1m")):
+		# The same static envelope check used by the exhaust diagnostics.
+		fit_issues = ExhaustClearance.check(_drivetrain, _model, AABB(), layout).worst
+	_panel.show_exhaust_fit(fit_issues)
+	# the exhaust also rebuilds alone, and these two never pass through the appearance step
 	for built: Node3D in [_exhaust, _fuel_line]:
 		preload("res://scripts/model/parts/mesh_finish.gd").apply(built)
 	_apply_parts()
 	_tail_tip = _tailpipe_tip(layout)
+	_outlets.configure(layout, spec.ambient_temp_k)
+	if not zx25r_outlet.is_empty():
+		_tail_tip = zx25r_outlet.tip
+		_tail_dir = zx25r_outlet.axis
+		for outlet in _outlets.outlets:
+			outlet.flame.place(_tail_tip, _tail_dir)
+			outlet.fume.place(_tail_tip, _tail_dir)
+	_backfire_flame = null if _outlets.outlets.is_empty() else _outlets.outlets[0].flame
+	_exhaust_fume = null if _outlets.outlets.is_empty() else _outlets.outlets[0].fume
 	# Both the pipe response and the outlet velocity depend on cross-section.
 	var path_key := []
 	for pipe in layout.pipes:
-		path_key.append([pipe.kind, pipe.cyl, pipe.feeders, roundi(pipe.length_m() * 1000.0), roundi(pipe.area_m2() * 1.0e6), pipe.loss])
+		path_key.append([pipe.kind, pipe.cyl, pipe.feeders, roundi(pipe.length_m() * 1000.0), roundi(pipe.area_m2() * 1.0e6), pipe.loss, pipe.core])
 	var audio_key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [spec.cylinders, spec.displacement_cc, spec.header, spec.fuel, spec.twin_pin_deg, spec.crossplane, str(FiringOrders.for_spec(spec)), spec.intake_centre_deg, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.ignition_offset_deg, str(path_key)]
 	audio_key += "|%s" % spec.stroke_type
-	audio_key += "|%s" % spec.sound_pressure_playback
+	audio_key += "|%s|%s" % [spec.sound_pressure_playback, spec.resolved_intake_display()]
 	audio_key += "|%s|%s|%s" % [layout.insert_area_m2, layout.sleeve_m, layout.insert_length_m]
 	audio_key += "|%s|%s|%s|%s" % [spec.sequential_start, spec.starter_free_rpm, spec.starter_reduction, spec.starter_segments]
 	if audio_key != _audio_key:
@@ -1891,6 +2011,8 @@ func _reroute_exhaust() -> ExhaustLayout:
 func _build_exhaust_layout() -> ExhaustLayout:
 	var is_car := spec.vehicle_type == "car"
 	var layout := ExhaustLayout.build(spec, _model.exhaust_ports(), _model.crank_position(), Ground.Y, _car.rear_axle if is_car else _drivetrain.rear_axle, _model.exhaust_port_directions(), 0.0 if is_car else _drivetrain._rear_axle_span, _car if is_car else null)
+	layout.r1_factory_mounts = layout.r1 and layout.r1_box and Presets.oe_parts(_selected_preset_id).get("exhaust_factory_mounts", false) \
+			and spec.muffler_style in ["stock", "r1m"]
 	_model.place_boost_on_exhaust(layout)
 	return layout
 

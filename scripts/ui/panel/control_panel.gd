@@ -13,6 +13,16 @@ const CAMERA_VIEWS := ["Vehicle", "Engine"]
 const PartsFilter := preload("res://scripts/ui/panel/parts_filter.gd")
 
 signal changed
+signal appearance_changed
+signal section_changed
+
+const PART_APPEARANCE := preload("res://scripts/model/part_appearance.gd")
+var appearance := {}
+var appearance_variant := ""
+var _factory_colors := {}
+var _factory_picker: OptionButton
+var _appearance_rows := {}
+var _appearance_samples := {}
 signal refuel_pressed
 signal kill_switch_changed(killed: bool)
 signal starter_changed(held: bool)
@@ -26,9 +36,6 @@ const PANEL_WIDTH := 420.0 # fixed column width: wide enough for the longest row
 const PANEL_FONT := 18 # text size on the panel, up from the default 16
 const PANEL_MARGIN := 16.0 # gap between the panel and the screen edge
 const GAP := 8 # space between sections and rows (UiTheme.SP_2)
-const TAB_COLUMNS := 3 # F32: nine tabs as an even 3×3 grid, not ragged rows
-const TAB_HEIGHT := UiTheme.TOUCH_MIN # F32: tab targets meet the phone minimum
-const TAB_FONT := 14
 const CONTROL_HEIGHT := UiTheme.TOUCH_MIN # F18: 44 px: every spin box, dropdown and button is a legal touch target
 const LABEL_WIDTH := 132.0
 const ENGINE_LIBRARY := preload("res://scripts/presets/engine_library.gd")
@@ -73,11 +80,16 @@ var _layout_label: Label # the row label beside the layout dropdown
 var _pin_sep_label: Label # the row label beside the crank pin separation
 var _firing_order: LineEdit
 var _firing_message: Label
-var _four_stroke_rows: Array[Control] = [] # the valve and runner rows: a two-stroke has no valves
+const INTAKE_DIMENSIONS := ["stack_length", "throttle_bore_mm", "runner_bore_mm", "runner_length_m", "intake_valve_mm"]
+const INTAKE_CATALOG := "res://assets/intake/systems.json"
+var _intake_system: OptionButton
+var _intake_titles := {}
 var _firing_rows: Array[Control] = [] # the firing-order rows: only a multi-cylinder engine has a firing order
 var _warning: Label
 var _row_labels := {} # key -> the Label in front of its control, for the search box
 var _search: LineEdit
+var _no_results := Label.new()
+var parts_toggle: Button
 const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
 var builds_path := "user://engine_builds.cfg"
 var _build_name: LineEdit
@@ -100,7 +112,8 @@ const CATEGORIES := PanelSchema.CATEGORIES
 const CATEGORY_TABS := PanelSchema.CATEGORY_TABS
 const CATEGORY_KEYS := PanelSchema.CATEGORY_KEYS
 const PLAIN_VARS := PanelSchema.PLAIN_VARS
-var _tabs: Array[Button] = []
+var _category_selector: OptionButton
+var workspace_rows: Array[Control] = [] # Existing action rows that the desktop workspace can reparent.
 var _pages_root: VBoxContainer
 var _category := 0
 var _changed_pending := false
@@ -145,19 +158,37 @@ func _ready() -> void:
 	_top = box
 	box.add_theme_constant_override("separation", UiTheme.SP_2) # R10: ring clearance (was 6, under the SP_2 floor)
 	root.add_child(box)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", UiTheme.SP_2)
+	box.add_child(title_row)
+	var accent := ColorRect.new()
+	accent.color = UiTheme.HOT
+	accent.custom_minimum_size = Vector2(3, 22)
+	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_row.add_child(accent)
 	var heading := Label.new()
 	heading.text = "ENGINE SETUP"
-	heading.add_theme_font_size_override("font_size", PANEL_FONT - 2)
+	heading.add_theme_font_override("font", UiTheme.font(UiTheme.Face.UI, 600))
+	heading.add_theme_font_size_override("font_size", PANEL_FONT + 4)
 	heading.add_theme_color_override("font_color", HEADING)
-	box.add_child(heading)
+	title_row.add_child(heading)
 
 	# the search box: nine tabs and a hundred rows is a lot to hunt through by eye
 	_search = LineEdit.new()
-	_search.placeholder_text = "Search settings…"
+	_search.placeholder_text = "Search settings…" if OS.has_feature("mobile") else "Search settings     Ctrl+F"
 	_search.clear_button_enabled = true
 	_search.custom_minimum_size.y = CONTROL_HEIGHT
 	_search.text_changed.connect(_apply_search)
 	box.add_child(_search)
+
+	# Choose a preset before operating its ignition.
+	_preset_button = OptionButton.new()
+	_preset_button.focus_mode = Control.FOCUS_NONE
+	_preset_button.custom_minimum_size.y = CONTROL_HEIGHT
+	_populate_preset_dropdown(Presets.PRESETS)
+	_preset_button.item_selected.connect(_on_preset_selected)
+	box.add_child(_preset_button)
 
 	# the engine kill switch and the starter, side by side and always in view
 	var rider := HBoxContainer.new()
@@ -185,23 +216,16 @@ func _ready() -> void:
 	starter.button_down.connect(func() -> void: starter_changed.emit(true))
 	starter.button_up.connect(func() -> void: starter_changed.emit(false))
 	_starter_button = starter
-	_style_button(starter)
+	starter.theme_type_variation = "PrimaryButton"
 	rider.add_child(starter)
 	box.add_child(_ignition_hint)
-
-	# preset dropdown, populated immediately from the bundled presets, then refreshed when the library is ready
-	_preset_button = OptionButton.new()
-	_preset_button.focus_mode = Control.FOCUS_NONE
-	_preset_button.custom_minimum_size.y = CONTROL_HEIGHT
-	_populate_preset_dropdown(Presets.PRESETS)
-	_preset_button.item_selected.connect(_on_preset_selected)
-	box.add_child(_preset_button)
 
 	# the action bar: the dyno test runs the whole sequence by itself, the render writes the exhaust sound to a WAV file at the
 	# highest simulation refresh, and Reset puts the whole bike back to the preset
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 6)
 	box.add_child(actions)
+	workspace_rows.append(actions)
 	var dyno := Button.new()
 	dyno.text = "Dyno"
 	dyno.focus_mode = Control.FOCUS_NONE
@@ -225,6 +249,7 @@ func _ready() -> void:
 	var views := HBoxContainer.new()
 	views.add_theme_constant_override("separation", 6)
 	box.add_child(views)
+	workspace_rows.append(views)
 	for view in CAMERA_VIEWS:
 		var camera_button := Button.new()
 		camera_button.text = view + " view"
@@ -240,6 +265,9 @@ func _ready() -> void:
 	builds_toggle.tooltip_text = "Save and load builds"
 	views.add_child(builds_toggle)
 	_build_parts_drawer(views, box)
+	# All four actions must fit in the narrow column, including its scroll gutter.
+	for action in views.get_children():
+		action.add_theme_font_size_override("font_size", UiTheme.FONT_UI)
 	var builds_box := VBoxContainer.new()
 	builds_box.visible = false
 	box.add_child(builds_box)
@@ -276,28 +304,25 @@ func _ready() -> void:
 	ENGINE_LIBRARY.get_instance().library_ready.connect(_on_library_ready)
 	ENGINE_LIBRARY.get_instance().fetch()
 
-	# the category tabs: one page at a time, so the panel is as tall as the page it shows
-	var tab_grid := GridContainer.new()
-	tab_grid.columns = TAB_COLUMNS # F32: 3×3, every row identical
-	tab_grid.add_theme_constant_override("h_separation", UiTheme.SP_1)
-	tab_grid.add_theme_constant_override("v_separation", UiTheme.SP_1)
-	box.add_child(tab_grid)
-	var tab_group := ButtonGroup.new()
-	for i in CATEGORIES.size():
-		var tab := Button.new()
-		tab.text = CATEGORY_TABS[i]
-		tab.toggle_mode = true
-		tab.button_group = tab_group
-		tab.focus_mode = Control.FOCUS_NONE
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.custom_minimum_size.y = TAB_HEIGHT
-		tab.add_theme_font_size_override("font_size", TAB_FONT)
-		tab.tooltip_text = CATEGORIES[i]
-		tab.pressed.connect(func() -> void: _select_category(i))
-		tab.theme_type_variation = "TabButton"
-		tab_grid.add_child(tab)
-		_tabs.append(tab)
-	_tabs[0].button_pressed = true
+	# One selector leaves more room for the current page on both desktop and touch screens.
+	var section_label := Label.new()
+	section_label.text = "Settings section"
+	section_label.add_theme_color_override("font_color", UiTheme.MUTED)
+	section_label.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+	box.add_child(section_label)
+	_category_selector = OptionButton.new()
+	_category_selector.focus_mode = Control.FOCUS_NONE
+	_category_selector.custom_minimum_size.y = CONTROL_HEIGHT
+	for category in CATEGORIES:
+		_category_selector.add_item(category)
+	_category_selector.item_selected.connect(func(index: int) -> void:
+		if not _search.text.is_empty():
+			_search.clear()
+			_apply_search("")
+		_select_category(index)
+		if not _header_in_scroll:
+			_scroll.scroll_vertical = 0)
+	box.add_child(_category_selector)
 
 	# The scroll lives in a plain host box: the host takes the leftover height of the shell's column
 	# and the scroll fills the host's rect. The box came in with the upright fold's fade (R3); the fade
@@ -319,6 +344,10 @@ func _ready() -> void:
 	pages_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pages_box = pages_box
 	scroll.add_child(pages_box)
+	_no_results.text = "No matching settings for this vehicle."
+	_no_results.add_theme_color_override("font_color", UiTheme.MUTED)
+	_no_results.hide()
+	pages_box.add_child(_no_results)
 	var pages := VBoxContainer.new()
 	pages_box.add_child(pages)
 	_pages_root = pages
@@ -332,7 +361,9 @@ func _ready() -> void:
 	var aids := _page(pages, "Rider aids")
 	var legs := _page(pages, "Running gear")
 	var vehicle := _page(pages, "Vehicle")
+	var chassis := _page(pages, "Chassis")
 	var sound := _page(pages, "Sound")
+	_build_appearance(_page(pages, "Appearance"))
 	# Build all schema-driven controls (spin, option, toggle) across every page.
 	# Special controls (bank_angle, shared_pins, twin, custom_pin, crank,
 	# firing_order, compressor_map_view) are created below this block.
@@ -347,6 +378,7 @@ func _ready() -> void:
 		"Rider aids": aids,
 		"Running gear": legs,
 		"Vehicle": vehicle,
+		"Chassis": chassis,
 		"Sound": sound,
 	}
 	# Controls the panel builds by hand below, because they need wiring the schema loop cannot express (bank angle
@@ -487,9 +519,29 @@ func _ready() -> void:
 	_refresh_twin()
 
 	# Schema-created controls exist; apply remaining special-case setup.
-	# Exhaust: the rows in gas-flow order, each group under its own heading.
-	for section in [["Headers", ["header", "header_primary_mm", "collector_mm", "collector_back_mm"]], ["Catalyst", ["catalytic_converter", "catalyst_length_mm"]],
-			["Muffler", ["exhaust_outlets", "muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint"]]]:
+	# Load a complete system before adjusting individual parts.
+	var system := OptionButton.new()
+	system.add_item("Custom")
+	system.add_item("Bike preset")
+	for id in PanelSchema.EXHAUST_LIBRARY.catalog("systems"):
+		system.add_item(PanelSchema.EXHAUST_LIBRARY.catalog("systems")[id].name)
+		system.set_item_metadata(system.item_count - 1, id)
+	system.set_item_disabled(0, true)
+	system.focus_mode = Control.FOCUS_NONE
+	system.fit_to_longest_item = false
+	system.clip_text = true
+	_exhaust_system = system
+	_row(exhaust, "Load exhaust system", system)
+	system.item_selected.connect(_load_exhaust_system)
+	_exhaust_fit_note = Label.new()
+	_exhaust_fit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_exhaust_fit_note.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+	_exhaust_fit_note.add_theme_color_override("font_color", UiTheme.WARN)
+	_exhaust_fit_note.hide()
+	exhaust.get_parent().add_child(_exhaust_fit_note)
+	for section in [["Routing", ["exhaust_route", "exhaust_outlets"]], ["Headers", ["exhaust_header_model", "header", "header_primary_mm", "collector_mm", "collector_back_mm"]],
+			["Catalyst", ["catalytic_converter", "exhaust_catalyst_model", "catalyst_length_mm", "underbody_joint"]],
+			["Muffler", ["muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "db_killer", "db_killer_mm"]]]:
 		var section_title := Label.new()
 		section_title.text = section[0]
 		section_title.add_theme_color_override("font_color", HEADING)
@@ -512,19 +564,19 @@ func _ready() -> void:
 		for key in ["muffler_length_mm", "muffler_diameter_mm"]:
 			_set_quiet(_controls[key], float(_vehicle_settings.get(key, 0.0)) if own else 0.0))
 	# these rows decide which others apply, so picking one re-reads them
-	for key in ["muffler_style", "exhaust_route", "exhaust_outlets", "header", "catalytic_converter", "stroke_type", "layout"]:
+	for key in ["muffler_style", "exhaust_route", "exhaust_outlets", "header", "exhaust_header_model", "exhaust_catalyst_model", "catalytic_converter", "db_killer", "stroke_type", "layout"]:
 		_controls[key].item_selected.connect(func(_i: int) -> void: _refresh_categories())
+	for key in EXHAUST_ROWS:
+		var control: Control = _controls[key]
+		if control is SpinBox:
+			control.value_changed.connect(func(_value: float) -> void: system.select(0))
+		else:
+			control.item_selected.connect(func(_index: int) -> void:
+				system.select(0)
+				_refresh_categories())
+	# Place the loader before the parts. The schema grid is otherwise empty.
 
-	# Four-stroke rows: track valve and runner controls for visibility toggling.
-	for key in ["intake_valve_mm", "runner_length_m"]:
-		var spin: SpinBox = _controls[key]
-		_four_stroke_rows.append(air.get_child(spin.get_index() - 1)) # the label beside the control
-		_four_stroke_rows.append(spin)
-
-	var intake_note := Label.new()
-	intake_note.text = "Visual only · four-stroke fuel injection"
-	intake_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_row(air, "", intake_note)
+	_build_intake_page(air)
 
 	_controls["fuel"].select(FuelTank.KINDS.find("ron95")) # RON 95 is the default, as before the grades were added
 	_controls["lambda"].tooltip_text = PanelSchema.get_def("lambda").tooltip
@@ -534,7 +586,7 @@ func _ready() -> void:
 	refuel.custom_minimum_size = Vector2(0, CONTROL_HEIGHT)
 	_style_button(refuel)
 	refuel.pressed.connect(func() -> void: refuel_pressed.emit())
-	_row(air, "Tank", refuel)
+	_row(_controls["fuel"].get_parent(), "Tank", refuel)
 
 
 
@@ -562,6 +614,22 @@ func _ready() -> void:
 	_controls["traction_control_enabled"].tooltip_text = PanelSchema.get_def("traction_control_enabled").tooltip
 	_feature_labels["traction_control_enabled"] = _label_of(_controls["traction_control_enabled"])
 	_controls["slipper_clutch"].tooltip_text = PanelSchema.get_def("slipper_clutch").tooltip
+
+	# Keep controls for each assembly together while retaining the original controls and preset keys.
+	for section in [["Frame", ["frame_style", "engine_rise", "frame_leg_tilt"]],
+			["Swingarm and rear suspension", ["swingarm_style", "pivot_rise", "pivot_back", "rear_suspension"]],
+			["Front suspension", ["fork_model", "rake"]]]:
+		var title := Label.new()
+		title.text = section[0]
+		title.add_theme_color_override("font_color", HEADING)
+		chassis.get_parent().add_child(title)
+		var section_grid := _grid(chassis.get_parent())
+		for key in section[1]:
+			var control: Control = _controls[key]
+			var caption := _label_of(control)
+			caption.reparent(section_grid, false)
+			control.reparent(section_grid, false)
+	chassis.queue_free()
 
 	# a reset on each page: just that category goes back to the preset
 	for i in CATEGORIES.size():
@@ -658,10 +726,11 @@ const PAD_STEP_REPEAT_EVERY := 0.06 # then this often, so Bore (0.1 mm a step) i
 func _afford_scroll(scroll: ScrollContainer, plate: Color) -> void:
 	var bar := scroll.get_v_scroll_bar()
 	var track := StyleBoxFlat.new()
+	track.bg_color = UiTheme.INK_2
 	track.content_margin_left = 6
 	track.content_margin_right = 6
 	bar.add_theme_stylebox_override("scroll", track)
-	var roles := {"grabber": UiTheme.EDGE, "grabber_highlight": UiTheme.EDGE_HI, "grabber_pressed": UiTheme.HOT}
+	var roles := {"grabber": UiTheme.SCROLL_THUMB, "grabber_highlight": UiTheme.EDGE_HI, "grabber_pressed": UiTheme.HOT}
 	for role in roles:
 		var pill := StyleBoxFlat.new()
 		pill.bg_color = roles[role]
@@ -752,19 +821,14 @@ func set_pad_navigation(on: bool) -> void:
 		focused.release_focus()
 
 
-# What a pad user should land on: the tab of the page on screen, else the first visible button, else the search field.
+# What a pad user should land on: the section selector, else the first visible button or search field.
 # Nothing is focused while the panel is hidden; _on_panel_visibility_changed catches up when it is shown.
 func _grab_pad_focus() -> void:
 	if not pad_navigation or not is_inside_tree() or not visible:
 		return
 	var pick: Control = null
-	if _category >= 0 and _category < _tabs.size() and _tabs[_category].is_visible_in_tree() and not _tabs[_category].disabled:
-		pick = _tabs[_category]
-	if pick == null:
-		for tab in _tabs:
-			if tab.is_visible_in_tree() and not tab.disabled:
-				pick = tab
-				break
+	if _category_selector != null and _category_selector.is_visible_in_tree() and not _category_selector.disabled:
+		pick = _category_selector
 	if pick == null:
 		pick = _first_focusable(self)
 	if pick == null and _search != null and _search.is_visible_in_tree():
@@ -954,12 +1018,14 @@ func set_warning(text: String, key: String = "") -> void:
 	_mark_warning_tab()
 
 
-# Puts a mark on the tab that owns the offending control, and takes it off the rest.
+# Mark the section that owns the offending control.
 func _mark_warning_tab() -> void:
+	if _category_selector == null:
+		return
 	var owner_index := _category_of_key(_warning_key)
-	for i in _tabs.size():
+	for i in CATEGORIES.size():
 		var base: String = CATEGORIES[i]
-		_tabs[i].text = base + (WARNING_MARK if i == owner_index else "")
+		_category_selector.set_item_text(i, base + (WARNING_MARK if i == owner_index else ""))
 
 
 func _category_of_key(key: String) -> int:
@@ -984,59 +1050,209 @@ func _row_matches(key: String, needle: String) -> bool:
 
 
 const EXHAUST_ROWS := ["header", "header_primary_mm", "collector_mm", "collector_back_mm", "catalytic_converter", "catalyst_length_mm",
-		"exhaust_outlets", "muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint"]
+		"exhaust_outlets", "muffler_style", "db_killer", "db_killer_mm", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "exhaust_header_model", "exhaust_catalyst_model", "underbody_joint"]
 var _exhaust_titles := {} # section heading -> its rows
 var _exhaust_note: Label
+var _exhaust_system: OptionButton
+var _exhaust_fit_note: Label
+
+func show_exhaust_fit(issues: Dictionary) -> void:
+	var details := PackedStringArray()
+	for key in issues.keys().slice(0, 2):
+		details.append(str(key).replace(" -> ", " near ").replace("tyre:", ""))
+	_exhaust_fit_note.text = "" if details.is_empty() else "Possible contact · " + ", ".join(details)
+	_exhaust_fit_note.visible = not details.is_empty() and _search.text.is_empty()
+
+func _show_factory_exhaust(id: String) -> void:
+	_exhaust_system.select(1)
+	for i in range(2, _exhaust_system.item_count):
+		if _exhaust_system.get_item_metadata(i) == id:
+			_exhaust_system.select(i)
+			break
+
+
+func _exhaust_component(key: String) -> Dictionary:
+	var option: OptionButton = _controls[key]
+	return PanelSchema.EXHAUST_LIBRARY.component(key, str(option.get_item_metadata(option.selected)))
+
+
+func _load_exhaust_system(choice: int) -> void:
+	if choice == 0:
+		return
+	var values: Dictionary = _vehicle_settings
+	if choice > 1:
+		values = PanelSchema.EXHAUST_LIBRARY.system_values(str(_exhaust_system.get_item_metadata(choice)))
+		if values.is_empty():
+			_exhaust_system.select(0)
+			return
+	for key in EXHAUST_ROWS:
+		var definition := PanelSchema.get_def(key)
+		var value: Variant = values.get(definition.get("preset_key"), definition.get("default"))
+		var control: Control = _controls[key]
+		if control is SpinBox:
+			_set_quiet(control, float(value) if value != null else 0.0)
+		elif control is OptionButton:
+			control.select(definition.get("default_index", 0))
+			if value != null:
+				_select_text(control, str(value))
+		else:
+			control.select(1 if bool(value) else 0)
+	_refresh_categories()
+	_emit_changed()
+
 
 
 # False for an exhaust row that changes nothing on this engine.
+func _offers_ninja_slip_on() -> bool:
+	return _vehicle_settings.get("sport_muffler_model", "") == ExhaustLayout.NINJA_SLIP_ON \
+			and _controls["layout"].get_item_metadata(_controls["layout"].selected) == "inline" \
+			and int(_controls["cyl"].value) == 2 and _controls["exhaust_route"].selected == 0 \
+			and _controls["exhaust_outlets"].selected != 2 and _controls["catalytic_converter"].selected == 1 \
+			and _exhaust_component("exhaust_header_model").get("model", "bike") != "r1m" \
+			and _exhaust_component("exhaust_catalyst_model").get("model", "auto") != "r1m" \
+			and _controls["header"].get_item_metadata(_controls["header"].selected) == "stock"
+
+
 func _exhaust_row_applies(key: String) -> bool:
 	if _controls["stroke_type"].selected == 1:
 		return false # a two-stroke wears an expansion chamber, which has no settings
+	if key in ["muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "db_killer", "db_killer_mm"] \
+			and _controls["muffler_style"].get_item_metadata(_controls["muffler_style"].selected) == "sport" \
+			and _offers_ninja_slip_on():
+		return false
 	var bike := str(_vehicle_settings.get("vehicle_type", "motorcycle")) != "car"
+	if key in ["exhaust_header_model", "exhaust_route", "exhaust_outlets", "exhaust_catalyst_model", "underbody_joint"] and not bike:
+		return false
+	if key == "underbody_joint":
+		return _controls["exhaust_route"].selected == 1 and _controls["catalytic_converter"].selected == 1
+	if key == "exhaust_catalyst_model":
+		return _controls["catalytic_converter"].selected == 1
+	if key == "exhaust_outlets":
+		return int(_controls["cyl"].value) >= 2
 	var v: bool = _controls["layout"].get_item_text(_controls["layout"].selected) == "V"
 	var cylinders := int(_controls["cyl"].value)
 	var header := str(PanelSchema.raw("header", _controls["header"].get_item_text(_controls["header"].selected)))
-	if _controls["exhaust_route"].selected == 2 and not v and key in ["muffler_style", "muffler_length_mm", "muffler_diameter_mm",
-			"header", "collector_back_mm", "catalyst_length_mm"]:
-		return false # the borrowed box brings its own muffler, merge and catalyst station
+	var fixed_headers: bool = _exhaust_component("exhaust_header_model").get("fixed_geometry", false) and _controls["exhaust_route"].selected == 0 and _controls["exhaust_outlets"].selected != 2
+	if fixed_headers and key in ["header", "header_primary_mm", "collector_mm", "collector_back_mm"]:
+		return false
+	if key == "db_killer": # nothing to put it in without a muffler
+		return str(PanelSchema.raw("muffler_style", _controls["muffler_style"].get_item_text(_controls["muffler_style"].selected))) != "none"
+	if key == "db_killer_mm":
+		return _controls["db_killer"].selected == 1 and _exhaust_row_applies("db_killer")
 	if key == "header":
 		return bike and cylinders == 4
 	if key == "collector_mm": # a V twin with a muffler per cylinder never merges its pipes
 		return not (bike and v and cylinders == 2 and _controls["exhaust_outlets"].selected == 2)
 	if key == "catalyst_length_mm":
 		return _controls["catalytic_converter"].selected == 1
-	if key in ["muffler_length_mm", "muffler_diameter_mm"]: # the Panigale's box under the engine is one fixed shape
+	if key in ["muffler_length_mm", "muffler_diameter_mm"]:
+		if _exhaust_component("muffler_style").get("fixed_geometry", false):
+			return false
+		# the Panigale's box under the engine is one fixed shape
 		return not (bike and v and cylinders == 4 and header != "4-1" and _controls["muffler_style"].selected == 0 \
 				and _controls["exhaust_route"].selected != 0)
 	return true
+
+
+func _build_intake_page(grid: GridContainer) -> void:
+	_intake_system = OptionButton.new()
+	_intake_system.add_item("Choose a setup…")
+	_intake_system.set_item_disabled(0, true)
+	_intake_system.fit_to_longest_item = false
+	_intake_system.clip_text = true
+	_intake_system.custom_minimum_size.y = CONTROL_HEIGHT
+	var catalog: Variant = JSON.parse_string(FileAccess.get_file_as_string(INTAKE_CATALOG))
+	if catalog is Array:
+		for setup in catalog:
+			_intake_system.add_item(setup.name)
+			_intake_system.set_item_metadata(_intake_system.item_count - 1, setup.parts)
+	_row(grid, "Load intake setup", _intake_system)
+	_intake_system.item_selected.connect(_load_intake_system)
+	for section in [["Air inlet", ["intake_display", "stack_length"]],
+			["Airflow", ["throttle_bore_mm", "runner_length_m", "runner_bore_mm", "intake_valve_mm"]],
+			["Fuel", ["fuel", "lambda"]]]:
+		var title := Label.new()
+		title.text = section[0]
+		title.add_theme_color_override("font_color", HEADING)
+		grid.get_parent().add_child(title)
+		_intake_titles[title] = section[1]
+		var section_grid := _grid(grid.get_parent())
+		for key in section[1]:
+			var control: Control = _controls[key]
+			_label_of(control).reparent(section_grid)
+			control.reparent(section_grid)
+	_controls["intake_display"].item_selected.connect(func(_index: int) -> void: _refresh_intake_controls())
+
+
+func _load_intake_system(index: int) -> void:
+	var parts: Dictionary = _intake_system.get_item_metadata(index)
+	for key in INTAKE_DIMENSIONS:
+		var def := PanelSchema.get_def(key)
+		_set_quiet(_controls[key], float(parts.get(key, _vehicle_settings.get(def.preset_key, def.default))))
+	_select_text(_controls["intake_display"], parts.get("intake_display", _vehicle_settings.get("intake_display", "stock")))
+	_intake_system.select(0)
+	_refresh_intake_controls()
+	_emit_changed()
+
+
+func _intake_inlet_available(inlet: String) -> bool:
+	if inlet == "stock":
+		return true
+	var open := EngineSpec.supports_open_inlet(
+			str(_vehicle_settings.get("vehicle_type", "motorcycle")),
+			"four_stroke" if _controls["stroke_type"].selected == 0 else "two_stroke",
+			str(_vehicle_settings.get("induction", "injection")),
+			float(_controls["boost_ratio"].value),
+			bool(_vehicle_settings.get("electric_compressor", false)) or not str(_vehicle_settings.get("compressor_map_id", "")).is_empty(),
+			bool(_vehicle_settings.get("mechanical_blower", false)),
+			bool(_vehicle_settings.get("intake_stock_only", false)))
+	return open and (inlet == "velocity_stack" or
+			(inlet == "side_cleaner" and _controls["layout"].get_item_text(_controls["layout"].selected) == "V" and int(_controls["cyl"].value) == 2))
+
+
+func _intake_row_applies(key: String) -> bool:
+	if key == "intake_display":
+		return _intake_inlet_available("velocity_stack")
+	if key == "stack_length":
+		return _intake_inlet_available("velocity_stack") and _controls["intake_display"].selected == 1
+	if key == "throttle_bore_mm":
+		return _controls["stroke_type"].selected == 0 and str(_vehicle_settings.get("induction", "injection")) == "injection"
+	return _controls["stroke_type"].selected == 0
+
+
+func _refresh_intake_controls() -> void:
+	if _intake_system == null:
+		return
+	var inlet: OptionButton = _controls["intake_display"]
+	if bool(_vehicle_settings.get("intake_stock_only", false)):
+		_intake_system.tooltip_text = "This vehicle retains its factory housing because it supports other equipment. You can still adjust the airflow dimensions."
+	else:
+		_intake_system.tooltip_text = "Load a setup, then adjust individual parts below. Loading restores this vehicle’s default intake sizes."
+	for index in range(1, inlet.item_count):
+		inlet.set_item_disabled(index, not _intake_inlet_available(inlet.get_item_metadata(index)))
+	if inlet.is_item_disabled(inlet.selected):
+		inlet.select(0)
+	for index in range(1, _intake_system.item_count):
+		var parts: Dictionary = _intake_system.get_item_metadata(index)
+		_intake_system.set_item_disabled(index, not _intake_inlet_available(parts.get("intake_display", "stock")))
+	for key in ["intake_display"] + INTAKE_DIMENSIONS:
+		var show_row := _intake_row_applies(key) and (_search.text.strip_edges() == "" or _row_matches(key, _search.text.strip_edges().to_lower()))
+		_controls[key].visible = show_row
+		_label_of(_controls[key]).visible = show_row
+	for title in _intake_titles:
+		title.visible = _intake_titles[title].any(_row_applies)
 
 
 # False for a boost row this engine does not use: only a motor-driven compressor has a battery, and a blower geared to the crank has no
 # response time.
 func _row_applies(key: String) -> bool:
 	var electric := bool(_vehicle_settings.get("electric_compressor", false))
+	if key in CATEGORY_KEYS["Chassis"] and str(_vehicle_settings.get("vehicle_type", "motorcycle")) == "car":
+		return false
+	if key == "intake_display" or key in INTAKE_DIMENSIONS:
+		return _intake_row_applies(key)
 	if key in EXHAUST_ROWS and not _exhaust_row_applies(key):
 		return false
-	if key == "exhaust_outlets" or key in ["exhaust_route", "underbody_joint"]:
-		var layout_box: OptionButton = _controls["layout"]
-		var cylinders := int(_controls["cyl"].value)
-		var inline_bike: bool = layout_box.get_item_text(layout_box.selected) == "inline" and cylinders >= 2
-		var chosen: int = _controls["exhaust_outlets"].selected
-		if key == "exhaust_outlets":
-			return inline_bike or (layout_box.get_item_text(layout_box.selected) == "V" and cylinders == 2)
-		if inline_bike and (chosen == 2 or (chosen == 0 and cylinders == 6)):
-			return false # two silencers: there is no under-engine route
-	if key in ["exhaust_route", "underbody_joint"]:
-		if _controls["layout"].get_item_text(_controls["layout"].selected) == "V":
-			# of the V bikes only a four with a header per bank has an under-engine silencer (ExhaustLayout.box_silencer)
-			var header: OptionButton = _controls["header"]
-			return key == "exhaust_route" and int(_controls["cyl"].value) == 4 and _controls["muffler_style"].selected == 0 \
-					and str(PanelSchema.raw("header", header.get_item_text(header.selected))) in ["stock", "4-2-1"]
-		# only the stock, sport and short cans exist as a chamber under the engine
-		var can := PanelSchema.raw("muffler_style", _controls["muffler_style"].get_item_text(_controls["muffler_style"].selected))
-		var fits := str(can) in ["stock", "sport", "short"]
-		return fits and (key == "exhaust_route" or _controls["exhaust_route"].selected == 1)
 	if key in ["compressor_battery", "compressor_power", "compressor_charge"]:
 		return electric
 	if key == "boost_time":
@@ -1047,6 +1263,9 @@ func _row_applies(key: String) -> bool:
 
 # Hides every row that does not match the text, and jumps to the first page that has a hit.
 func _apply_search(raw: String) -> void:
+	_no_results.hide()
+	if not _header_in_scroll:
+		_scroll.scroll_vertical = 0
 	var needle := raw.strip_edges().to_lower()
 	var searching := needle != ""
 	for key in _row_labels:
@@ -1061,6 +1280,15 @@ func _apply_search(raw: String) -> void:
 	for row in _firing_rows:
 		if searching:
 			row.visible = false
+	# Appearance uses per-part rows outside the engine schema.
+	var appearance_hit := false
+	for part in _appearance_rows:
+		var row: Dictionary = _appearance_rows[part]
+		var hit := not searching or String(PART_APPEARANCE.PARTS[part]).to_lower().contains(needle) \
+				or needle in ["color", "colour", "paint", "finish", "appearance"]
+		row.label.visible = hit
+		row.host.visible = hit
+		appearance_hit = appearance_hit or hit
 	# Page furniture: the page title and its Reset button are not searchable rows.
 	for i in _pages_root.get_child_count():
 		var page: Control = _pages_root.get_child(i)
@@ -1072,12 +1300,17 @@ func _apply_search(raw: String) -> void:
 		# _refresh_* function that hides rows must be called here too, or clearing the search will leave rows showing.
 		_refresh_twin()
 		_refresh_feature_switches()
+		_exhaust_fit_note.visible = not _exhaust_fit_note.text.is_empty()
 		return
 	for i in CATEGORIES.size():
 		if _category_has_hit(i, needle):
 			if i != _category:
 				_select_category(i)
 			return
+	if appearance_hit:
+		_select_category(CATEGORIES.find("Appearance"))
+		return
+	_no_results.show()
 
 
 func _category_has_hit(index: int, needle: String) -> bool:
@@ -1097,9 +1330,6 @@ func _refresh_twin() -> void:
 	var count := int(_controls["cyl"].value)
 	for node in _firing_rows:
 		node.visible = count > 1
-	var four_stroke: bool = _controls["stroke_type"].selected == 0
-	for node in _four_stroke_rows:
-		node.visible = four_stroke
 	var inline := layout.get_item_text(layout.selected) == "inline"
 	# A single cylinder has no bank, no crank-pin arrangement and no firing order: the layout, the bank angle, the
 	# crank pins and the firing order all describe how several cylinders share one crank. For one cylinder they
@@ -1244,12 +1474,12 @@ func _populate_preset_dropdown(library: Dictionary) -> void:
 		_preset_ids.append(id)
 		_preset_button.add_item(display_name)
 	_preset_button.disabled = _preset_button.get_item_count() == 0
-	# Show the engine from the previous session, then CBR150R; the controls stay at the spec defaults
+	# Show the engine from the previous session, then the configured default; the controls stay at the spec defaults
 	# until a preset is chosen or restore_last_engine() applies the one shown.
 	if _preset_button.get_item_count() > 0:
 		var pick := _preset_ids.find(PanelPresets.last_engine())
 		if pick < 0:
-			pick = _preset_ids.find("honda_cbr150r")
+			pick = _preset_ids.find(ProjectSettings.get_setting("presets/default_bike", ""))
 		if pick < 0:
 			pick = 0
 		_preset_button.select(pick)
@@ -1369,17 +1599,21 @@ func _refresh_displacement() -> void:
 func _flush_changed() -> void:
 	_changed_pending = false
 	_refresh_displacement()
+	_refresh_intake_controls()
 	_refresh_changed_marks()
 	changed.emit()
 
 
-# Shows one category's page and presses its tab.
+# Show one category's page and synchronize the selector, including search jumps.
 func _select_category(index: int) -> void:
+	var previous := _category
 	_category = index
 	if _pages_root != null:
 		_show_section(_pages_root, index)
-	if index < _tabs.size():
-		_tabs[index].button_pressed = true
+	if _category_selector != null and index < _category_selector.item_count:
+		_category_selector.select(index)
+	if previous != index:
+		section_changed.emit()
 	if pad_navigation:
 		_wire_pad_neighbors.call_deferred()
 
@@ -1387,23 +1621,47 @@ func _select_category(index: int) -> void:
 # Forced induction shows for a bike with a compressor or a turbo; Rider aids for a bike with a quickshifter, launch control or a
 # slipper clutch. Other bikes do not see an empty page.
 func _refresh_categories() -> void:
-	if _tabs.size() < CATEGORIES.size():
+	if _category_selector == null or _category_selector.item_count < CATEGORIES.size():
 		return
+	_refresh_intake_controls()
 	var boosted := float(_vehicle_settings.get("max_boost_ratio", 1.0)) > 1.0 or bool(_vehicle_settings.get("electric_compressor", false)) or str(_vehicle_settings.get("compressor_map_id", "")) != ""
-	_tabs[5].visible = boosted
+	_category_selector.set_item_disabled(5, not boosted)
+	var chassis_index := CATEGORIES.find("Chassis")
+	var car := str(_vehicle_settings.get("vehicle_type", "motorcycle")) == "car"
+	_category_selector.set_item_disabled(chassis_index, car)
+	if car and _category == chassis_index:
+		_select_category(CATEGORIES.find("Vehicle"))
 	for key in ["compressor_battery", "compressor_power", "compressor_charge", "boost_time"] + EXHAUST_ROWS:
 		if _search.text.strip_edges() == "" or not _row_applies(key): # a search has its own rows showing
 			_controls[key].visible = _row_applies(key)
 			_label_of(_controls[key]).visible = _row_applies(key)
+	var muffler_options: OptionButton = _controls["muffler_style"]
+	for index in muffler_options.item_count:
+		if muffler_options.get_item_metadata(index) == "sport":
+			muffler_options.set_item_text(index, PanelSchema.NINJA_SLIP_ON_LABEL if _offers_ninja_slip_on() \
+					else PanelSchema.display("muffler_style", "sport"))
+			break
 	# the Panigale's box is for bikes that are not a V; the Panigale carries it as "Under the engine"
 	var layout_box: OptionButton = _controls["layout"]
 	(_controls["exhaust_route"] as OptionButton).set_item_disabled(2, layout_box.get_item_text(layout_box.selected) == "V")
+	# a V twin with a pipe and silencer per cylinder has no room for them under the engine
+	(_controls["exhaust_route"] as OptionButton).set_item_disabled(1, layout_box.get_item_text(layout_box.selected) == "V" \
+			and int(_controls["cyl"].value) == 2 and _controls["exhaust_outlets"].selected == 2)
+	if (_controls["exhaust_route"] as OptionButton).is_item_disabled(_controls["exhaust_route"].selected):
+		_controls["exhaust_route"].select(0) # a saved build may still hold the greyed-out choice
 	for title in _exhaust_titles:
 		title.visible = _exhaust_titles[title].any(_row_applies)
-	_exhaust_note.text = "A two-stroke's expansion chamber has no settings yet." if _controls["stroke_type"].selected == 1 \
-			else "A size left at 0 uses the standard value."
-	_tabs[6].visible = true # every bike can use the aids; the factory fit only sets the default
-	if not _tabs[_category].visible:
+	_exhaust_system.visible = _controls["stroke_type"].selected != 1 and str(_vehicle_settings.get("vehicle_type", "motorcycle")) != "car"
+	_label_of(_exhaust_system).visible = _exhaust_system.visible
+	if _controls["stroke_type"].selected == 1:
+		_exhaust_note.text = "This two-stroke uses tuned expansion chambers."
+	else:
+		var stock_modules: bool = _exhaust_component("exhaust_header_model").get("single_side", false) or _exhaust_component("exhaust_catalyst_model").get("single_side", false)
+		var custom_route: bool = _controls["exhaust_route"].selected != 0 or _controls["exhaust_outlets"].selected == 2
+		_exhaust_note.text = "This routing uses the bike’s headers and catalyst. You can still swap the muffler." if stock_modules and custom_route \
+				else "A size of 0 uses the selected part’s standard size. Underbelly fit depends on space ahead of the rear tyre."
+	_category_selector.set_item_disabled(6, false) # every bike can use the aids
+	if _category == 5 and not boosted:
 		_select_category(0)
 	if pad_navigation:
 		_wire_pad_neighbors.call_deferred() # rows came and went: refresh the SpinBox left/right neighbours
@@ -1448,7 +1706,7 @@ func _refresh_changed_marks() -> void:
 
 # What each control holds, and the preset-set values that are not on screen.
 func _snapshot() -> Dictionary:
-	var snap := {"controls": {}, "vars": {}}
+	var snap := {"controls": {"appearance": appearance.duplicate(true), "appearance_variant": appearance_variant}, "vars": {}}
 	for key in _controls:
 		var c = _controls[key]
 		if c is SpinBox:
@@ -1464,6 +1722,12 @@ func _snapshot() -> Dictionary:
 # Puts back everything in the snapshot except the skipped controls, without firing their change signals.
 func _restore(snap: Dictionary, skip: Array, restore_vars: bool) -> void:
 	for key in snap.controls:
+		if key == "appearance_variant":
+			select_appearance_variant(snap.controls[key])
+			continue
+		if key == "appearance":
+			set_appearance(snap.controls[key])
+			continue
 		if key in skip:
 			continue
 		var c = _controls[key]
@@ -1492,12 +1756,157 @@ func screen_rect() -> Rect2:
 
 # Resets one category to the preset: the whole preset is applied, then every other category is put back as it was.
 func _reset_category(index: int) -> void:
+	if CATEGORIES[index] == "Appearance":
+		select_appearance_variant(str(_factory_colors.get("default", "")))
+		set_appearance({})
+		appearance_changed.emit()
+		return
 	var keys: Array = CATEGORY_KEYS[CATEGORIES[index]]
 	var snap := _snapshot()
 	_on_preset_selected(_preset_button.selected)
 	_restore(snap, keys, index != 0) # the Engine page owns the preset's firing and bank values; the others keep theirs
 	_refresh_feature_switches()
 	_emit_changed()
+
+
+func _build_appearance(grid: GridContainer) -> void:
+	_factory_picker = OptionButton.new()
+	_factory_picker.fit_to_longest_item = false
+	_factory_picker.clip_text = true
+	_factory_picker.custom_minimum_size.y = CONTROL_HEIGHT
+	_factory_picker.tooltip_text = "Load a documented factory color scheme"
+	_row(grid, "Factory colors", _factory_picker)
+	_factory_picker.item_selected.connect(func(index: int) -> void:
+		select_appearance_variant(str(_factory_picker.get_item_metadata(index)))
+		set_appearance({})
+		appearance_changed.emit())
+	for part in PART_APPEARANCE.PARTS:
+		var group := HBoxContainer.new()
+		group.add_theme_constant_override("separation", UiTheme.SP_2)
+		var picker := ColorPickerButton.new()
+		picker.edit_alpha = false
+		picker.color = Color.WHITE
+		picker.custom_minimum_size = Vector2(48, CONTROL_HEIGHT)
+		picker.tooltip_text = "Choose a custom color"
+		group.add_child(picker)
+		var finish := OptionButton.new()
+		finish.fit_to_longest_item = false
+		finish.clip_text = true
+		finish.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		finish.custom_minimum_size = Vector2(96, CONTROL_HEIGHT)
+		finish.tooltip_text = "Factory material or a custom surface finish"
+		for id in PART_APPEARANCE.FINISHES:
+			finish.add_item(PART_APPEARANCE.FINISHES[id][0])
+			finish.set_item_metadata(finish.item_count - 1, id)
+		group.add_child(finish)
+		var reset := Button.new()
+		reset.text = "Reset"
+		reset.custom_minimum_size = Vector2(52, CONTROL_HEIGHT)
+		reset.tooltip_text = "Restore this part's factory color and finish"
+		reset.disabled = true
+		group.add_child(reset)
+		var label := _row(grid, PART_APPEARANCE.PARTS[part], group)
+		_appearance_rows[part] = {"picker": picker, "finish": finish, "reset": reset, "label": label, "host": group}
+		picker.color_changed.connect(func(color: Color) -> void: _change_appearance(part, "color", color))
+		finish.item_selected.connect(func(i: int) -> void: _change_appearance(part, "finish", finish.get_item_metadata(i)))
+		reset.pressed.connect(func() -> void:
+			appearance.erase(part)
+			_sync_appearance_row(part)
+			appearance_changed.emit())
+
+
+func _change_appearance(part: String, key: String, value: Variant) -> void:
+	var settings: Dictionary = appearance.get(part, {})
+	if key == "finish" and value == "factory":
+		settings.erase(key)
+	else:
+		settings[key] = value
+	if settings.is_empty():
+		appearance.erase(part)
+	else:
+		appearance[part] = settings
+	_sync_appearance_row(part)
+	appearance_changed.emit()
+
+
+func load_factory_colors(vehicle_id: String) -> void:
+	_factory_colors = PART_APPEARANCE.factory_colors(vehicle_id)
+	appearance_variant = ""
+	_factory_picker.clear()
+	var schemes: Dictionary = _factory_colors.get("variants", {})
+	for id in schemes:
+		_factory_picker.add_item(schemes[id].name)
+		_factory_picker.set_item_metadata(_factory_picker.item_count - 1, id)
+	if schemes.is_empty():
+		_factory_picker.add_item("Original model colors")
+		_factory_picker.set_item_metadata(0, "")
+	_factory_picker.disabled = schemes.is_empty()
+	select_appearance_variant(str(_factory_colors.get("default", "")))
+
+
+func select_appearance_variant(id: String) -> void:
+	for index in _factory_picker.item_count:
+		if _factory_picker.get_item_metadata(index) == id:
+			_factory_picker.select(index)
+			appearance_variant = id
+			for part in _appearance_rows:
+				_sync_appearance_row(part)
+			return
+
+
+func _factory_settings() -> Dictionary:
+	var variants: Dictionary = _factory_colors.get("variants", {})
+	return variants.get(appearance_variant, {}).get("parts", {})
+
+
+func applied_appearance() -> Dictionary:
+	var result := _factory_settings().duplicate(true)
+	for part in appearance:
+		var settings: Dictionary = result.get(part, {})
+		result[part] = settings.merged(appearance[part], true)
+		if appearance[part].has("color"):
+			result[part].erase("accents")
+	return result
+
+
+func set_appearance(values: Dictionary) -> void:
+	appearance.clear()
+	for part in PART_APPEARANCE.PARTS:
+		var candidate: Variant = values.get(part, {})
+		if candidate is Dictionary:
+			var settings := {}
+			var color: Variant = candidate.get("color")
+			if color is Color:
+				settings["color"] = color
+			var finish := str(candidate.get("finish", "factory"))
+			if finish != "factory" and PART_APPEARANCE.FINISHES.has(finish):
+				settings["finish"] = finish
+			if not settings.is_empty():
+				appearance[part] = settings
+		_sync_appearance_row(part)
+
+
+func _sync_appearance_row(part: String) -> void:
+	var row: Dictionary = _appearance_rows[part]
+	var settings: Dictionary = appearance.get(part, {})
+	var finish := str(settings.get("finish", "factory"))
+	row.finish.select(PART_APPEARANCE.FINISHES.keys().find(finish))
+	var available := _appearance_samples.has(part)
+	row.picker.disabled = not available
+	row.finish.disabled = not available
+	var factory: Color = _factory_settings().get(part, {}).get("color", _appearance_samples.get(part, UiTheme.INK_3))
+	factory.a = 1.0
+	var swatch: Color = PART_APPEARANCE.FINISHES[finish][3] if finish in ["polished","brushed"] else factory
+	row.picker.color = settings.get("color", swatch)
+	row.picker.tooltip_text = "Custom color" if settings.has("color") else "Choose a color. This part currently uses its finish color."
+	row.reset.disabled = settings.is_empty()
+
+func set_appearance_samples(samples: Dictionary) -> void:
+	if _appearance_samples == samples:
+		return
+	_appearance_samples = samples
+	for part in _appearance_rows:
+		_sync_appearance_row(part)
 
 
 # One section: a column that holds its own grid. The first one is shown; the dropdown switches the others in.
@@ -1584,7 +1993,8 @@ func _toggle(grid: GridContainer, label: String) -> ToggleSwitch:
 func _option(grid: GridContainer, label: String, items: Array, key := "") -> OptionButton:
 	var o := OptionButton.new()
 	for item in items:
-		o.add_item(PanelSchema.display(key, str(item))) # F33: player words on screen; the stored value stays the enum
+		o.add_item(PanelSchema.display(key, str(item)))
+		o.set_item_metadata(o.item_count - 1, str(item))
 	o.custom_minimum_size.y = CONTROL_HEIGHT
 	o.item_selected.connect(func(_i: int) -> void: _emit_changed())
 	_row(grid, label, o)
@@ -1606,6 +2016,7 @@ func _button(text: String, parent: Control) -> Button:
 # The Parts drawer: what of the bike is drawn. Choices stay across engine changes, not across restarts.
 func _build_parts_drawer(views: HBoxContainer, box: VBoxContainer) -> void:
 	var toggle := _drawer_button("Parts", true)
+	parts_toggle = toggle
 	toggle.tooltip_text = "Show or hide parts of the bike"
 	views.add_child(toggle)
 	var drawer := VBoxContainer.new()
@@ -1682,7 +2093,7 @@ func _set_quiet(box: SpinBox, value: float) -> void:
 func _select_text(option, text: String) -> void:
 	for i in option.item_count:
 		# F33: presets speak the stored value; an option may show a player word instead. Match both.
-		if option.get_item_text(i) == text or PanelSchema.raw_of_display(option.get_item_text(i)) == text:
+		if option.get_item_metadata(i) == text or option.get_item_text(i) == text or PanelSchema.raw_of_display(option.get_item_text(i)) == text:
 			option.select(i)
 
 

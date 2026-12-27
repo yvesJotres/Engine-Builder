@@ -1,0 +1,53 @@
+{
+  "default": "krt",
+  "variants": {
+    "krt": {
+      "name": "Lime Green / Ebony",
+      "source": "https://mediaindonesia.com/otomotif/328744/kawasaki-zx-25r-4-silinder-diluncurkan",
+      "parts": {
+        "body": {
+          "color": "#66a82d",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#1b1c20"
+          }
+        },
+        "wheels": {
+          "color": "#21232a"
+        }
+      }
+    },
+    "blue": {
+      "name": "Candy Plasma Blue / Metallic Spark Black",
+      "source": "https://mediaindonesia.com/otomotif/328744/kawasaki-zx-25r-4-silinder-diluncurkan",
+      "parts": {
+        "body": {
+          "color": "#205aa2",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#1b1c20"
+          }
+        },
+        "wheels": {
+          "color": "#191b20"
+        }
+      }
+    },
+    "white": {
+      "name": "Metallic Spark Black / Pearl Flat Stardust White",
+      "source": "https://mediaindonesia.com/otomotif/328744/kawasaki-zx-25r-4-silinder-diluncurkan",
+      "parts": {
+        "body": {
+          "color": "#292b31",
+          "finish": "gloss",
+          "accents": {
+            "tail": "#e9e8e4"
+          }
+        },
+        "wheels": {
+          "color": "#1b1c20"
+        }
+      }
+    }
+  }
+}

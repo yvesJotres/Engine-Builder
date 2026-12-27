@@ -9,7 +9,7 @@ extends SceneTree
 # - valve count is parametric from EngineSpec.valves_per_cylinder
 # - the drawing rides the envelope: program - drawn <= undercut, drawn <= program
 
-const GENERIC := ["honda_cbr1000rrr_sp", "honda_cbr250rr_2020", "kawasaki_ninja_300", "amg_m276_v6"]
+const GENERIC := ["honda_cbr1000rrr_sp", "honda_cbr250rr_2020", "kawasaki_ninja_300", "amg_m276_v6", "yamaha_yzf_r1m"]
 const TOL := 0.0003 # scene units, 0.03 mm
 
 var failures := 0
@@ -134,6 +134,8 @@ func _run(id: String, vpc: int) -> void:
 			var side := float(finger.side) if is_finger else 0.0
 			var profile: Dictionary = model._cam_profiles[Vector2(int(v.intake), side)]
 			var undercut: float = profile.undercut if profile.has("undercut") else 0.0
+			if is_finger and model._hw().get("pivot_cam", 0.0) > 0.0: # measured at the cam; the rocker multiplies it on its way to the valve
+				undercut *= maxf(float(model._hw().pivot_valve) / float(model._hw().pivot_cam), 1.0)
 			check(drawn <= program + TOL, label + ": drawn lift never past program (@%d drawn=%.4f prog=%.4f)" % [angle, drawn, program])
 			check(drawn >= program - undercut - TOL, label + ": drawn lift rides the envelope (@%d drawn=%.4f prog=%.4f undercut=%.4f)" % [angle, drawn, program, undercut])
 	model.update_crank(0)

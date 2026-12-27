@@ -1,0 +1,10 @@
+# Local Blender MCP bridge for the R6 exhaust work.
+# The Blender add-on runs a socket server on localhost:9876; this stdio MCP client bridges it.
+- insert:
+    - id: engine-builder-blender-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: blender
+        transport: stdio
+        command: 'C:/Users/Yves Caesario/AppData/Roaming/Python/Python312/Scripts/mcp-for-blender.exe'
+        failOnStartupError: true

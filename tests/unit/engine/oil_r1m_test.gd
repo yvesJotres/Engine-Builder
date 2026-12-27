@@ -45,6 +45,7 @@ func _init() -> void:
 			moving.append(turning)
 	moving.append_array(model._pistons)
 	moving.append_array(model._rods)
+	moving.append_array(model._cams.map(func(c: Dictionary) -> Node3D: return c.node)) # the cam feeds end in the caps, not the shafts
 	for node: Node3D in moving:
 		if node == null:
 			continue

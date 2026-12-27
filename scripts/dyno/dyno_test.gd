@@ -284,7 +284,12 @@ func _tick(dt: float, sim: EngineSim, spec: EngineSpec, lambda: float, ignition:
 	_sent_throttle = throttle
 	_sent_clutch = clutch_pull
 	sim.clutch_pull = clutch_pull
+	# Traction control reads tyre slip on the rollers and closes the throttle, so the pull would measure it and not the engine.
+	# It is off for this step only: however the test ends, the rider's switch is never left changed.
+	var rider_tc := spec.traction_control_enabled
+	spec.traction_control_enabled = false
 	sim.step(dt, spec, throttle, true, _starter, clutch_held, false, lambda)
+	spec.traction_control_enabled = rider_tc
 	rpm_now = sim.rpm
 	_oil_c = sim.oil_c
 	_coolant_c = sim.coolant_c

@@ -13,11 +13,15 @@ extends RefCounted
 # sit around 0.5-0.75 or they read as chalk.
 
 const PALETTE := {
-	"steel": {"colour": Color(0.45, 0.45, 0.48), "roughness": 0.40, "metallic": 0.65},
-	"alu": {"colour": Color(0.70, 0.70, 0.72), "roughness": 0.30, "metallic": 0.55},
+	"bearing_race": {"colour": Color(0.34, 0.36, 0.40), "roughness": 0.27, "metallic": 0.91},
+	"sprocket": {"colour": Color(0.12, 0.13, 0.15), "roughness": 0.35, "metallic": 0.73},
+	"cable_jacket": {"colour": Color(0.095, 0.10, 0.11), "roughness": 0.54, "metallic": 0.0},
+	"clutch_reservoir": {"colour": Color(0.84, 0.78, 0.55), "roughness": 0.35, "metallic": 0.0},
+	"steel": {"colour": Color(0.45, 0.45, 0.48), "roughness": 0.40, "metallic": 0.92},
+	"alu": {"colour": Color(0.70, 0.70, 0.72), "roughness": 0.30, "metallic": 0.88},
 	"chrome": {"colour": Color(0.92, 0.92, 0.95), "roughness": 0.15, "metallic": 0.95, "clearcoat": 1.0, "clearcoat_roughness": 0.05},
-	"cast": {"colour": Color(0.52, 0.52, 0.55), "roughness": 0.62, "metallic": 0.35},
-	"titanium": {"colour": Color(0.48, 0.50, 0.52), "roughness": 0.35, "metallic": 0.60},
+	"cast": {"colour": Color(0.52, 0.52, 0.55), "roughness": 0.62, "metallic": 0.77},
+	"titanium": {"colour": Color(0.48, 0.50, 0.52), "roughness": 0.35, "metallic": 0.89},
 	"dark": {"colour": Color(0.15, 0.15, 0.17), "roughness": 0.60, "metallic": 0.20},
 	"black": {"colour": Color(0.08, 0.09, 0.11), "roughness": 0.55, "metallic": 0.0},
 	"tyre": {"colour": Color(0.14, 0.14, 0.15), "roughness": 0.80, "metallic": 0.0}, # dark grey, so the tread keeps its shape under light
@@ -49,6 +53,19 @@ static func named(material_name: String) -> StandardMaterial3D:
 	var entry: Dictionary = PALETTE[material_name]
 	var metallic: float = float(entry["metallic"]) if entry.has("metallic") else 0.0
 	var material := custom(entry["colour"], float(entry["roughness"]), metallic)
+	const Wear := preload("res://scripts/model/wear.gd")
+	match material_name:
+		"tyre", "rubber", "rubber_grip", "cable_jacket":
+			Wear.apply(material, "rubber")
+		"cast":
+			Wear.apply(material, "cast")
+		"chrome", "bearing_race":
+			Wear.apply(material, "polished")
+		"dark":
+			Wear.apply(material, "steel")
+		_:
+			if metallic >= 0.35:
+				Wear.apply(material, "steel")
 	if entry.has("clearcoat"):
 		material.clearcoat_enabled = true
 		material.clearcoat = float(entry["clearcoat"])
@@ -56,6 +73,16 @@ static func named(material_name: String) -> StandardMaterial3D:
 	material.resource_name = material_name
 	_cache[material_name] = material
 	return material
+
+
+# Restrict the lathe finish to the friction ring. Other wheel hardware
+# continues to share the original steel, including the ABS pickup ring.
+static func brake_track(base: Material) -> ShaderMaterial:
+	var track := ShaderMaterial.new()
+	track.shader = preload("res://scripts/model/bike/parts/brake_track.gdshader")
+	if base is StandardMaterial3D:
+		track.set_shader_parameter("steel",base.albedo_color)
+	return track
 
 
 # A fresh material for a part that has to differ from the palette: the exhaust's per-pipe glow, a tinted light, a dev

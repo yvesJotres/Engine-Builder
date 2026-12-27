@@ -8,20 +8,43 @@ const BAR := 0.20 # 20 mm wide
 const PLATE := 0.06 # 6 mm thick
 const FACE := PLATE * 0.5 + 0.01 # a bar lying on a plate's face
 const SENSOR_OUT := 0.31 # boss to the sensor's cable end
-const TO_FOOTREST := ["kawasaki_h2r", "yamaha_mt07"] # the stay runs to the footrest plate, not up to the subframe
-const MID_MOUNT := ["kawasaki_h2r", "kawasaki_ninja_300"] # a second rubber mount at the swingarm pivot
 
 
 static func attach(exhaust: Exhaust, layout: ExhaustLayout, bike: Node3D, bike_id := "") -> void:
 	var steel: Material = Exhaust._metal(Color(0.30, 0.31, 0.33), 0.5, 0.6)
 	var rubber: Material = Exhaust._metal(Color(0.12, 0.12, 0.13), 0.9, 0.0)
 	_sensor_lead(exhaust, bike, rubber)
+	if layout.r1_factory_mounts:
+		return # its brackets are part of ExhaustR1MModel
+	if layout.r1_box:
+		for side in [-1, 1]:
+			var lug := ExhaustR1M.at(layout.r1_box_origin, side * 136.6, -231, -130)
+			var frame_at := nearest(exhaust, bike, ["PivotPlate%d" % side, "FrameSpar%d" % side, "FrameArm0_%d" % side], lug)
+			if frame_at.is_finite():
+				_rubber_bar(exhaust, lug, frame_at, steel, rubber, "CatalystStay%d" % side)
+	for pipe in layout.pipes:
+		if pipe.style == "r1m":
+			var axis := pipe.pts[0].direction_to(pipe.pts[-1])
+			var motion := Quaternion(ExhaustR1M.can_inlet().direction_to(ExhaustR1M.can_end()), axis)
+			var lug := pipe.pts[0] + motion * (ExhaustR1M.at(Vector3.ZERO, -197.5, -596, 42) - ExhaustR1M.can_inlet())
+			_hang(exhaust, lug, bike, bike_id, steel, "R1MMuffler")
 	if layout.black:
 		_sportster_rail(exhaust, layout, bike, steel)
 		return
 	for child in exhaust.get_children():
 		if str(child.name).begins_with("MufflerHanger"):
 			_hang(exhaust, child.position + Vector3(0.0, Exhaust.LUG_RISE, 0.0), bike, bike_id, steel, child.name)
+	if layout.r6:
+		# The two locating dampers (4FM-24181) sit in the R6 cat box; the frame-side rails are the nearest support.
+		# The arm length and exact frame attachment are ESTIMATE: no 2017 R6 frame-bracket drawing was found.
+		for child in exhaust.get_children():
+			if not str(child.name).begins_with("R6BoxMount"):
+				continue
+			var lug: Vector3 = (child as Node3D).position
+			var frame_at := nearest(exhaust, bike, ["FrameSpar-1", "FrameSpar1", "FrameArm0_-1", "FrameArm0_1"], lug)
+			if frame_at.is_finite():
+				_bar(exhaust, lug, frame_at, steel, str(child.name) + "Arm")
+				exhaust._add_mesh(Exhaust._drum(0.07, 0.12), steel, str(child.name) + "Bolt", frame_at, Vector3.RIGHT)
 	for pipe in layout.pipes:
 		if pipe.kind == "muffler" and not pipe.box.is_empty() and pipe.pts.size() > 2:
 			_box_brackets(exhaust, layout.pipes.filter(func(part): return not part.box.is_empty()), bike, steel)
@@ -39,7 +62,7 @@ static func attach(exhaust: Exhaust, layout: ExhaustLayout, bike: Node3D, bike_i
 		chamber.append(pipe)
 	if not chamber.is_empty():
 		_pivot_bracket(exhaust, chamber, bike, steel, rubber, "ChamberBracket")
-	if bike_id in MID_MOUNT:
+	if Presets.oe_parts(bike_id).get("mid_pipe_mount", false):
 		_pivot_bracket(exhaust, layout.pipes.filter(func(pipe): return pipe.kind in ["collector", "mid"]), bike, steel, rubber, "MidPipeMount")
 
 
@@ -50,7 +73,7 @@ static func _hang(exhaust: Exhaust, lug: Vector3, bike: Node3D, bike_id: String,
 		_bar(exhaust, lug, plate, steel, label + "Strap") # none is drawn where the lug already lies on the plate
 		exhaust._add_mesh(Exhaust._drum(0.06, 0.24), steel, label + "Bolt", lug, Vector3.RIGHT)
 		return
-	if bike_id in TO_FOOTREST:
+	if Presets.oe_parts(bike_id).get("muffler_stay") == "footrest":
 		# on the plate's outer face, over the heel guard
 		var foot := nearest(exhaust, bike, ["RearsetHanger%d" % side], lug) + Vector3(side * FACE, 0.0, 0.0)
 		_bar(exhaust, lug, foot, steel, label + "Stay")
@@ -124,22 +147,24 @@ static func _pivot_bracket(exhaust: Exhaust, parts: Array, bike: Node3D, steel: 
 
 # The sensor's lead ends in a connector clipped to the frame.
 static func _sensor_lead(exhaust: Exhaust, bike: Node3D, rubber: Material) -> void:
-	var boss := exhaust.get_node_or_null("LambdaBoss") as Node3D
-	if boss == null:
-		return
-	var out := boss.basis.y.normalized()
-	var from := boss.position + out * SENSOR_OUT
-	var side := 1 if from.x > 0.0 else -1
-	var clip := nearest(exhaust, bike, ["PivotPlate%d" % side, "FrameDownTube%d" % side], from)
-	if not clip.is_finite():
-		return
-	var path := PackedVector3Array()
-	for k in 17:
-		path.append(from.bezier_interpolate(from + out * 0.35, clip + out * 0.35, clip + out * 0.08, k / 16.0))
-	exhaust._add_tube(path, 0.02, rubber, "SensorLead")
-	var plug := BoxMesh.new()
-	plug.size = Vector3(0.14, 0.16, 0.24)
-	exhaust._add_mesh(plug, rubber, "SensorConnector", clip + out * 0.05)
+	for sensor_name in ["LambdaBoss", "LambdaBoss2"]:
+		var boss := exhaust.get_node_or_null(sensor_name) as Node3D
+		if boss == null:
+			continue
+		var suffix := "" if sensor_name == "LambdaBoss" else "2"
+		var out := boss.basis.y.normalized()
+		var from := boss.position + out * SENSOR_OUT
+		var side := 1 if from.x > 0.0 else -1
+		var clip := nearest(exhaust, bike, ["PivotPlate%d" % side, "FrameDownTube%d" % side], from)
+		if not clip.is_finite():
+			continue
+		var path := PackedVector3Array()
+		for k in 17:
+			path.append(from.bezier_interpolate(from + out * 0.35, clip + out * 0.35, clip + out * 0.08, k / 16.0))
+		exhaust._add_tube(path, 0.02, rubber, "SensorLead" + suffix)
+		var plug := BoxMesh.new()
+		plug.size = Vector3(0.14, 0.16, 0.24)
+		exhaust._add_mesh(plug, rubber, "SensorConnector" + suffix, clip + out * 0.05)
 
 
 static func _rubber_bar(exhaust: Exhaust, from: Vector3, to: Vector3, steel: Material, rubber: Material, label: String) -> void:

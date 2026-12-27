@@ -222,6 +222,7 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 	_head = BikeForks.steer_point(host, -0.24)
 	var alu: bool = type.color == ALU
 	_paint = Materials.custom(color, 0.42 if alu else 0.35, 0.45 if alu else 0.15)
+	preload("res://scripts/model/wear.gd").apply(_paint, "steel" if alu else "paint")
 	_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# above the covers an engine is about three quarters as wide; never inside the tank, though
 	var thick_half: float = type.get("thick", 0.24) * 0.5
@@ -231,7 +232,7 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 	# hug the engine, never wider than the covers' share
 	var covers := maxf(width * 0.8, 1.35)
 	_waist = clampf(above + clear, 1.2, covers) if above > 0.0 else covers
-	_rear = minf(type.rear, _waist) if type.has("rear") and host.seat_id == "yamaha_yzf_r1m" else _waist # another engine is wider there
+	_rear = minf(type.rear, _waist) if type.has("rear") and Presets.oe_parts(host.seat_id).get("narrow_tail_frame", false) else _waist # another engine is wider there
 	var shoulder := lerpf(pivot_half + SHOULDER_OUT, _rear, SHOULDER_SHARE)
 	_shoulder = shoulder
 	var leg_top := LEG_RISE + (0.5 if host._running_gear.rear_suspension == "twin_shock" else 0.0)

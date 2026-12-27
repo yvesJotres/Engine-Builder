@@ -5,13 +5,6 @@ extends RefCounted
 
 const Ignition := preload("res://scripts/model/engine/ignition_hardware.gd")
 
-# Coil types other than a stick coil on each plug: lead coils, each listing the cylinders it fires.
-const LEAD_COILS := {
-	"honda_cbr150r": [[0]], "honda_cbr150r_k45r": [[0]], "kawasaki_ninja_150rr": [[0]], "honda_trx520": [[0]],
-	"honda_cbr250rr": [[0], [1]], "honda_cbr250rr_2020": [[0], [1]], "honda_cbr250rr_sp_qs": [[0], [1]],
-	"honda_cbr250rr_mc14": [[0, 3], [1, 2]], "harley_sportster_883": [[0, 1]], "yamaha_rd350": [[0], [1]],
-}
-const ECU_PRESETS := ["kawasaki_zx25r", "kawasaki_zx25r_se"] # the only ECU with a sourced mounting place
 const ECU_SIZE := Vector3(1.3, 0.3, 0.7) # estimate from a photo of the unit in a hand
 const STICK_HEAD := 0.19 # coil head above the cover, estimate
 const COIL_RISE := 0.25 # lead coil centre above the cover or two-stroke head, estimate
@@ -19,16 +12,17 @@ const LEAD_R := 0.035 # 7 mm high tension lead
 
 
 static func stick_coil(m: Node3D, index: int, at_plug: Node3D, bore: float, black: Material) -> void:
-	var deck := at_plug.position.y - at_plug.basis.y.y * 0.19 + 0.01
+	var deck := at_plug.position.y - at_plug.basis.y.y * 0.19 + 0.01 - Ignition.plug_offset(m).y
 	var top: float = Ignition.cover_top(m, deck, m._head_height(bore)) - at_plug.position.y
 	var coil := Node3D.new()
 	coil.name = "StickCoil%d" % index
 	at_plug.add_child(coil)
 	var r := Ignition.well_radius(bore)
+	var flange := 0.18 if Ignition.HeadR1M.fits(m) else r * 1.3 # the R1M cover's plug holes are 33 mm across
 	# rubber boot over the insulator, the slim body up the well, the sealing flange, then the head on the cover
 	Ignition._turned(coil, "Boot", [[0.048, 0.25], [0.072, 0.25], [0.066, 0.31], [r * 0.82, 0.50], [r * 0.82, 0.54], [0.048, 0.54]], black)
 	Ignition._turned(coil, "Body", [[0.0, 0.54], [r * 0.72, 0.54], [r * 0.72, top], [0.0, top]], black)
-	Ignition._turned(coil, "Flange", [[0.0, top], [r * 1.3, top], [r * 1.3, top + 0.03], [0.0, top + 0.03]], black)
+	Ignition._turned(coil, "Flange", [[0.0, top], [flange, top], [flange, top + 0.03], [0.0, top + 0.03]], black)
 	var head_top := top + STICK_HEAD
 	m._add_box(coil, Vector3(r * 1.7, STICK_HEAD - 0.03, r * 2.0), Vector3(0, head_top - (STICK_HEAD - 0.03) * 0.5, 0), black).name = "Head"
 	var inward := 1.0 if m._banks[index].rotation.x < -0.01 else -1.0
@@ -42,7 +36,7 @@ static func lead_coil(m: Node3D, root: Node3D, k: int, cylinders: Array, plugs: 
 	var iron: Material = m._mat(Color(0.30, 0.31, 0.33), 0.5)
 	var mid := Vector3.ZERO
 	var caps: Array[Vector3] = []
-	var side: bool = m._preset_id in Ignition.SIDE_PLUG
+	var side: bool = m._oe_parts.get("angled_spark_plug", false)
 	for c in cylinders:
 		var at_plug := plugs[c]
 		var bank := at_plug.get_parent() as Node3D
@@ -74,7 +68,7 @@ static func lead_coil(m: Node3D, root: Node3D, k: int, cylinders: Array, plugs: 
 		var head_h: float = m._head_height(bore)
 		var height: float = (deck + head_h if spec.stroke_type == "two_stroke" else Ignition.cover_top(m, deck, head_h)) + COIL_RISE
 		# above the engine, under the tank; two coils sit side by side
-		var shift: float = (k - (LEAD_COILS[m._preset_id].size() - 1) * 0.5) * 0.48
+		var shift: float = (k - (m._oe_parts["lead_coils"].size() - 1) * 0.5) * 0.48
 		var over: Vector3 = bank.transform * Vector3(0, height, 0)
 		var forward := 0.28 if spec.stroke_type == "two_stroke" else 0.0
 		at = Vector3(mid.x + shift, over.y, over.z + forward)

@@ -16,19 +16,20 @@ const PHYSICS_RATES := [1200, 2400, 3600, 7200, 10800, 14400, 28800] # physics s
 const MIN_CUSTOM_PHYSICS_RATE := 1
 const MAX_CUSTOM_PHYSICS_RATE := 1000000
 const DEFAULT_CUSTOM_PHYSICS_RATE := 2400
-signal blur_toggled(on: bool) # frame blend motion blur, off by default
+signal blur_toggled(on: bool) # motion vector blur, off by default
 signal sound_toggled(on: bool) # the engine sound, on or off
 signal volume_changed(db: float) # one level for every engine
 const VOLUME_MIN_DB := -20.0
 const VOLUME_MAX_DB := 30.0
 signal fps_toggled(on: bool) # the frame-rate strip, off by default
 signal fps_cap_changed(index: int) # 0 = 60 fps, 1 = unlimited
-const FPS_CAPS := [60, 0] # frames a second: the panel's own rate, or no cap at all
+const FPS_CAPS := [60, 0, 90, 120, 144] # frames a second: the panel's own rate, or no cap at all
 signal hud_style_changed(index: int)
 signal hud_changed(index: int)
 
 var settings_path := "user://settings.cfg"
 var _settings := ConfigFile.new()
+var graphics := preload("res://scripts/ui/graphics_options.gd").new()
 var _quality: OptionButton
 var _accuracy: OptionButton
 var _custom_accuracy: SpinBox
@@ -120,19 +121,16 @@ func _ready() -> void:
 	box.add_child(options_box)
 	options.pressed.connect(func() -> void: options_box.visible = not options_box.visible)
 
-	var quality_label := Label.new()
-	quality_label.text = "Graphics quality"
-	options_box.add_child(quality_label)
-	var quality := OptionButton.new()
-	quality.add_item("Low")
-	quality.add_item("High")
-	quality.custom_minimum_size = Vector2(0, 48)
-	quality.select(clampi(_setting("quality", 0 if OS.has_feature("mobile") else 1), 0, 1))
-	quality.item_selected.connect(func(i: int) -> void:
-		_save_setting("quality", i)
-		quality_changed.emit(i))
-	options_box.add_child(quality)
-	_quality = quality
+	add_child(graphics)
+	graphics.build(_settings, settings_path)
+	var graphics_button := _button("Graphics", options_box, "")
+	graphics_button.pressed.connect(graphics.open)
+	graphics.visibility_changed.connect(func() -> void:
+		if not graphics.visible and visible:
+			graphics_button.grab_focus.call_deferred())
+	_quality = graphics.quality
+	_blur_box = graphics.blur
+	graphics.changed.connect(_apply_graphics)
 
 	var accuracy_label := Label.new()
 	accuracy_label.text = "Physics steps per second"
@@ -162,27 +160,9 @@ func _ready() -> void:
 			_save_setting("accuracy", PHYSICS_RATES.size())
 		accuracy_changed.emit(PHYSICS_RATES.size()))
 
-	var fullscreen := CheckBox.new()
-	fullscreen.text = "Fullscreen (F11)"
-	fullscreen.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # rule 2: a toggle row is a target too
-	fullscreen.button_pressed = _setting("fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
-	fullscreen.toggled.connect(func(on: bool) -> void:
-		_save_setting("fullscreen", on)
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
-	if not OS.has_feature("mobile"):
-		options_box.add_child(fullscreen)
-	_fullscreen_box = fullscreen
-
-	var blur := CheckBox.new()
-	blur.text = "Motion blur (costs frame rate)"
-	blur.custom_minimum_size = Vector2(0, UiTheme.TOUCH_MIN) # rule 2: a toggle row is a target too
-	blur.button_pressed = _setting("blur", false) if not OS.has_feature("mobile") else false
-	blur.toggled.connect(func(on: bool) -> void:
-		_save_setting("blur", on)
-		blur_toggled.emit(on))
-	if not OS.has_feature("mobile"): # on the phone's Compatibility renderer the 3D view goes blank with blur on, so it is hidden there
-		options_box.add_child(blur)
-	_blur_box = blur
+	_fullscreen_box = graphics.fullscreen
+	_fps_cap = graphics.cap
+	graphics.cap_changed.connect(fps_cap_changed.emit)
 
 	var sound := CheckBox.new()
 	sound.text = "Sound"
@@ -244,23 +224,6 @@ func _ready() -> void:
 		_save_setting("hud_style", i)
 		hud_style_changed.emit(i))
 	options_box.add_child(_hud_style)
-	# The renderer runs with vsync off, so without this the app draws as fast as the CPU allows: on a
-	# 120 Hz panel that is twice the frames of a 60 Hz one for no visible gain, and twice the heat.
-	var fps_label := Label.new()
-	fps_label.text = "Frame rate"
-	options_box.add_child(fps_label)
-	var fps_cap := OptionButton.new()
-	fps_cap.add_item("60 fps (cooler, longer battery)")
-	fps_cap.add_item("Unlimited (hotter, uses more battery)")
-	fps_cap.custom_minimum_size = Vector2(0, 48)
-	# The phone ships capped (its panel is 60 Hz and its heat budget is small); a desktop, which ran
-	# uncapped before this option existed, keeps that unless the player changes it.
-	fps_cap.select(clampi(_setting("fps_cap", 0 if OS.has_feature("mobile") else 1), 0, FPS_CAPS.size() - 1))
-	fps_cap.item_selected.connect(func(i: int) -> void:
-		_save_setting("fps_cap", i)
-		fps_cap_changed.emit(i))
-	options_box.add_child(fps_cap)
-	_fps_cap = fps_cap
 	# Controller calibration: records what the pad's raw buttons and axes are, so a pad Godot has no mapping for
 	# still rides. It opens as its own overlay (scripts/ui/gamepad_calibration.gd).
 	_calibrate_button = _button("Calibrate controller", options_box, "")
@@ -468,10 +431,13 @@ func set_sound_checked(on: bool) -> void:
 		_save_setting("sound", on)
 
 
+func _apply_graphics() -> void:
+	quality_changed.emit(0 if _quality.selected == 0 else 1)
+	blur_toggled.emit(_blur_box.button_pressed and graphics.forward)
+
 func apply_settings() -> void:
-	quality_changed.emit(_quality.selected)
+	_apply_graphics()
 	accuracy_changed.emit(_accuracy.selected)
-	blur_toggled.emit(_blur_box.button_pressed)
 	sound_toggled.emit(_sound_box.button_pressed)
 	volume_changed.emit(_volume.value)
 	fps_toggled.emit(_fps_box.button_pressed)

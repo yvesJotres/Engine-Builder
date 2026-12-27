@@ -1,0 +1,7 @@
+{
+  "name": "Straight-through can",
+  "model": "straight",
+  "order": 4,
+  "length_mm": 320,
+  "radius_mm": 45
+}

@@ -193,13 +193,17 @@ func _font(weight: int) -> Font:
 # anchor: the baseline point, like the design's SVG text-anchor
 func _text(pos: Vector2, s: String, fs: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, weight := 500) -> void:
 	var font := _font(weight)
-	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var x := pos.x - (w * 0.5 if align == HORIZONTAL_ALIGNMENT_CENTER else (w if align == HORIZONTAL_ALIGNMENT_RIGHT else 0.0))
-	draw_string(font, Vector2(x, pos.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	# Rasterize at display resolution rather than enlarging small glyphs with the dial.
+	var pixels := maxi(1, roundi(fs * _k))
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	var x := pos.x * _k - (w * 0.5 if align == HORIZONTAL_ALIGNMENT_CENTER else (w if align == HORIZONTAL_ALIGNMENT_RIGHT else 0.0))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_string(font, (_origin() + Vector2(x, pos.y * _k)).round(), s, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, col)
+	draw_set_transform(_origin(), 0.0, Vector2(_k, _k))
 
 
 func _text_w(s: String, fs: int, weight := 500) -> float:
-	return _font(weight).get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	return _font(weight).get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(1, roundi(fs * _k))).x / _k
 
 
 func _arc(c: Vector2, r: float, a0: float, a1: float, col: Color, w: float) -> void:
@@ -357,35 +361,39 @@ func _fuel_bar(r: Rect2) -> void:
 
 func _draw_bar() -> void:
 	_lamp_strip(400, 15, false)
-	_segments(40, Vector2(10, 36), 9.7, Vector2(8, 38))
-	# F51: the scale reads 0 to 16 in thousands with a labelled unit, every second thousand a major label
+	_segments(40, Vector2(10, 36), 9.7, Vector2(8, 34), true)
+	# Scale labels stay clear of the digital readouts below.
 	for k in range(0, int(_max_rpm() / 1000.0) + 1, 2):
 		var x := clampf(10.0 + k / (_max_rpm() / 1000.0) * 388.0, 14.0, 386.0)
-		_text(Vector2(x, 96), str(k), 16, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	# R6: the legend used to share the tick row at the right edge, so the shot read "14rpm ×100016". It sits under
-	# the scale now, over nothing; the ticks keep their row.
-	_text(Vector2(394, 114), "rpm ×1000", 13, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
-	draw_rect(Rect2(10, 102, 84, 78), INK2)
-	draw_rect(Rect2(10, 102, 84, 78), LINE_HI, false, 1.0)
-	_text(Vector2(52, 162), _gear_text(), 60, _gear_colour(), HORIZONTAL_ALIGNMENT_CENTER, 700)
-	# F54: the bar variant carries the same fuel gauge as the dial: bar under the gear cell, its word beneath
-	_fuel_bar(Rect2(10, 184, 84, 10))
-	_text(Vector2(52, 206), "FUEL", 11, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(10, 206), "E", 10, MUTED, HORIZONTAL_ALIGNMENT_CENTER) # nit 6: same E/F graduations as the dial
-	_text(Vector2(94, 206), "F", 10, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	# F52/F53: the digital readout sits under the value cursor that marks the same figure on the segment scale
+		_text(Vector2(x, 90), str(k), 15, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(390, 103), "RPM ×1000", 11, FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
+
+	# Three stable columns keep gear, road speed and engine speed legible at a glance.
+	draw_rect(Rect2(10, 108, 74, 70), INK2)
+	draw_rect(Rect2(10, 108, 74, 70), LINE_HI, false, 1.0)
+	draw_rect(Rect2(10, 108, 74, 2), HOT)
+	_text(Vector2(47, 122), "GEAR", 12, MUTED, HORIZONTAL_ALIGNMENT_CENTER, 600)
+	_text(Vector2(47, 168), _gear_text(), 52, _gear_colour(), HORIZONTAL_ALIGNMENT_CENTER, 700)
+
+	_text(Vector2(166, 160), str(roundi(speed_kmh)), 58, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 700)
+	_text(Vector2(166, 176), "KM/H", 13, MUTED, HORIZONTAL_ALIGNMENT_CENTER, 600)
+	draw_line(Vector2(242, 116), Vector2(242, 174), LINE_HI, 1.0)
 	var limiter := on and rpm > redline * 0.985
-	_text(Vector2(230, 158), _numeric_rpm(), 50, KILL_TEXT if limiter else TEXT, HORIZONTAL_ALIGNMENT_CENTER, 600)
-	_text(Vector2(230, 180), "RPM", 13, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(392, 158), str(roundi(speed_kmh)), 40, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 600)
-	_text(Vector2(392, 180), "KM/H", 13, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
-	_oil_text(Vector2(230, 202), 13)
+	_text(Vector2(318, 153), _numeric_rpm(), 36, KILL_TEXT if limiter else TEXT, HORIZONTAL_ALIGNMENT_CENTER, 600)
+	_text(Vector2(318, 176), "RPM", 13, MUTED, HORIZONTAL_ALIGNMENT_CENTER, 600)
+
+	# The status band leaves the footer as the existing page-change target.
+	draw_rect(Rect2(10, 184, 380, 28), INK00)
+	draw_line(Vector2(10, 184), Vector2(390, 184), LINE_HI, 1.0)
+	_text(Vector2(18, 202), "FUEL", 12, MUTED, HORIZONTAL_ALIGNMENT_LEFT, 600)
+	_fuel_bar(Rect2(51, 193, 78, 9))
+	_oil_text(Vector2(316, 203), 14)
 	_info_row(200, 226, 16)
 
 
 # F48/F49/F51/F52: the segment scale gets its redline band coloured while unlit, major/minor grouping every 2 000 rpm,
 # and a hot value cursor linked to the digital readout; at the limiter the lit segments flash.
-func _segments(count: int, origin: Vector2, pitch: float, seg: Vector2) -> void:
+func _segments(count: int, origin: Vector2, pitch: float, seg: Vector2, accent := false) -> void:
 	var lit := roundi(count * clampf(rpm / _max_rpm(), 0.0, 1.0))
 	var limiter := on and rpm > redline * 0.985 and flash_phase
 	var span := float(count) * pitch + seg.x - pitch
@@ -395,7 +403,7 @@ func _segments(count: int, origin: Vector2, pitch: float, seg: Vector2) -> void:
 		if value >= redline - 500.0:
 			col = BAND_RED
 		if i < lit:
-			col = FLASH if limiter else _zone_colour(value)
+			col = FLASH if limiter else (HOT if accent and value < redline - 3500.0 else _zone_colour(value))
 		draw_rect(Rect2(origin.x + i * pitch, origin.y, seg.x, seg.y), col)
 	var k := 2000.0
 	while k < _max_rpm():

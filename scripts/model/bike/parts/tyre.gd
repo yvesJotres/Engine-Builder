@@ -129,7 +129,7 @@ static func build(outer_r: float, width: float, rim_r: float, mat: Material, arc
 	var carcass_mat := StandardMaterial3D.new()
 	carcass_mat.albedo_color = base_colour.lerp(Color(0.17, 0.17, 0.18), 0.42)
 	carcass_mat.roughness = 0.88
-	carcass_mat.metallic_specular = 0.13
+	preload("res://scripts/model/wear.gd").apply(carcass_mat, "rubber")
 	carcass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED # a tyre is a thin shell, seen from inside the arch as well
 	instance.material_override = carcass_mat
 	# the groove floor is the same rubber, a shade darker, so it can only differ by albedo and shadow

@@ -1,0 +1,18 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "Metallic Spark Black",
+      "source": "https://mediaindonesia.com/otomotif/328744/kawasaki-zx-25r-4-silinder-diluncurkan",
+      "parts": {
+        "body": {
+          "color": "#22232a",
+          "finish": "gloss"
+        },
+        "wheels": {
+          "color": "#191b20"
+        }
+      }
+    }
+  }
+}

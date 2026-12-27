@@ -15,10 +15,15 @@ func _init() -> void:
 		var bike := Drivetrain.new()
 		root.add_child(bike)
 		bike.build(Ground.Y, counter, Vector3(0, 4, 0), 0.85, true, engine.chassis_envelope(), spec, id)
+		_check_bodywork(bike, id == "kawasaki_zx25r_se")
+		var brake_arm := bike.get_node("Chassis/Swingarm-1") as MeshInstance3D
+		var chain_arm := bike.get_node("Chassis/Swingarm1") as MeshInstance3D
+		assert(brake_arm.get_aabb().end.y - chain_arm.get_aabb().end.y > 0.55)
 		assert(bike._front_teeth == 14 and bike._rear_teeth == 48)
 		assert(is_equal_approx(Sprocket.ROLLER_RADIUS, Drivetrain.ROLLER_RADIUS))
 		assert(bike._chain_links == 114 and bike._link_points.size() == 114)
 		assert(bike._chain_x > 0.0)
+		_check_rear_covers(bike)
 		var rotor := bike._front_wheel.get_node("BrakeRotor") as MeshInstance3D
 		assert(rotor.position.x < 0.0 and is_equal_approx(rotor.get_aabb().size.y, 3.10))
 		assert(not bike._front_wheel.has_node("BrakeRotorLeft"))
@@ -65,3 +70,50 @@ func _init() -> void:
 		engine.free()
 	print("ZX-25R geometry: PASS")
 	quit()
+
+
+func _check_rear_covers(bike: Drivetrain) -> void:
+	for part: String in ["SwingarmHugger", "SwingarmChainGuard"]:
+		var cover := bike.get_node("Chassis/" + part) as MeshInstance3D
+		var faces := cover.mesh.get_faces()
+		assert(not faces.is_empty())
+		# Sample faces as well as vertices. The circular tyre envelope and the
+		# full chain path keep this independent of wheel and chain phase.
+		for i in range(0, faces.size(), 3):
+			for u in 5:
+				for v in 5 - u:
+					var local := faces[i] + (faces[i + 1] - faces[i]) * (u / 4.0) + (faces[i + 2] - faces[i]) * (v / 4.0)
+					var point := bike.to_local(cover.to_global(local))
+					var from_axle := point - bike.rear_axle
+					if absf(from_axle.x) <= bike._rear_half:
+						assert(Vector2(from_axle.y, from_axle.z).length() > bike._rear_tire_radius + 0.10)
+					if absf(point.x - bike._chain_x) <= float(bike._dims.pin_half):
+						var chain_plane := Vector2(point.y, point.z)
+						for j in range(1, bike._path.size()):
+							var nearest := Geometry2D.get_closest_point_to_segment(chain_plane, bike._path[j - 1], bike._path[j])
+							assert(nearest.distance_to(chain_plane) > float(bike._dims.end_r) + 0.04)
+
+
+func _check_bodywork(bike: Drivetrain, se: bool) -> void:
+	var body := bike.bodywork
+	assert(body != null and body.get_parent() == bike.get_node("Chassis"))
+	assert(body.position.is_equal_approx(bike.front_axle))
+	assert(body.has_node("TailCowlPillion" if se else "PillionSeat"))
+	assert(not bike.get_node("Chassis").has_node("Seat"))
+	assert(not bike.get_node("Chassis").has_node("FrontFender"))
+	for part: String in ["MainCowlingLeft", "MainCowlingRight", "LowerCowlingLeft",
+			"LowerCowlingRight", "HeadlightLensLeft", "HeadlightLensRight", "Windscreen", "RiderSeat", "Taillight"]:
+		var panel := body.get_node(part) as MeshInstance3D
+		assert(panel.mesh.get_faces().size() >= 3)
+	var seat := body.get_node("RiderSeat") as MeshInstance3D
+	var seat_top_mm := (bike.front_axle.y + seat.get_aabb().end.y - Ground.Y) / Units.MM_TO_SCENE
+	assert(seat_top_mm > 785.0 and seat_top_mm < 835.0)
+	# Check all triangle interiors against the concentric tyre envelope. The
+	# wheel rotates through this same envelope at every phase.
+	var fender := body.get_node("FrontFender") as MeshInstance3D
+	var faces := fender.mesh.get_faces()
+	for i in range(0, faces.size(), 3):
+		for u in 5:
+			for v in 5 - u:
+				var point := faces[i] + (faces[i + 1] - faces[i]) * (u / 4.0) + (faces[i + 2] - faces[i]) * (v / 4.0)
+				assert(Vector2(point.y, point.z).length() > bike._front_tire_radius + 0.12)

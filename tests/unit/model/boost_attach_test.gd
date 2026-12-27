@@ -4,6 +4,8 @@ extends SceneTree
 # exists), a blower is drawn only for the H2R, and update_boost turns the wheels.
 # Run: godot --headless --path . -s res://tests/unit/model/boost_attach_test.gd
 
+const BoostAttach := preload("res://scripts/model/engine/boost_attach.gd")
+
 var _fails := 0
 
 
@@ -150,7 +152,7 @@ func _init() -> void:
 		check(w.rotation == still, "%s: no shaft speed, no spin" % id)
 		m.queue_free()
 	check(_model("amg_m276_v6").boost_model.get_child_count() == 2, "a twin-bank V6 draws one turbo per bank")
-	# seating on the exhaust: each turbine inlet lands on the start of its pipe and the gas leaves along that pipe
+	# seating on the exhaust: the manifold runs into the side of each turbine, the gas leaves across it, and the pipe leaves that stretch out
 	var tm := _model("amg_m276_v6")
 	var layout := ExhaustLayout.new()
 	var starts := [Vector3(-1.0, -1.5, -2.0), Vector3(1.0, -1.5, -2.0)]
@@ -162,9 +164,12 @@ func _init() -> void:
 		var turbo := tm.boost_model.get_child(i) as Node3D
 		var world: Transform3D = tm.transform * turbo.transform
 		var inlet: Vector3 = turbo.get_meta("turbine_inlet")
-		check((world * inlet).distance_to(starts[i]) < 0.001, "turbo %d: turbine inlet must sit on the pipe start, off by %.4f" % [i, (world * inlet).distance_to(starts[i])])
+		var neck := minf(BoostAttach.FLANGE_NECK, 1.4)
+		var flange: Vector3 = starts[i] + Vector3(0.0, 0.0, -neck)
+		check((world * inlet).distance_to(flange) < 0.001, "turbo %d: turbine inlet must sit on the manifold's flange, off by %.4f" % [i, (world * inlet).distance_to(flange)])
+		check(is_equal_approx(layout.pipes[i].gap.x, neck) and layout.pipes[i].gap.y > neck, "turbo %d: the drawn pipe stops at the flange, got %s" % [i, str(layout.pipes[i].gap)])
 		var out: Vector3 = (world.basis * (turbo.get_meta("turbine_exit_dir") as Vector3)).normalized()
-		check(out.distance_to(Vector3(0.0, 0.0, -1.0)) < 0.001, "turbo %d: the gas must leave along the pipe, got %s" % [i, str(out)])
+		check(absf(out.z) < 0.001, "turbo %d: the gas must leave across the incoming pipe, got %s" % [i, str(out)])
 		var duct := tm.get_node("ChargeLoop/ExhaustDuct%d" % i) as MeshInstance3D
 		var box: AABB = (tm.transform * duct.transform * duct.mesh.get_aabb()).grow(0.02)
 		check(box.has_point(world * (turbo.get_meta("turbine_outlet") as Vector3)) and box.has_point(starts[i] + Vector3(0.0, 0.0, -1.4)), "turbo %d: a duct joins the turbine outlet to its pipe" % i)

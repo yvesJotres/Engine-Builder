@@ -1,0 +1,7 @@
+{
+  "name": "Stock can",
+  "model": "stock",
+  "order": 0,
+  "length_mm": 380,
+  "radius_mm": 55
+}

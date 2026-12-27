@@ -76,6 +76,8 @@ static func _material(color: Color, metallic := 0.6, rough := 0.45, alpha := 1.0
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(color.r, color.g, color.b, alpha)
 	m.metallic = metallic
+	if metallic > 0.4 and alpha == 1.0:
+		preload("res://scripts/model/wear.gd").apply(m, "cast" if rough >= 0.45 else "steel")
 	m.roughness = rough
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if alpha < 1.0:

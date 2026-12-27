@@ -1,5 +1,13 @@
 {
   "display_name": "Yamaha MT-07 (2014)",
+  "oe_parts": {
+    "air_cleaner": "top_side",
+    "muffler_stay": "footrest",
+    "seat": {
+      "style": "naked",
+      "height_mm": 805
+    }
+  },
   "geometry": {
     "final_drive_chain_size": 525,
     "front_sprocket_teeth": 16,
@@ -21,6 +29,16 @@
     "rear_tire_aspect": 0.55,
     "rear_rim_in": 17,
     "cylinders": 2,
+    "wall_heat_capacity_j_k": 12400.0,
+    "coolant_heat_capacity_j_k": 6400.0,
+    "wall_coolant_conductance_w_k": 273.0,
+    "radiator_core_mm": [233.0, 199.0, 22.0],
+    "coolant_flow_lpm": 114.0,
+    "thermostat_c": [82.0, 95.0],
+    "radiator_fan_c": [98.0, 103.0],
+    "oil_heat_capacity_j_k": 5000.0,
+    "oil_cooler_conductance_w_k": 23.0,
+    "oil_coolant_conductance_w_k": 117.0,
     "displacement_cc": 689.0,
     "bore_mm": 80.0,
     "stroke_mm": 68.5,
@@ -79,6 +97,8 @@
       0.964
     ],
     "header": "stock",
+    "silencer_core": "three_chamber",
+    "exhaust_tail_mm": 25.4,
     "fuel": "ron95",
     "idle_target_rpm": 1200.0,
     "ve_scale": 1.0,
@@ -96,9 +116,10 @@
   },
   "metadata": {
     "source": "https://global.yamaha-motor.com/jp/news/2014/0707/mt-07.html (2014 Japanese engine dimensions and gearing; remaining unverified simulation inputs retain estimates)",
+    "revision": 1,
     "year": 2014,
     "region": "JP",
-    "notes": "2014 Japanese reference: 80.0 x 68.5 mm, compression 11.5, primary 1.925, final 2.687 and gear ratios from Yamaha's launch specification. 182 kg is the ABS model curb mass; road calculation adds rider separately. Valve heads 31.5/26.5 mm are nominal midpoints of the 2014 Yamaha service manual tolerances; 38 mm throttle model inferred from EHDW38-1 type, with two bores. Rod ratio, limiter and flywheel remain estimates. Firing intervals 270/450 degrees. Power, speed and transient validation remain incomplete. Cams (2026-12-23): FIA homologation form 2023-06-XCAR-MT07, MT07 2016-2023, art. 325/326: lobe centres 111/112 deg from TDC, valve lift 7.6/7.6 mm, durations worked out from its cam lift table for the flat buckets and 0.10/0.24 mm clearance (tools/diagnostics/mt07_fia_cam.py). The seat duration is taken at 0.1 mm valve lift. The form starts at 2016; the 2014 cams are assumed the same."
+    "notes": "2014 Japanese reference: 80.0 x 68.5 mm, compression 11.5, primary 1.925, final 2.687 and gear ratios from Yamaha's launch specification. 182 kg is the ABS model curb mass; road calculation adds rider separately. Valve heads 31.5/26.5 mm are nominal midpoints of the 2014 Yamaha service manual tolerances; 38 mm throttle model inferred from EHDW38-1 type, with two bores. Rod ratio, limiter and flywheel remain estimates. Firing intervals 270/450 degrees. Power, speed and transient validation remain incomplete. Cams (2026-12-23): FIA homologation form 2023-06-XCAR-MT07, MT07 2016-2023, art. 325/326: lobe centres 111/112 deg from TDC, valve lift 7.6/7.6 mm, durations worked out from its cam lift table for the flat buckets and 0.10/0.24 mm clearance (tools/diagnostics/mt07_fia_cam.py). The seat duration is taken at 0.1 mm valve lift. The form starts at 2016; the 2014 cams are assumed the same. Silencer (2026-12-24): three chambers and a 1 in outlet pipe from an owner who cut a 2014 can open; chamber and tube sizes ESTIMATE, docs/exhaust_references.md."
   },
   "notes": " [2026-11-16] Runner bore comes from the owner's ATG file yamaha/mt07.mr, NOT from Yamaha: 10 cm2 per cylinder (35.7 mm equivalent bore; the file writes 10 x 2 cm2 for the head, read here as two cylinders). Its cams were replaced on 2026-12-23, see metadata."
 }

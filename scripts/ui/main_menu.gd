@@ -7,6 +7,7 @@ extends Control
 # looks for before it reloads the game in place (patcher.gd, _on_main_menu).
 
 const GAME_SCENE := "res://scenes/main.tscn"
+const GUN_SIMULATION_SCENE := "res://scenes/gun_simulation.tscn"
 const START_MODE := "start_mode" # root meta, read by main.gd: "continue", "new", "builds", "tutorial" or "explore"
 const BACKDROP := "res://assets/ui/title_backdrop.jpg"
 const SETTINGS_PATH := "user://settings.cfg"
@@ -36,6 +37,7 @@ var _column: VBoxContainer
 var _title: Label
 var _backdrop: TextureRect
 var _settings := ConfigFile.new()
+var graphics := preload("res://scripts/ui/graphics_options.gd").new()
 var _starting := false
 
 
@@ -67,7 +69,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _close_dialogs() -> bool:
-	for dialog in [credits_dialog, options_dialog]:
+	for dialog in [graphics, credits_dialog, options_dialog]:
 		if dialog.visible:
 			dialog.hide()
 			return true
@@ -197,6 +199,9 @@ func _build() -> void:
 	builds_button.pressed.connect(_start.bind("builds"))
 	explore_button = _button("Explore Badung", "")
 	explore_button.pressed.connect(_start.bind("explore"))
+	var gun_simulation_button := _button("Gun simulation", "")
+	gun_simulation_button.name = "GunSimulationButton"
+	gun_simulation_button.pressed.connect(_open_gun_simulation)
 	tutorial_button = _button("Tutorial", "")
 	tutorial_button.pressed.connect(_start.bind("tutorial"))
 	_gap(UiTheme.SP_5)
@@ -276,16 +281,19 @@ func _build_options() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	options_dialog.add_child(box)
-	var label := Label.new()
-	label.text = "Graphics quality"
-	box.add_child(label)
-	var quality := OptionButton.new()
-	quality.add_item("Low")
-	quality.add_item("High")
-	quality.custom_minimum_size = Vector2(0, 44)
-	quality.select(clampi(int(_setting("quality", 0 if OS.has_feature("mobile") else 1)), 0, 1))
-	quality.item_selected.connect(func(i: int) -> void: _save_setting("quality", i))
-	box.add_child(quality)
+	add_child(graphics)
+	graphics.build(_settings,SETTINGS_PATH)
+	var graphics_button := Button.new()
+	graphics_button.text = "Graphics"
+	graphics_button.custom_minimum_size.y = 44
+	graphics_button.pressed.connect(func() -> void:
+		options_dialog.hide()
+		graphics.open())
+	graphics.visibility_changed.connect(func() -> void:
+		if not graphics.visible and is_inside_tree() and not is_queued_for_deletion():
+			options_dialog.popup_centered.call_deferred()
+			graphics_button.grab_focus.call_deferred())
+	box.add_child(graphics_button)
 	var accuracy_label := Label.new()
 	accuracy_label.text = "Physics steps per second"
 	box.add_child(accuracy_label)
@@ -317,14 +325,6 @@ func _build_options() -> void:
 	sound.button_pressed = bool(_setting("sound", true))
 	sound.toggled.connect(func(on: bool) -> void: _save_setting("sound", on))
 	box.add_child(sound)
-	if not OS.has_feature("mobile"):
-		var fullscreen := CheckBox.new()
-		fullscreen.text = "Fullscreen (F11)"
-		fullscreen.button_pressed = bool(_setting("fullscreen", DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN))
-		fullscreen.toggled.connect(func(on: bool) -> void:
-			_save_setting("fullscreen", on)
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
-		box.add_child(fullscreen)
 	# Controller calibration: a pad Godot has no mapping for still rides after this. It opens as its own overlay
 	# (scripts/ui/gamepad_calibration.gd) and the dialog is closed first because embedded windows draw above CanvasLayers.
 	var calibrate := Button.new()
@@ -363,7 +363,7 @@ func _on_dialog_visibility_changed(dialog: Window) -> void:
 func _restore_focus() -> void:
 	if not is_inside_tree() or play_button == null:
 		return
-	for dialog in [credits_dialog, options_dialog]:
+	for dialog in [graphics, credits_dialog, options_dialog]:
 		if dialog != null and dialog.visible:
 			return
 	if not get_tree().get_nodes_in_group("gamepad_calibration").is_empty():
@@ -407,6 +407,12 @@ func _drift(target: Control) -> void:
 	var tween := create_tween().set_loops()
 	tween.tween_property(target, "scale", Vector2(1.07, 1.07), 18.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_property(target, "scale", Vector2.ONE, 18.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _open_gun_simulation() -> void:
+	if _starting:
+		return
+	_starting = get_tree().change_scene_to_file(GUN_SIMULATION_SCENE) == OK
 
 
 # Into the game. The tutorial starts by itself on a first run; the Tutorial button asks for it whenever the player wants.

@@ -396,9 +396,17 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	bodywork = null
 	if panels != null:
 		bodywork = panels.instantiate() as Node3D
+	else:
+		var zx25r := preload("res://scripts/model/bike/parts/bodywork_zx25r.gd")
+		if zx25r.applies(preset_id):
+			bodywork = zx25r.build(self, Presets.oe_parts(preset_id).get("bodywork_special_edition", false))
+	if bodywork != null:
 		bodywork.name = "Bodywork"
 		bodywork.position = _front_wheel.position
 	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body") if not BikeChassis.Seat.STYLES.has(BikeChassis.Seat.chosen_style(seat_style)) else null, _preset_scene(preset_id, "headlight"))
+	var zx25r_swingarm: bool = Presets.oe_parts(preset_id).get("swingarm_model") == "braced_double_sided" and not _single_sided_arm
+	if zx25r_swingarm:
+		preload("res://scripts/model/bike/parts/swingarm_zx25r.gd").fit(get_node("Chassis"))
 	BikeCockpit.build_cockpit(self, _head, steel, alu, black) # the yokes, the clip-ons and the levers that work them
 	# pegs sit off the pivot plates, outboard of the chain
 	BikeChassis.build_foot_controls(self, crank, maxf(BikeChassis.RearSuspension.frame_half(self), absf(_chain_x) + 0.14), steel, dark)
@@ -406,7 +414,7 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	BikeBrakes.build_brakes(self, axle, _front_wheel.position, crank, frame_half_width, has_abs, steel, dark)
 	if is_instance_valid(_brake_pedal):
 		RearR1M.move_pushrod(self, _brake_pedal)
-	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, tooth_width, BikeMaterials.make(Color(0.12, 0.13, 0.15), 0.35), true, -signf(_chain_x), pitch, _dims.roller_r)
+	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, tooth_width, Materials.named("sprocket"), true, -signf(_chain_x), pitch, _dims.roller_r)
 	rear.position = Vector3(_chain_x, 0.0, 0.0)
 	_wheel_pivot.add_child(rear)
 	if not _belt_drive:
@@ -433,6 +441,8 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	# the teeth have to be phased to the rollers, or the chain rides on the tooth tips instead of sitting in the seats
 		_align_sprocket(_front_sprocket, Vector2(crank.y, crank.z), _front_teeth, r_front)
 		_align_sprocket(_rear_sprocket, Vector2(axle.y, axle.z), _rear_teeth, r_rear)
+		if zx25r_swingarm:
+			preload("res://scripts/model/bike/parts/swingarm_zx25r.gd").add_covers(self, black)
 
 
 # The wheel and the crankcase recess must use the same signed chain plane.

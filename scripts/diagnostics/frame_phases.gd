@@ -118,7 +118,8 @@ func _measure(main) -> void:
 			main._sound.push_flow(sim.take_blowdown())
 			main._sound.push_intake_flow(sim.take_intake_flow()))
 		_time("exhaust heat + plume", func() -> void:
-			main._exhaust.update_heat(sim.exhaust_temp_c(), 1.0 / 60.0)
+			main._exhaust.update_heat(sim.exhaust_temp_c(), 1.0 / 60.0,
+				sim.exhaust_mass_flow() if sim.running else 0.0, spec.ambient_temp_k - 273.15)
 			main._backfire_flame.update(1.0 / 60.0)
 			main._exhaust_fume.update(sim.exhaust_temp_c() + 273.15, sim.exhaust_mass_flow(), sim.o2_lambda(), 1.0 / 60.0))
 		_time("stats text", func() -> void:

@@ -1,0 +1,21 @@
+{
+  "default": "hrc_tricolor",
+  "variants": {
+    "hrc_tricolor": {
+      "name": "HRC Tricolor",
+      "source": "https://global.honda/jp/news/2020/2200305-cbr1000rr-r/image_download.html",
+      "parts": {
+        "body": {
+          "color": "#c71922",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#194787",
+            "tail": "#efefec",
+            "side_panels": "#efefec"
+          }
+        }
+      },
+      "note": "Owner-selected HRC theme. The palette uses the panels available in each CBR model."
+    }
+  }
+}

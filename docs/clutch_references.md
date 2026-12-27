@@ -92,7 +92,9 @@ CBR250RR, clutch page E-8 of the 2017 Japan and 2020 Indonesia parts books (link
 | Boss outside radius over the bearing (19 mm), and the gear bore on it | | ESTIMATE |
 
 Axial position (washer between the basket web's inner face and the hub, the boss running 7.5 mm past the driven gear's
-gearbox-side face) is what the drawn gear and web allow, not measured. The drawing shows a flange on one end of the guide;
+gearbox-side face) is what the drawn gear and web allow, not measured. The whole pack and its cover sit 4.55 mm further out
+than without a bearing, so the 16.8 mm width reaches no further into the crankcase than the old shaft stub (ESTIMATE). That leaves the driven gear 6.8 mm behind the basket's back web (2.25 mm
+before), joined by the boss; no drawing gives that gap. The drawing shows a flange on one end of the guide;
 its size is unsourced, so it is not drawn. The drawing is exploded and not to scale: the comparison
 (`tools/diagnostics/out/clutch_bearing_v1.png`) checks parts and order, not dimensions. The mainshaft journal's 21.98 mm is
 the MC14 manual's figure; the washer bore is 20 mm, so the shaft is drawn stepped down to 20 mm from the washer on. Where

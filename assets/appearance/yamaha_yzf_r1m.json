@@ -1,0 +1,22 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "Silver / Blue",
+      "source": "https://global.yamaha-motor.com/news/2014/1104/yzf-r1.html",
+      "parts": {
+        "body": {
+          "color": "#9a9fa6",
+          "finish": "satin",
+          "accents": {
+            "front_fender": "#24252c",
+            "tail": "#262a33"
+          }
+        },
+        "wheels": {
+          "color": "#2b479a"
+        }
+      }
+    }
+  }
+}

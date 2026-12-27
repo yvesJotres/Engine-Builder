@@ -7,21 +7,20 @@ extends RefCounted
 
 const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
 const OilR1M := preload("res://scripts/model/engine/oil_r1m.gd")
+const CAP_FEED_MM := 15.0 # off the camshaft axis: clear of the journal, inside the 18 mm half-width of the R1M cap
+const CAP_DROP_MM := 42.0 # the run under a camshaft, clear of its lobes
 const GearboxModel := preload("res://scripts/model/bike/gearbox_model.gd")
 
 const FILTER_DIA_MM := 64.0 # element diameter; unverified listings run 64-69 mm
 const FILTER_ASPECT := 0.65 # element height / diameter, p. 66
 const COVER_DIA := 1.32 # filter cover diameter / element diameter, p. 66
-const NO_FILTER := ["ducati_panigale_v4"] # no spot under the sump clears its V4 headers: no filter drawn
-const FILTER_ON_RIGHT := ["kawasaki_h2r", "honda_trx520"] # mirrored to clear the exhaust (clip_test)
-const FILTER_CENTRED := ["honda_cbr1000rrr_sp"] # between the headers, which cross the front on both sides
 const STRAINER_DIA := 1.0 # strainer bell diameter / element diameter, p. 65
 
 
 # own_pump false: the preset already draws its pump and strainer (CBR250RR twins), so only the filter and its feed are added.
 static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	var case_radius: float = model.crankcase_radius(model._spec)
-	var traced: bool = model._preset_id == EngineR1M.PRESET # its filter, pickup and drain have their places from photographs
+	var traced: bool = model._oe_parts.get("oil_model") == "crossplane_inline_four" # its filter, pickup and drain have their places from photographs
 	var pan := model.get_node("OilPan") as MeshInstance3D
 	var pan_size: Vector3 = model.oil_pan_size(bore, case_radius, model._shaft_len) # the pump and galleries hang on the plain pan's size
 	var pan_top: float = model._crank_y - case_radius
@@ -33,17 +32,18 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	var r := minf(FILTER_DIA_MM * 0.5 * Units.MM_TO_SCENE, pan_size.z * 0.16)
 	var h := r * 2.0 * FILTER_ASPECT
 	var pipe := bore * 0.022
-	var x: float = model._shaft_len * (0.16 if model._preset_id in FILTER_ON_RIGHT else -0.16)
-	if model._preset_id in FILTER_CENTRED:
+	var filter: String = model._oe_parts.get("oil_filter", "left")
+	var x: float = model._shaft_len * (0.16 if filter == "right" else -0.16)
+	if filter == "center":
 		x = 0.0
-	var z := pan_size.z * (0.18 if model._preset_id in FILTER_CENTRED else 0.28) # front half of the sump
+	var z := pan_size.z * (0.18 if filter == "center" else 0.28) # front half of the sump
 	# Recessed up into the sump (p. 65), but never into the crank's sweep.
 	var sweep: float = maxf(model._spec.counterweight_radius_m(), model._spec.web_arm_radius_m()) * Units.M_TO_SCENE
 	var inner := maxf(z - r * 1.2, 0.0)
 	var top: float = model._crank_y - sqrt(maxf(sweep * sweep - inner * inner, 0.0)) - 0.005
 	top = maxf(top, pan_bottom)
 
-	var has_filter: bool = not model._preset_id in NO_FILTER
+	var has_filter: bool = filter != "omitted"
 	var filter_at := Vector3(x, top - h * 0.5, z)
 	if traced:
 		filter_at = EngineR1M.build_filter(model)
@@ -119,6 +119,7 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	# Head feed: along the crankcase wall and up the intake side of each bank (the exhaust is outboard) to the camshafts of its
 	# first cylinder, so the pipe ends on a shaft (p. 66).
 	var fed := {}
+	var branch := Vector3.ZERO
 	for i in model._cams.size():
 		var cam: Node3D = model._cams[i].node
 		var bank := cam.get_parent() as Node3D
@@ -132,6 +133,20 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 		var foot: Vector3 = bank.transform * Vector3(cam_x, model._crank_y, intake_side * case_radius)
 		var riser: Vector3 = bank.transform * Vector3(cam_x, cam.position.y, intake_side * bore * 0.62)
 		var at: Vector3 = bank.transform * Vector3(cam_x, cam.position.y, cam.position.z)
+		if traced: # up into the foot of each cam's cap: a level run would cross the intake camshaft
+			var rise: Vector3 = bank.transform.basis.y * Units.MM_TO_SCENE
+			at = bank.transform * Vector3(cam_x, cam.position.y, cam.position.z + signf(cam.position.z) * CAP_FEED_MM * Units.MM_TO_SCENE)
+			riser = at - rise * CAP_DROP_MM
+			if cam.position.z < 0.0: # intake, behind: straight up from the gallery
+				foot = bank.transform * Vector3(cam_x, model._crank_y, -case_radius)
+				branch = riser
+			else: # exhaust: off the intake riser and across between cylinders 1 and 2, under the intake camshaft
+				var between: Vector3 = bank.transform.basis.x * (model._pin_x.max() - model._pin_x.min()) / 6.0 * (-1.0 if cam_x > 0.0 else 1.0)
+				var run: Array[Vector3] = [branch, branch + between, riser + between, riser]
+				for k in 3:
+					model._add_schematic_connection("OilHeadGallery%d%s" % [i, ["", "b", "c"][k]], run[k], run[k + 1], pipe, oil)
+				model._add_schematic_connection("OilCamFeed%d" % i, riser, at, pipe, oil)
+				continue
 		model._add_schematic_connection("OilHeadGallery%d" % i, base, foot, pipe, oil)
 		model._add_schematic_connection("OilHeadRiser%d" % i, foot, riser, pipe, oil)
 		model._add_schematic_connection("OilCamFeed%d" % i, riser, at, pipe, oil)

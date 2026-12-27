@@ -18,7 +18,8 @@ const KI_AIR := 0.6 # default; a bike's own idle_air_ki (EngineSpec) replaces it
 const AIR_RELEASE_RATE := 2.0 # log units per second the idle valve returns to neutral when the ECU lets go
 const START_BOOST_FRAC := 0.5 # below this share of the idle target the start air opens (half: 600 rpm on a 1200 rpm single): a cold engine cannot hold itself yet, and above it the idle loop has the authority
 const START_BOOST_LOG := 1.5 # log units of extra air at the start boost, about 4.5 times the engine's own idle air
-const AIR_BAND := 0.4 # relative error band the idle loop integrates inside: outside it the valve holds, so a cold-start overspeed cannot wind it shut
+const AIR_BAND := 0.4 # relative error band the idle loops learn inside: a speed passing through outside it teaches them nothing
+const LEARN_WAIT_S := 1.0 # s, ESTIMATE: a speed that stays outside the band this long is not passing through, so the loops learn it away
 const AIR_LIMIT := 5.0 # log units either way: the idle valve can open or close a long way
 const OVERRUN_CUT := 2.2 # closed throttle above this multiple of the idle target cuts the fuel: above a start overspeed, so the cut cannot fight the idle loop
 const OVERRUN_RESUME := 1.25 # fuel returns here, still above the target, so the idle valve can catch it
@@ -36,8 +37,8 @@ const LAUNCH_LOCK := 0.98 # clutch engagement at which the launch has done its j
 # breathes enough (runner reversion pressurises the ITB node) to keep accelerating, so throttle-only cannot hold it:
 # measured H2R 13,600 rpm against a 9,000 target with the throttle commanded shut. Above the target the ECU cuts fuel
 # (the same fuel-only cut the decel overrun uses) and resumes below it, so the hold is bounded by the cut band.
-const LAUNCH_CUT := 1.01 # cut fuel above this multiple of the launch target
-const LAUNCH_RESUME := 0.99 # fuel returns below this multiple, inside the 2% hold tolerance
+const LAUNCH_CUT := 1.01 # cut fuel above this multiple of the launch target, unless launch_cut_rpm sets an absolute cut
+const LAUNCH_RESUME := 0.99 # fuel returns below this multiple, unless launch_resume_rpm sets an absolute resume
 const LAUNCH_LEARN_BAND := 0.06 # only learn the holding throttle near the target, so the climb cannot wind the bias up
 
 var target_rpm := 1200.0
@@ -49,6 +50,7 @@ var manual_air := -1.0 # diagnostics only: when above 0, the idle air is held at
 var cycle_degrees := 720.0 # crank degrees per firing cycle: 720 four-stroke, 360 two-stroke. The idle loop gains scale by this ratio
 var _rpm_mean := 0.0 # crank speed averaged over one engine cycle
 var _rpm_rate := 0.0 # rpm per second of that average
+var _outside_s := 0.0 # s the idle speed has been outside AIR_BAND, counted back down inside it
 var _falling_off_cut := false # the fuel is back but the speed is still falling from the overrun
 var _overrun := false # closed-throttle fuel cut while the crank is well above idle
 # Quickshifter state
@@ -64,6 +66,7 @@ var _launch_target_rpm := 0.0 # current launch RPM target (ramps up with speed)
 var _launch_throttle := 1.0 # throttle the launch holds the rpm with: wide open at the start, then trimmed to the target
 var _launch_bias := 0.0 # integral part of that trim: the throttle the engine needs at the target, learned while held
 var _launch_gear := 0 # the gear the launch was armed in: a launch is a first-gear manoeuvre
+var _launch_cut_hold := 0.0 # s left of the minimum launch fuel cut, so a short cut cannot flicker the fuel back on
 # Power mode multipliers
 var _power_mode := "F" # "F", "M", "L"
 var _power_mode_lambda_mult := 1.0 # lambda target multiplier for current mode
@@ -128,6 +131,7 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 		_launch_active = false
 		_launch_target_rpm = 0.0
 		_launch_bias = 0.0
+		_launch_cut_hold = 0.0
 	
 	# Quickshifter upshift cut
 	if _qs_active:
@@ -167,6 +171,7 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 			_launch_throttle = 1.0
 			_launch_bias = 0.0
 			_launch_gear = gear
+			_launch_cut_hold = 0.0
 			# Hand idle authority to launch cleanly. The latched decel cut and the idle-learned spark
 			# retard / air belong to closed-throttle idle, not a fueled WOT hold. Carrying them in cuts
 			# the fuel for the whole hold (measured: H2R held 2,990 rpm against a 9,000 target, burn 0 J).
@@ -182,10 +187,13 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 			# The speed is only the arming gate now (speed_kmh < launch_speed_kmh above), which is what it names.
 			_launch_active = false
 			_launch_bias = 0.0
+			_launch_cut_hold = 0.0
 		if _launch_active:
 			# The target stays at launch_rpm for the whole launch. It is not ramped with speed: on these bikes the
 			# hand-over speed in first gear is already below launch_rpm (30 km/h in the ZX-25R's first is 7,540 rpm), so a
 			# target climbing above the gearing only keeps the clutch slipping past the point the road could take over.
+			# The panel is live, though: retuning launch_rpm while the launch is held moves the hold at once.
+			_launch_target_rpm = minf(spec.launch_rpm, spec.redline_rpm * 0.95)
 			var err := (rpm - _launch_target_rpm) / maxf(_launch_target_rpm, 1.0)
 			# Anti-windup: learn the holding throttle only near the target. Integrating through the climb saturates the
 			# bias at +1 (wide open), which is the opposite of the small throttle the hold needs, and unwinding it takes
@@ -195,11 +203,18 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 			# the throttle opens while the engine is under the target and closes above it
 			_launch_throttle = clampf(1.0 - LAUNCH_HOLD_GAIN * err + _launch_bias, 0.0, 1.0)
 			# Over-target fuel cut: the limiter authority that bounds the hold on an engine that breathes at closed
-			# throttle. Throttle trim alone cannot stop it (see LAUNCH_CUT). Fuel returns inside the band.
-			if rpm > _launch_target_rpm * LAUNCH_CUT:
+			# throttle. Throttle trim alone cannot stop it (see LAUNCH_CUT). A positive launch_cut_rpm / launch_resume_rpm
+			# replaces the 1% band with the rider's own RPMs.
+			var cut_rpm := spec.launch_cut_rpm if spec.launch_cut_rpm > 0.0 else _launch_target_rpm * LAUNCH_CUT
+			var resume_rpm := spec.launch_resume_rpm if spec.launch_resume_rpm > 0.0 else _launch_target_rpm * LAUNCH_RESUME
+			if rpm > cut_rpm:
+				if not _overrun:
+					_launch_cut_hold = maxf(spec.launch_cut_time, 0.0)
 				_overrun = true
-			elif rpm < _launch_target_rpm * LAUNCH_RESUME:
+			elif rpm < resume_rpm and _launch_cut_hold <= 0.0:
 				_overrun = false
+			if _launch_cut_hold > 0.0:
+				_launch_cut_hold = maxf(_launch_cut_hold - dt, 0.0)
 			return _launch_throttle
 	
 	var cycle_s := cycle_degrees / 6.0 / maxf(rpm, ACTIVE_RPM)
@@ -208,6 +223,7 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 	# the ECU stays out of the way while the engine is starting and climbing, and only holds the idle once it is running
 	if not running or throttle > IDLE_THROTTLE or rpm < ACTIVE_RPM:
 		_overrun = false
+		_outside_s = 0.0
 		if throttle > IDLE_THROTTLE:
 			_integral = 0.0 # the idle trim only belongs at a closed throttle: with it left on, a big engine stalls as the throttle opens
 		else:
@@ -247,23 +263,30 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 		effective_target = _launch_target_rpm
 	
 	var error := effective_target - rpm
-	# Coming down off a blip the speed is still above the target but already bound to fall through it before a new charge can push.
-	# Shutting the valve and retarding the spark there puts out a charge the closed throttle has already half filled with burnt gas,
-	# so the loops hold what they have learned until the fall is caught.
-	_falling_off_cut = _falling_off_cut and error < 0.0
-	if _falling_off_cut and rpm + minf(_rpm_rate, 0.0) * cycle_s * RESUME_LEAD_CYCLES < effective_target:
-		_air_log = _air_integral
-		trim = _integral
-		return -1.0
 	# A two-stroke fires every 360 deg instead of 720, so the same spark advance and idle air produce about twice the
 	# torque per revolution. Scale the idle loop's gains by the firing-interval ratio so the loop responds the same way
 	# on a 700 rpm V6, a 1500 rpm four, and a two-stroke, instead of oscillating on the faster-firing engine.
 	var gain := clampf(cycle_degrees, 1.0, 720.0) / 720.0
+	# Coming down off a blip the speed is still above the target but already bound to fall through it before a new charge can push.
+	# Shutting the valve and retarding the spark there puts out a charge the closed throttle has already half filled with burnt gas,
+	# so the loops hold what they have learned until the fall is caught. The valve opens for the speed the crank is about to reach:
+	# air that arrives with the undershoot is too late for a light crank. Honda US4700674A raises bypass air with the rate of fall.
+	_falling_off_cut = _falling_off_cut and error < 0.0
+	var ahead := rpm + minf(_rpm_rate, 0.0) * cycle_s * RESUME_LEAD_CYCLES
+	if _falling_off_cut and ahead < effective_target:
+		_air_log = clampf(KP_AIR * gain * (effective_target - ahead) / maxf(effective_target, 1.0) + _air_integral, -AIR_LIMIT, AIR_LIMIT)
+		trim = _integral
+		return -1.0
 	# the idle-air valve: below the target it opens, above it closes. The error is relative to the target, so the loop gains
 	# the same response at a 700 rpm V6 idle and a 1500 rpm four.
 	var error_frac := error / maxf(effective_target, 1.0)
 	var ki_air := KI_AIR if spec == null else spec.idle_air_ki
-	_air_integral = clampf(_air_integral + ki_air * gain * error_frac * dt, -AIR_LIMIT, AIR_LIMIT)
+	# Learning from the second the revs hang after a small blip winds the valve shut and the spark fully back, and the engine dies as it
+	# reaches idle. The proportional terms catch it; the loops keep what they learned at idle. Two-strokes are left out: they never stalled this way, and waiting only slows their settling.
+	var outside := cycle_degrees > 360.0 and absf(error_frac) > AIR_BAND
+	_outside_s = clampf(_outside_s + (dt if outside else -dt), 0.0, LEARN_WAIT_S)
+	var learn_dt := dt if not outside or _outside_s >= LEARN_WAIT_S else 0.0
+	_air_integral = clampf(_air_integral + ki_air * gain * error_frac * learn_dt, -AIR_LIMIT, AIR_LIMIT)
 	_air_log = clampf(KP_AIR * gain * error_frac + _air_integral, -AIR_LIMIT, AIR_LIMIT)
 	# start boost: a just-fired engine is well below the idle speed, so the valve opens wide at once, as an ECU's start air does.
 	# It is held to a crank speed the engine cannot sustain on its own: above that the idle loop must do the work, or the boost
@@ -274,7 +297,7 @@ func update(dt: float, rpm: float, throttle: float, running: bool, spec: EngineS
 	# loop is measuring a speed it can no longer control. Open the valve all the way until the charge lights again.
 	if rpm < effective_target * CATCH_RPM_FRAC:
 		_air_log = AIR_LIMIT
-	_integral = clampf(_integral + KI * gain * error * dt, TRIM_MIN, TRIM_MAX) # clamped so it cannot wind up
+	_integral = clampf(_integral + KI * gain * error * learn_dt, TRIM_MIN, TRIM_MAX) # clamped so it cannot wind up
 	trim = clampf(KP * gain * error + _integral, TRIM_MIN, TRIM_MAX)
 	# Add power mode timing offset
 	trim += _power_mode_timing_offset

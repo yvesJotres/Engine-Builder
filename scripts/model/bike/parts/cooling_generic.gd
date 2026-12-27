@@ -12,13 +12,6 @@ const MM := Units.MM_TO_SCENE
 const DEPTH := 26.0
 const TANK := 24.0 # across
 const GAP := 14.0 # behind the radiator, to the nearest engine or exhaust part
-const AIR_COOLED := ["harley_sportster_883"]
-# Where the search below finds no clear way: [tank end, bend, casting end] in [across, ahead, up] mm, found by a skin-clearance search.
-const ROUTES := {
-	"honda_trx520/RadiatorLowerHose": [[-120.5, 265.9, 223.0], [-90.4, 206.9, 258.0], [-73.6, 162.0, 271.2]],
-	"kawasaki_ninja_150rr/RadiatorUpperHose": [[91.5, 143.5, 187.7], [137.3, 109.5, 112.7], [64.8, 65.9, 33.5]],
-	"yamaha_rd350/RadiatorUpperHose": [[110.3, 123.8, 203.7], [110.3, 64.8, 128.7], [110.3, 33.1, 65.0]],
-}
 
 
 static func core_size(spec: EngineSpec) -> Vector2:
@@ -29,7 +22,7 @@ static func core_size(spec: EngineSpec) -> Vector2:
 
 
 static func wanted(spec: EngineSpec, preset_id: String) -> bool:
-	return spec.vehicle_type != "car" and preset_id != R1M.PRESET and preset_id not in AIR_COOLED
+	return spec.vehicle_type != "car" and not Presets.oe_parts(preset_id).has("radiator_model")
 
 
 # Call after the exhaust is built: the radiator stands just ahead of whatever is in its way.
@@ -105,7 +98,8 @@ static func build(bike: Node3D, engine: Node3D, exhaust: Node3D, spec: EngineSpe
 		var side: float = hose[1]
 		var out := Vector3.ZERO
 		var end := {"score": INF}
-		var fixed: Array = ROUTES.get("%s/%s" % [preset_id, hose[0]], [])
+		var routes: Dictionary = Presets.oe_parts(preset_id).get("radiator_hoses_mm", {})
+		var fixed: Array = routes.get(hose[0], [])
 		if not fixed.is_empty():
 			R1M._cable(frame, hose[0], fixed, bore_r, rubber)
 			var tank_end: Array = fixed[0]

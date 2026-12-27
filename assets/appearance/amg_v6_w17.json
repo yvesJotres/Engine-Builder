@@ -1,0 +1,13 @@
+{
+  "default": "silver",
+  "variants": {
+    "silver": {
+      "name": "W07 Silver",
+      "source": "https://www.fia.com/sites/default/files/mediakitit2016.pdf#page=24",
+      "parts": {
+        "body": {"color": "#b7bcc1", "finish": "satin"},
+        "wheels": {"color": "#22252a", "finish": "satin"}
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "EICMA prototype",
+      "source": "https://global.honda/content/dam/site/global-en/newsroom-new/cq_img/news/2025/11/c251104ceng/c251104ceng.pdf",
+      "parts": {
+        "body": {
+          "color": "#303137",
+          "finish": "satin"
+        },
+        "wheels": {
+          "color": "#17181c"
+        }
+      }
+    }
+  }
+}

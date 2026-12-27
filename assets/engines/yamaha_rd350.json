@@ -1,5 +1,38 @@
 {
   "display_name": "Yamaha RD350 (1983)",
+  "oe_parts": {
+    "seat": {
+      "style": "classic",
+      "height_mm": 800
+    },
+    "radiator_hoses_mm": {
+      "RadiatorUpperHose": [
+        [
+          110.3,
+          123.8,
+          203.7
+        ],
+        [
+          110.3,
+          64.8,
+          128.7
+        ],
+        [
+          110.3,
+          33.1,
+          65.0
+        ]
+      ]
+    },
+    "lead_coils": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  },
   "geometry": {
     "fork_tube_mm": 32,
     "fork_travel_mm": 140,
@@ -90,6 +123,7 @@
     "header": "expansion",
     "fuel": "ron95",
     "idle_target_rpm": 1300.0,
+    "idle_air_scale": 0.5,
     "ve_scale": 1.0,
     "lambda_target": null,
     "ignition_offset_deg": 0.0,

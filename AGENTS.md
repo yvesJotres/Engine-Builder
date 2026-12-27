@@ -1,5 +1,7 @@
 # AGENTS.md
 
+**Before your first edit and before any commit, read [docs/session_file_ownership.md](docs/session_file_ownership.md) and add your row.** Several Claude and Codex sessions share this folder.
+
 See [GEMINI.md](file:///d:/Projects/Engine%20Builder/GEMINI.md) for full project rules, Godot executable paths, auto-patch publishing workflows, and device debugging policies.
 
 ## Required references for all 3D geometry

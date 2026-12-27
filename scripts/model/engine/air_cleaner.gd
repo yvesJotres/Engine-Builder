@@ -5,31 +5,22 @@ extends RefCounted
 
 const Zx := preload("res://scripts/model/engine/airbox_zx25r.gd")
 
-# on top of the throttle bodies, under the tank; the value is where the fresh air comes in
-const TOP := {
-	"yamaha_yzf_r6": "front", "yamaha_yzf_r1m": "front", "honda_cbr1000rrr_sp": "front", "ducati_panigale_v4": "front",
-	"honda_cbr250rr": "side", "honda_cbr250rr_2020": "side", "honda_cbr250rr_sp_qs": "side", "honda_cbr250rr_mc14": "side",
-	"kawasaki_ninja_300": "side", "yamaha_mt07": "side",
-}
-# behind the engine, joined to the throttle body by a rubber duct; the value is the element's shape
-const REAR := {"honda_cbr150r": "panel", "honda_cbr150r_k45r": "panel", "honda_trx520": "round"}
-
-
 static func has(id: String) -> bool:
-	return TOP.has(id) or REAR.has(id) or id in Zx.PRESETS
+	return Presets.oe_parts(id).has("air_cleaner")
 
 
 static func build(m: Node3D, id: String) -> void:
-	if m._intake_mouths.is_empty() or not (TOP.has(id) or REAR.has(id)):
+	var profile := str(Presets.oe_parts(id).get("air_cleaner", ""))
+	if m._intake_mouths.is_empty() or profile not in ["top_front", "top_side", "rear_panel", "rear_round"]:
 		return
 	var mark := m.get_child_count()
 	var box := Node3D.new()
 	box.name = "AirCleaner"
 	m.add_child(box)
-	if TOP.has(id):
-		_top(m, box, TOP[id])
+	if profile.begins_with("top_"):
+		_top(m, box, profile.trim_prefix("top_"))
 	else:
-		_rear(m, box, REAR[id])
+		_rear(m, box, profile.trim_prefix("rear_"))
 	_clamps(m)
 	IntakeModel._tag_intake(m, mark)
 

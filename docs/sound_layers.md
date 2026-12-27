@@ -423,23 +423,13 @@ Open:
 - `sound_pressure_playback` now only chooses the airbox model for the intake noise. It is drawn for a 250 four, so only the two ZX-25Rs use it.
 - The layer sliders still work. The rasp and tone sliders are gone, see below.
 
-## 2026-12-22 gas noise from the gas speed, and one engine volume
+## Rasp, gas noise and one engine volume (2026-12-24)
 
-The rasp was white noise shaped to the pulses, with a level fitted to idle recordings, a mixture term and a slider. It is gone, with the bass and treble shelves
+The rasp was white noise shaped to the pulses, with a level fitted to idle recordings, a mixture term and a slider. It went on 2026-12-22, with the bass and treble shelves
 (`sound_tone.gd`), the noise multiplied onto the intake, and the `snd_rasp` values of three presets. The schema still accepts the old keys, and saved tunings and builds load without them.
 
-`ExhaustSound` now adds the noise of the gas leaving the pipe, from its speed U (tail flow over outlet area A):
-`W = rho0 A U^3 (K6 M^3 + K8 M^5)`, `M = U / 343`.
-- K8 = 3e-5: free jet mixing, U^8. [von Glahn, NASA TM X-68059](https://ntrs.nasa.gov/api/citations/19720017061/downloads/19720017061.pdf): data 3e-5 to 6e-5, no effect of jet density from ambient to 2,460 R.
-- K6 = 8.5e-6: the lip of a plain pipe, U^6, which leads below about 180 m/s. Set from the 2 inch pipe in [Gordon, NASA, fig. 4](https://ntrs.nasa.gov/api/citations/19690002231/downloads/19690002231.pdf).
-  `sound_levels_test.gd` plays the model at four of his speeds: 70.0, 79.5, 100.3 and 121.8 dB against 70, 80, 99 and 121.5 read off the plot.
-- Spectrum: the fine-scale shape G of [Tam, Golebiowski and Seiner, AIAA 96-1716, eq. 6](https://ntrs.nasa.gov/api/citations/19970011091/downloads/19970011091.pdf), as three one-pole filters. The peak is put at f D / U = 0.2.
-
-Open:
-- ESTIMATE: each instant of the pulsing outflow sounds like a steady jet at that speed, equally loud in every direction. No measurement of a pulsing tailpipe was found.
-- Every four-stroke preset has the same 56 mm tailpipe, from a 150 to a 16-cylinder. The noise goes with the 6th to 8th power of speed, so a small bike with a real, smaller outlet would hiss far more. No outlet sizes have a source yet.
-- Noise made inside the silencer (baffles, perforated tube) is not modelled. Gordon shows it goes with the cube of the pressure drop across the obstruction.
-- The two-strokes get none: their expansion chamber ends without a tailpipe or silencer.
+The gas noise that replaced it (random noise at the outlet, levelled by jet-noise measurements) went on 2026-12-24, at the owner's decision: no generated noise in the engine sound.
+The tailpipe now plays only the pressure its simulated flow radiates.
 
 `Engine volume` in the pause menu's Options (-20 to +30 dB, default 0) scales the engine, the throttle clank and the gear clash together, before the limiter. The dash sound meter ignores it.
 

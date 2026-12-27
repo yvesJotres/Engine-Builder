@@ -35,9 +35,11 @@ func _init() -> void:
 	check(radii[0] > radii[1] and radii[2] > radii[1] and radii[2] > radii[3] and radii[4] > radii[3], "wide and narrow parts alternate")
 	check(at == plain.pipes.size() - 3, "the can is fed by the mid pipe")
 	var shell := 0.0
-	for p in native:
-		if p.radii[0] > 4.0 * layout.pipes[-1].radii[0] / 3.0:
-			shell += litres(p)
+	at = plain.pipes.size() - 1
+	for i in 5: # the five parts of the can, upstream from the outlet
+		at = native[at].feeders[0]
+		if i % 2 == 0:
+			shell += litres(native[at])
 	var can := layout.pipes[-2]
 	check(shell > 0.0 and shell < can.length_m() * PI * pow(can.shell_radii[2] / ExhaustLayout.M, 2.0) * 1000.0, "the chambers fit inside the can")
 	print("silencer_core_test: ", "FAILED" if failed else "PASSED")

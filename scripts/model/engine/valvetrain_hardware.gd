@@ -32,69 +32,7 @@ const OHV_CAM_SIDE := 0.42 # scene units, the lifter and pushrod line stands thi
 # 12/13.5 deg per-side angles and the RR-R 9 deg intake angle are sourced.
 # Preset lift/timing VALUES are unchanged (held for Yves's ruling).
 # Engines not listed keep the illustrative class defaults CAM_BASE / LOBE_WIDTH.
-const VALVETRAIN_HARDWARE := {
-	"honda_cbr1000rrr_sp": {
-		"archetype": "finger",
-		"cam_base": 0.16, # ESTIMATE, brief 2.2 (15-17 mm mid): CAM_BASE 0.12 rejected
-		"lobe_width": 0.12, # ESTIMATE, brief 2.2 (10-14 mm mid)
-		"pivot_cam": 0.20, # ESTIMATE a, brief 2.2; t_2745327e could not upgrade it
-		"pivot_valve": 0.34, # ESTIMATE b, same status; ratio 1.70 COMPUTED
-		"dual_springs": true, # OEM parts catalogue: outer+inner 14751/2 + 14761/2-MKR-D11
-		"intake_angle_deg": 9.0, # OEM, per-side from the cylinder axis (brief 2.1)
-		"exhaust_angle_deg": 10.5, # ESTIMATE 10-11 (brief 2.2): only IN side announced
-	},
-	"ducati_panigale_v4": {
-		"archetype": "desmo",
-		"cam_base": 0.16, # ESTIMATE; opener ratio ~1 (note 1.2) so lobe lift ~ valve lift
-		"lobe_width": 0.10, # ESTIMATE narrow: two lobes per valve on one shaft (brief 5)
-		"pivot_cam": 0.20, # ESTIMATE: "almost directly above the valve stem" [C1]
-		"pivot_valve": 0.22, # b/a = 1.1, upper end of the sourced qualitative range
-		"closer_base": 0.26, # ESTIMATE: "large-diameter closing cam lobes" [14]
-		"closer_pad_lat": 0.24, # ESTIMATE (R4 re-estimate, t_77ec4bec): pad contact 24 mm outboard of the cam
-		# axis on the SAME 0.26 base circle (pad depth 10 mm below the axis instead of 16.6 - further around
-		# the lobe's outboard flank, nothing grows: the drawn closing locus keeps its 26 mm max radius).
-		# Why it had to move: the closing lever is a class-1 lever, so its pad arm is (pad line - pivot).
-		# Buying REACH needs the pivot outboard (see closer_pivot), which eats that arm - and with the arm
-		# eaten, the drawn closing lobe stops thinning at full lift, i.e. it fails [14][A5] and the permanent
-		# accuracy assertion on it (r4_class1_grid2.gd: every pivot that clears reach >= 13.6 mm leaves the
-		# locus range at 3.4-4.3 mm against a 5.246 mm floor). r4_padline_grid.gd prices the pad line back
-		# to 24 mm: locus 9.81 mm, reach 14.35 mm, annulus margins +1.23/+0.34 mm, all four loads green.
-		"closer_hook": 0.045, # ESTIMATE: bearing point 4.5 mm outboard of the stem axis, under the collar [C1][C2]
-		"closer_pivot": 0.200, # ESTIMATE (R4 re-estimate, t_77ec4bec): lever pin between the fork line
-		# (4.5) and the pad line (26 = cam-axis offset 2 + closer_pad_lat 24), pad side. The rigid class-1
-		# arc can only track lift up to arm - pin_r with arm = sqrt((pivot - hook)^2 + pin_r^2): at 18 mm
-		# that law SATURATES at 12.35 mm, short of the sourced 12.4 mm intake peak, and its lateral swing
-		# reaches 11.15 mm off the stem axis. 20 mm gives arm 15.546 -> track_max 14.35 mm of lift AND
-		# shortens the swing to 9.75 mm IN / 8.54 mm EX - both halves of the same re-estimate.
-		"closer_roller": 0.012, # ESTIMATE: hardened pin in the fork, its top tangent to the collar underside
-		"closer_collar_ratio": 0.95, # ESTIMATE (R4 re-estimate): the closing collar is sized just under THAT
-		# PORT'S retainer disc - Ø ~23 mm intake, Ø ~17.8 mm exhaust on this preset - replacing the flat Ø16
-		# estimate, which was fitted when the preset still carried the placeholder 6.0/5.0 mm lift and cannot
-		# keep the bearing pin under its rim at the sourced 12.4/10.8 mm. Per-port sizing is not decoration:
-		# the exhaust row's retainer is only Ø18.7 mm, so no single absolute collar is both big enough for the
-		# 12.4 mm intake swing and still the smaller fitting the accuracy test requires. r4_collar_reestimate_probe.gd.
-		"closer_collar_h": 0.020, # ESTIMATE: 2 mm collar - the shoulder the fork pulls under [C1][C2]
-		"closer_arm_drop": 0.032, # ESTIMATE layout (R4 re-sweep, t_77ec4bec): the fork ARM is terminated
-		# 3.2 mm below the bearing-pin CENTRE, so its 1.1 mm body never reaches the collar rim band.
-		# Re-swept because OPTION A widened the collar, and a wider rim band is a wider arm target:
-		# r4_collar_reestimate_probe.gd section D, all 16 valves 0-720 deg, exact arm-axis SDF -
-		# drop 1.6 mm -0.8844 (the old value now interpenetrates), 2.4 -0.2982, 2.8 -0.0027,
-		# 3.2 +0.2929 mm clearance with zero inside samples - the first value with real margin.
-		# Pure layout: the pin, its tracking law and therefore the R2 bearing tangency cannot move.
-		"intake_angle_deg": 12.0, # MEASURED [14]: 25.5 deg included = 12 + 13.5
-		"exhaust_angle_deg": 13.5, # MEASURED [14]
-	},
-	"yamaha_yzf_r1m": {
-		"archetype": "finger", # Yamaha: "compact rocker-arm valve actuation" (docs/valvetrain_references.md)
-		"cam_base": 0.16, "lobe_width": 0.12, "pivot_cam": 0.20, "pivot_valve": 0.34, # ESTIMATE: the RR-R's class figures, no R1 source
-	},
-	"honda_cbr250rr": {"bucket_radius": 0.10}, # Ø ~20 mm ESTIMATE (brief 5, MC22 analogy)
-	"honda_cbr250rr_2020": {"bucket_radius": 0.10},
-	"honda_cbr250rr_sp_qs": {"bucket_radius": 0.10},
-}
-
-
-# The architecture gate: sourced per preset (VALVETRAIN_HARDWARE). RR-R and the V4's
+# The architecture gate: loaded from the preset factory data. RR-R and the V4's
 # opener are finger followers; the V4 additionally gets its closing levers in the bake.
 static func finger_followers(m: Node3D) -> bool:
 	return archetype(m) in ["finger", "desmo"]
@@ -145,7 +83,7 @@ static func hw(m: Node3D) -> Dictionary:
 		return m._sohc_hw
 	if m._spec != null and m._spec.cam_layout != "dohc":
 		return {}
-	return VALVETRAIN_HARDWARE.get(m._preset_id, {})
+	return m._oe_parts.get("valvetrain", {})
 
 
 static func archetype(m: Node3D) -> String:

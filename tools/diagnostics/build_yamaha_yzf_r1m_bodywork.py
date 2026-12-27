@@ -338,7 +338,8 @@ LOWER = trace((566, 758), (612, 746), (660, 735), (672, 752), (700, 775), (740, 
 BELLY = trace((801, 963), (850, 982), (975, 971), (992, 990), (1014, 1012), (994, 1036), (975, 1041), (880, 1055), (860, 1068), (820, 1071), (765, 1068), (775, 1030), (795, 985))
 WING = trace((640, 557), (682, 542), (738, 573), (822, 589), (935, 609), (937, 617), (915, 645), (880, 668), (840, 700), (795, 729), (782, 729), (748, 715), (735, 695), (710, 650), (690, 610), (668, 580))
 SHELF = trace((280, 514), (355, 459), (390, 463), (470, 483), (560, 500), (660, 490), (668, 505), (650, 511), (560, 511), (460, 513), (370, 518), (300, 524))
-INNER = [at(*p, 1.75) for p in [(356, 457), (385, 418), (405, 400), (480, 397), (535, 412), (545, 450), (535, 497), (470, 486), (390, 466)]]
+INNER_X = 1.45  # ESTIMATE: the photo shows it inboard of the lever and the fork leg, and ending at the leg's front edge
+INNER = [at(*p, INNER_X) for p in [(356, 457), (385, 418), (405, 400), (480, 397), (533, 411), (531, 450), (518, 477), (512, 492), (470, 486), (390, 466)]]
 DUCT = trace((598, 565), (640, 555), (668, 580), (690, 610), (710, 650), (737, 698), (752, 718), (724, 742), (704, 776), (672, 752), (645, 712), (612, 668), (592, 640), (587, 610))
 STRIPE = trace((367, 571), (480, 612), (590, 597), (589, 621), (482, 640), (470, 635), (410, 595))
 STRIPE_REAR = trace((672, 585), (745, 575), (822, 589), (690, 607), (684, 600))
@@ -372,7 +373,7 @@ def fairing():
 
     # the shelf between the cowl and the strip, and the dark inner panel behind it beside the forks
     part.panel(SHELF, "Black", off=-0.02, roll=0.02, grid=0.11)
-    part.panel(INNER, "Duct", surface=lambda zy, off: (1.75, zy[1], zy[0]), roll=0.0)
+    part.panel(INNER, "Duct", surface=lambda zy, off: (INNER_X, zy[1], zy[0]), roll=0.0)
 
     part.panel(STRIP, "Carbon", off=0.0, roll=0.02, grid=0.11)
     part.panel(SIDE, "Silver", off=0.02, grid=0.13)
@@ -401,7 +402,7 @@ def fairing():
     cross = spot(400, 478, 1.76)
     part.rod(arm[-1], cross, 0.09, 0.09, "Black")
     part.rod(cross, (0.55, 5.45, cross[2]), 0.08, 0.08, "Black")  # across to the back of the intake
-    part.ruled([spot(*p, 1.75) for p in [(390, 466), (470, 486), (535, 497)]], [np.array(on_side(q, -0.03)) for q in trace((390, 463), (470, 483), (535, 496))], "Duct", steps=2, n=12, outward=(0, 1, 0))
+    part.ruled([spot(*p, INNER_X) for p in [(390, 466), (470, 486), (512, 492)]], [np.array(on_side(q, -0.03)) for q in trace((390, 463), (470, 483), (535, 496))], "Duct", steps=2, n=12, outward=(0, 1, 0))
     x, y, z = on_side(at(773, 830), 0.0)  # lower panel to the crankcase
     part.rod((1.65, y, z), (x, y, z), 0.06, 0.06, "Black")
     for bolt in [(840, 1026), (958, 1021)]:  # belly panel to the oil pan

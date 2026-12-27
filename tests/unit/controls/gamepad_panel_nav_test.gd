@@ -86,18 +86,18 @@ func _test_panel_focus() -> void:
 	check(panel._search.focus_mode != Control.FOCUS_NONE and panel._firing_order.focus_mode != Control.FOCUS_NONE,
 		"riding mode: text fields stay reachable")
 
-	# On: every button can take focus, and focus lands on the selected tab. Re-applying re-grabs the current page.
+	# On: every button can take focus, and focus lands on the section selector. Re-applying re-grabs the current page.
 	panel.set_pad_navigation(true)
 	await process_frame
 	check(panel.pad_navigation, "set_pad_navigation(true) turns pad navigation on")
 	check(_all_focus_mode(buttons, Control.FOCUS_ALL), "setup mode: every panel button is FOCUS_ALL")
-	check(panel._tabs[panel._category].has_focus(), "setup mode: focus lands on the selected tab")
+	check(panel._category_selector.has_focus(), "setup mode: focus lands on the section selector")
 	check(panel._search.focus_mode != Control.FOCUS_NONE and panel._build_name.focus_mode != Control.FOCUS_NONE \
 			and panel._firing_order.focus_mode != Control.FOCUS_NONE, "setup mode: the text fields stay reachable")
 	panel._select_category(2)
 	panel.set_pad_navigation(true)
 	await process_frame
-	check(panel._tabs[2].has_focus(), "re-entering setup focuses the tab of the page on screen")
+	check(panel._category_selector.has_focus() and panel._category_selector.selected == 2, "re-entering setup focuses the selector for the page on screen")
 
 	# The on-screen keyboard hook: focusing a text field with the pad opens the overlay, and closing it hands focus
 	# back without immediately reopening (the panel hook's guard).
@@ -135,7 +135,7 @@ func _test_panel_focus() -> void:
 	panel.visible = true
 	await process_frame
 	await process_frame
-	check(panel._tabs[panel._category].has_focus(), "showing a hidden panel with pad navigation on focuses its selected tab")
+	check(panel._category_selector.has_focus(), "showing a hidden panel with pad navigation on focuses its section selector")
 	panel.set_pad_navigation(false)
 	await process_frame
 
@@ -173,16 +173,16 @@ func _test_spinbox_pad() -> void:
 	var edit := bore.get_line_edit()
 	var bore_before := bore.value
 
-	# A pad user starts on the selected tab and has to be able to reach a number field with the d-pad and change it
+	# A pad user starts on the section selector and has to be able to reach a number field with the d-pad and change it
 	# with up/down, then move to the next field with left/right (up/down own the value, so left/right walk the rows).
-	check(root.gui_get_focus_owner() == panel._tabs[panel._category], "setup focus starts on the selected tab before navigating")
+	check(root.gui_get_focus_owner() == panel._category_selector, "setup focus starts on the section selector before navigating")
 	var reached := false
 	for i in 6:
 		await _tap_pad(JOY_BUTTON_DPAD_DOWN)
 		if root.gui_get_focus_owner() == cyl_edit:
 			reached = true
 			break
-	check(reached, "d-pad down from the tab reaches the Cylinders SpinBox field")
+	check(reached, "d-pad down from the selector reaches the Cylinders SpinBox field")
 	var cyl_before := cyl.value
 	await _tap_pad(JOY_BUTTON_DPAD_UP)
 	check(is_equal_approx(cyl.value, cyl_before + cyl.step) and root.gui_get_focus_owner() == cyl_edit,

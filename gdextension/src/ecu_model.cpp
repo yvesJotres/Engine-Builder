@@ -69,6 +69,7 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 		launch_active_ = false;
 		launch_target_rpm_ = 0.0;
 		launch_bias_ = 0.0;
+		launch_cut_hold_ = 0.0;
 	}
 
 	// Quickshifter upshift cut
@@ -116,19 +117,46 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 			launch_throttle_ = 1.0;
 			launch_bias_ = 0.0;
 			launch_gear_ = gear;
+			launch_cut_hold_ = 0.0;
+			// as ecu.gd: hand idle authority to the launch cleanly
+			overrun_ = false;
+			integral_ = 0.0;
+			trim = 0.0;
+			air_integral_ = 0.0;
+			air_log_ = 0.0;
 		} else if (launch_active_ && (clutch_engage >= LAUNCH_LOCK || gear != launch_gear_ || throttle < spec->launch_throttle * 0.5)) {
 			// A launch ends when the clutch is home or the rider shifts, not at a speed: ending it while the clutch is still
 			// slipping dumps the engine onto the wheel. The speed below is only the arming gate, as the parameter names it.
 			launch_active_ = false;
 			launch_bias_ = 0.0;
+			launch_cut_hold_ = 0.0;
 		}
 		if (launch_active_) {
 			// The target stays at launch_rpm for the whole launch: ramping it above what the gearing supports at hand-over
-			// only keeps the clutch slipping past the point where the road could take over.
+			// only keeps the clutch slipping past the point where the road could take over. The panel is live, though:
+			// retuning launch_rpm while the launch is held moves the hold at once.
+			launch_target_rpm_ = std::min(spec->launch_rpm, spec->redline_rpm * 0.95);
 			const double err = (rpm - launch_target_rpm_) / std::max(launch_target_rpm_, 1.0);
-			launch_bias_ = clampd(launch_bias_ - LAUNCH_HOLD_KI * err * dt, -LAUNCH_BIAS_LIMIT, LAUNCH_BIAS_LIMIT);
+			// anti-windup: only learn the holding throttle near the target, as ecu.gd
+			if (std::fabs(err) < LAUNCH_LEARN_BAND) {
+				launch_bias_ = clampd(launch_bias_ - LAUNCH_HOLD_KI * err * dt, -LAUNCH_BIAS_LIMIT, LAUNCH_BIAS_LIMIT);
+			}
 			// the throttle opens while the engine is under the target and closes above it
 			launch_throttle_ = clampd(1.0 - LAUNCH_HOLD_GAIN * err + launch_bias_, 0.0, 1.0);
+			// over-target fuel cut: the limiter authority that bounds the hold; an explicit RPM replaces the 1% band
+			const double cut_rpm = spec->launch_cut_rpm > 0.0 ? spec->launch_cut_rpm : launch_target_rpm_ * LAUNCH_CUT;
+			const double resume_rpm = spec->launch_resume_rpm > 0.0 ? spec->launch_resume_rpm : launch_target_rpm_ * LAUNCH_RESUME;
+			if (rpm > cut_rpm) {
+				if (!overrun_) {
+					launch_cut_hold_ = std::max(spec->launch_cut_time, 0.0);
+				}
+				overrun_ = true;
+			} else if (rpm < resume_rpm && launch_cut_hold_ <= 0.0) {
+				overrun_ = false;
+			}
+			if (launch_cut_hold_ > 0.0) {
+				launch_cut_hold_ = std::max(launch_cut_hold_ - dt, 0.0);
+			}
 			return launch_throttle_;
 		}
 	}
@@ -139,6 +167,7 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 	// the ECU stays out of the way while the engine is starting and climbing, and only holds the idle once it is running
 	if (!running || throttle > IDLE_THROTTLE || rpm < ACTIVE_RPM) {
 		overrun_ = false;
+		outside_s_ = 0.0;
 		if (throttle > IDLE_THROTTLE) {
 			integral_ = 0.0; // the idle trim only belongs at a closed throttle: with it left on, a big engine stalls as the throttle opens
 		} else {
@@ -184,17 +213,24 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 	double error = effective_target - rpm;
 	// Coming down off a blip the speed is still above the target but already bound to fall through it before a new charge can push.
 	// Shutting the valve and retarding the spark there puts out a charge the closed throttle has already half filled with burnt gas,
-	// so the loops hold what they have learned until the fall is caught.
+	// so the loops hold what they have learned until the fall is caught. The valve opens for the speed the crank is about to reach:
+	// air that arrives with the undershoot is too late for a light crank. Honda US4700674A raises bypass air with the rate of fall.
 	falling_off_cut_ = falling_off_cut_ && error < 0.0;
-	if (falling_off_cut_ && rpm + std::min(rpm_rate_, 0.0) * cycle_s * RESUME_LEAD_CYCLES < effective_target) {
-		air_log_ = air_integral_;
+	double ahead = rpm + std::min(rpm_rate_, 0.0) * cycle_s * RESUME_LEAD_CYCLES;
+	if (falling_off_cut_ && ahead < effective_target) {
+		air_log_ = clampd(KP_AIR * (effective_target - ahead) / std::max(effective_target, 1.0) + air_integral_, -AIR_LIMIT, AIR_LIMIT);
 		trim = integral_;
 		return -1.0;
 	}
 	// the idle-air valve: below the target it opens, above it closes. The error is relative to the target, so the loop gains
 	// the same response at a 700 rpm V6 idle and a 1500 rpm four.
 	double error_frac = error / std::max(effective_target, 1.0);
-	air_integral_ = clampd(air_integral_ + KI_AIR * error_frac * dt, -AIR_LIMIT, AIR_LIMIT);
+	// Learning from the second the revs hang after a small blip winds the valve shut and the spark fully back, and the engine dies as it
+	// reaches idle. The proportional terms catch it; the loops keep what they learned at idle.
+	bool outside = std::fabs(error_frac) > AIR_BAND;
+	outside_s_ = clampd(outside_s_ + (outside ? dt : -dt), 0.0, LEARN_WAIT_S);
+	double learn_dt = !outside || outside_s_ >= LEARN_WAIT_S ? dt : 0.0;
+	air_integral_ = clampd(air_integral_ + KI_AIR * error_frac * learn_dt, -AIR_LIMIT, AIR_LIMIT);
 	air_log_ = clampd(KP_AIR * error_frac + air_integral_, -AIR_LIMIT, AIR_LIMIT);
 	// start boost: a just-fired engine is well below the idle speed, so the valve opens wide at once, as an ECU's start air does.
 	// It is held to a crank speed the engine cannot sustain on its own: above that the idle loop must do the work, or the boost
@@ -207,7 +243,7 @@ double EcuModel::update(double dt, double rpm, double throttle, bool running, co
 	if (rpm < effective_target * CATCH_RPM_FRAC) {
 		air_log_ = AIR_LIMIT;
 	}
-	integral_ = clampd(integral_ + KI * error * dt, TRIM_MIN, TRIM_MAX); // clamped so it cannot wind up
+	integral_ = clampd(integral_ + KI * error * learn_dt, TRIM_MIN, TRIM_MAX); // clamped so it cannot wind up
 	trim = clampd(KP * error + integral_, TRIM_MIN, TRIM_MAX);
 	// Add power mode timing offset
 	trim += power_mode_timing_offset_;

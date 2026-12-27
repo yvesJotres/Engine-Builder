@@ -33,6 +33,12 @@ extends Resource
 @export var engine_rise_mm := 0.0 # the whole engine and gearbox, up
 @export var pivot_rise_mm := 0.0 # the swingarm pivot, up from its place on the gearbox
 @export var pivot_back_mm := 0.0 # and back
+@export var exhaust_header_model := "bike"
+@export var exhaust_system_id := ""
+@export var exhaust_catalyst_model := "auto" # Auto preserves legacy R1M builds.
+@export var r1_exhaust := false # the YZF-R1/R1M's own system: ExhaustR1M
+@export var r6_exhaust := false # the YZF-R6's own side silencer and heat shield: ExhaustR6
+@export var header_drop_back_mm := 0.0 # an inline engine's headers, back towards the block on their way down
 @export var tank_back_mm := 0.0 # the tank, back from its place over the engine
 @export var frame_leg_tilt_deg := 0.0 # an outboard frame leg about the pivot; positive leans its top back
 @export var front_brake_model := "twin_330"
@@ -153,6 +159,8 @@ extends Resource
 @export var underbody_volume_l := 0.0 # zero sizes the chamber from the available space
 @export var header_balance_pipe := false # external crossover hardware
 @export var exhaust_drop_mm := 0.0 # lowers the under-engine run clear of the clutch cover (measured by clutch_fit_test.gd)
+@export var db_killer := false # a baffle insert in the muffler outlet: narrows the gas path, so it costs back pressure and noise
+@export var db_killer_mm := 0.0 # bore of the insert, 0: 26 mm
 @export var catalytic_converter := true # false: an aftermarket full system with the catalyst left out (a straight pipe, no canister loss); four-stroke bikes
 # ESTIMATE override axes (t_09aa4923, Fireblade SC82). 0/false keeps the generic behaviour, so every other bike is untouched.
 @export var catalyst_length_mm := 0.0 # 0: generic 155 mm canister. >0: axial length; SC82 = generic SC77-class 155 + 10 mm documented delta (Honda 2019-10-16 press, E10), ESTIMATE +-15 mm
@@ -172,6 +180,7 @@ extends Resource
 @export var fuel := "ron95" # a FuelTank.KINDS entry: ron90, ron92, ron95, ron98 or e85
 @export var ecu_binary := "" # optional verified ECU flash; unsupported layouts are ignored safely
 @export var sound_physical_pipe := false # Legacy preset field, ignored by playback.
+@export var sport_muffler_model := "" # Vehicle-specific replacement for the generic sport can.
 @export var slip_on_outlet_mm := 0.0 # Acoustic bore of the insert. Zero selects the standard gas path.
 @export var slip_on_insert_length_mm := 0.0 # Length of the narrow insert. Zero uses the layout's exposed tip length.
 @export var slip_on_sleeve_mm := 0.0 # Perforated core length between end caps.
@@ -250,6 +259,9 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var launch_rpm := 8000.0 # target RPM for launch control
 @export var launch_throttle := 0.95 # throttle fraction to arm launch control
 @export var launch_speed_kmh := 30.0 # speed below which launch control is active (km/h)
+@export var launch_cut_rpm := 0.0 # launch fuel cut-off; 0 = 1% over the launch target
+@export var launch_resume_rpm := 0.0 # launch fuel returns below this; 0 = 1% under the launch target
+@export var launch_cut_time := 0.0 # s, minimum hold of the launch fuel cut; 0 = keep cutting only while rpm is above the resume point
 # Speed limiter: the voluntary 300 km/h limit most makers fit. The ECU closes the throttle at the limit and the bike holds it.
 @export var speed_limit_enabled := false # fit the limiter
 @export var speed_limit_kmh := 300.0 # the limit, km/h
@@ -333,7 +345,8 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var carb_pump_ml := 0.0
 @export var runner_length_m := 0.25 # throttle body to the valve. 0.25 m is the small-single estimate; a shorter runner holds its fill to a higher rpm
 @export var runner_bore_mm := 0.0 # 0 preserves the legacy 6.6 cm² runner; equivalent bore, not butterfly diameter
-@export var intake_display := "stock" # visual option; stock stack dimensions are not verified
+@export var intake_display := "stock" # Stock airbox, open stacks, or a naturally aspirated V twin side cleaner
+@export var intake_stock_only := false # the factory housing carries equipment without an alternate mount
 @export var velocity_stack_length_mm := 70.0 # visual aftermarket stack length, not a factory dimension
 @export var wall_heat_scale := 1.0 # 1 keeps the generic wall-heat estimate. Lower keeps more of the burn as torque on an engine that publishes more than that estimate gives
 @export var intake_seat_mm := 0.0 # one intake valve seat inner diameter, the flow area. 0 = Cylinder.SEAT_OF_HEAD x the head (estimate)
@@ -409,6 +422,14 @@ var _slant_given := false # true once slant_deg has been set by a preset or the 
 @export var coolant_heat_capacity_j_k := 0.0
 @export var wall_coolant_conductance_w_k := 0.0
 @export var radiator_conductance_w_k := 0.0
+# A radiator given by its size (cooling.gd) replaces radiator_conductance_w_k. Cores are [width, height, depth] in mm, temperatures in C.
+@export var radiator_core_mm: Array = []
+@export var coolant_flow_lpm := 0.0 # water pump delivery at the redline
+@export var thermostat_c: Array = [] # [starts to open, fully open]
+@export var radiator_fan_c: Array = [] # [off, on]
+@export var oil_cooler_core_mm: Array = []
+@export var oil_flow_lpm := 0.0 # oil through the cooler at the redline
+@export var oil_coolant_conductance_w_k := 0.0 # oil to the water-cooled case and block
 # Dyno shift. 0 means the test's own default (97% of redline, an 8 s plateau wait, the clutch opened fully).
 @export var dyno_shift_fraction := 0.0
 @export var dyno_shift_style := "clutch" # clutch: open the lever. flat: a short slip, throttle kept cracked
@@ -458,6 +479,8 @@ func crank_throw_m() -> float:
 # Crank pins the crank carries. A shared pin serves two cylinders in a V, four in a W; inline engines get one per
 # cylinder unless both rods run on a single pin (a 360 degree twin), which this counts as two pins - a 0.08 kg error.
 func crank_pin_count() -> int:
+	if layout == "boxer":
+		return maxi(cylinders / 2, 1)
 	if layout == "W":
 		return maxi(ceili(cylinders / 4.0), 1)
 	if layout == "V" and shared_v_crankpins:
@@ -632,6 +655,24 @@ func get_target_lambda(throttle: float, rpm: float) -> float:
 	return v0 + (v1 - v0) * ft
 
 
+static func supports_open_inlet(vehicle: String, stroke: String, fuel_system: String, boost: float, electric: bool, driven: bool, stock_only := false) -> bool:
+	return not stock_only and vehicle != "car" and stroke == "four_stroke" and fuel_system == "injection" and boost <= 1.0 and not electric and not driven
+
+
+func resolved_intake_display() -> String:
+	if intake_display == "stock":
+		return "stock"
+	if not supports_open_inlet(vehicle_type, stroke_type, induction, max_boost_ratio, electric_compressor or not compressor_map_id.is_empty(), mechanical_blower, intake_stock_only):
+		return "stock"
+	if intake_display == "velocity_stack" or (intake_display == "side_cleaner" and layout == "V" and cylinders == 2):
+		return intake_display
+	return "stock"
+
+
+func effective_ram_air_recovery() -> float:
+	return ram_air_recovery if resolved_intake_display() == "stock" else 0.0
+
+
 # The first problem with the spec as {text, key}: text is what the panel shows, key is the row that fixes it, or "" when
 # no row owns it. The text is the public contract - other call sites and tests assert it - so only keys get added here.
 func validation_problem() -> Dictionary:
@@ -668,6 +709,10 @@ func driven_axle_given() -> bool:
 
 func oil_thermal_enabled() -> bool:
 	return is_finite(oil_heat_capacity_j_k) and oil_heat_capacity_j_k > 0.0 and is_finite(oil_cooler_conductance_w_k) and oil_cooler_conductance_w_k > 0.0 and is_finite(ambient_temp_k) and ambient_temp_k > 0.0
+
+
+func radiator_sized() -> bool:
+	return radiator_core_mm.size() == 3 and coolant_flow_lpm > 0.0 and thermostat_c.size() == 2 and radiator_fan_c.size() == 2
 
 
 func thermal_balance_enabled() -> bool:

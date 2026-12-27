@@ -1,130 +1,57 @@
-<# 
-.SYNOPSIS
-    Build script for Engine Builder Windows Installer
-.DESCRIPTION
-    This script builds the NSIS installer for Engine Builder.
-    Requires NSIS (makensis) to be installed and in PATH.
-.NOTES
-    Run from the project root directory: .\installer\build_installer.ps1
-#>
-
 param(
-    [string]$NsisPath = "makensis",
-    [switch]$SkipIconConversion
+    [string]$NsisPath = ""
 )
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "Engine Builder - Installer Build Script" -ForegroundColor Cyan
-Write-Host "==========================================" -ForegroundColor Cyan
-
-# Get project root
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $ProjectRoot = Split-Path -Parent $ScriptDir
+$WindowsBuildDir = Join-Path $ProjectRoot "build\windows"
 $InstallerDir = Join-Path $ProjectRoot "installer"
-$BuildDir = Join-Path $ProjectRoot "build"
-$WindowsBuildDir = Join-Path $BuildDir "windows"
-$OutputDir = Join-Path $BuildDir "installer"
+$OutputDir = Join-Path $ProjectRoot "build\installer"
 
-# Create output directory
-if (-not (Test-Path $OutputDir)) {
-    New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
-    Write-Host "Created output directory: $OutputDir" -ForegroundColor Green
+$Version = [regex]::Match(
+    (Get-Content (Join-Path $ProjectRoot "project.godot") -Raw),
+    'config/version="([^"]+)"'
+).Groups[1].Value
+if (-not $Version) {
+    throw "Could not read application/config/version from project.godot."
 }
 
-# Check for required files
-$ExePath = Join-Path $WindowsBuildDir "EngineBuilder.exe"
-$PckPath = Join-Path $WindowsBuildDir "EngineBuilder.pck"
-
-if (-not (Test-Path $ExePath)) {
-    Write-Error "EngineBuilder.exe not found at $ExePath. Please build the Windows export first."
-    exit 1
-}
-
-if (-not (Test-Path $PckPath)) {
-    Write-Error "EngineBuilder.pck not found at $PckPath. Please build the Windows export first."
-    exit 1
-}
-
-Write-Host "Found EngineBuilder.exe and EngineBuilder.pck" -ForegroundColor Green
-
-# Check for NSIS
-$NsisExe = Get-Command $NsisPath -ErrorAction SilentlyContinue
-if (-not $NsisExe) {
-    Write-Error "NSIS (makensis) not found in PATH. Please install NSIS from https://nsis.sourceforge.io/"
-    Write-Host "Alternatively, specify the path with -NsisPath parameter."
-    exit 1
-}
-
-Write-Host "Found NSIS: $($NsisExe.Source)" -ForegroundColor Green
-
-# Convert app_icon.png to .ico if needed
-$IconPng = Join-Path $ProjectRoot "assets\app_icon.png"
-$IconIco = Join-Path $InstallerDir "app_icon.ico"
-$BannerBmp = Join-Path $InstallerDir "installer_banner.bmp"
-
-if (-not $SkipIconConversion) {
-    if (Test-Path $IconPng) {
-        Write-Host "Converting app_icon.png to .ico..." -ForegroundColor Yellow
-        try {
-            # Use ImageMagick if available
-            $Magick = Get-Command "magick" -ErrorAction SilentlyContinue
-            if (-not $Magick) {
-                $Magick = Get-Command "convert" -ErrorAction SilentlyContinue
-            }
-            
-            if ($Magick) {
-                & $Magick.Source $IconPng -define icon:auto-resize=256,128,64,48,32,16 $IconIco
-                Write-Host "Icon converted successfully" -ForegroundColor Green
-            } else {
-                Write-Warning "ImageMagick not found. Skipping icon conversion. Please manually convert assets/app_icon.png to installer/app_icon.ico"
-            }
-        } catch {
-            Write-Warning "Failed to convert icon: $($_.Exception.Message)"
-        }
-    } else {
-        Write-Warning "app_icon.png not found at $IconPng"
+$RequiredFiles = @(
+    "EngineBuilder.exe",
+    "EngineBuilder.pck",
+    "libengine_sim.windows.template_release.x86_64.dll"
+)
+foreach ($File in $RequiredFiles) {
+    $Path = Join-Path $WindowsBuildDir $File
+    if (-not (Test-Path $Path)) {
+        throw "Missing $Path. Run build_installer.bat and choose Windows Installer to export the Windows build first."
     }
 }
 
-# Create a simple banner if it doesn't exist (150x570 for MUI2)
-if (-not (Test-Path $BannerBmp)) {
-    Write-Host "Creating placeholder banner..." -ForegroundColor Yellow
-    try {
-        $Magick = Get-Command "magick" -ErrorAction SilentlyContinue
-        if (-not $Magick) {
-            $Magick = Get-Command "convert" -ErrorAction SilentlyContinue
-        }
-        
-        if ($Magick) {
-            & $Magick.Source -size 150x570 gradient:#2c3e50-#34495e -gravity center -pointsize 24 -fill white -annotate +0+0 "Engine Builder" $BannerBmp
-            Write-Host "Banner created successfully" -ForegroundColor Green
-        } else {
-            Write-Warning "ImageMagick not found. Please create installer/installer_banner.bmp (150x570px) manually"
-        }
-    } catch {
-        Write-Warning "Failed to create banner: $($_.Exception.Message)"
+if (-not $NsisPath) {
+    $NsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
+    if ($NsisCommand) {
+        $NsisPath = $NsisCommand.Source
+    } elseif (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe") {
+        $NsisPath = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
     }
 }
-
-# Copy license file to installer directory if not exists
-$LicenseSrc = Join-Path $InstallerDir "LICENSE.txt"
-$LicenseDst = Join-Path $InstallerDir "LICENSE.txt"
-# Already created above
-
-# Change to installer directory and run makensis
-Set-Location $InstallerDir
-
-Write-Host "Building installer with NSIS..." -ForegroundColor Cyan
-$Result = & $NsisExe.Source "installer.nsi"
-
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "==========================================" -ForegroundColor Green
-    Write-Host "Installer built successfully!" -ForegroundColor Green
-    Write-Host "Output: $OutputDir\EngineBuilder_Setup_0.1.5.exe" -ForegroundColor Green
-    Write-Host "==========================================" -ForegroundColor Green
-} else {
-    Write-Error "NSIS build failed with exit code $LASTEXITCODE"
-    exit $LASTEXITCODE
+if (-not $NsisPath -or -not (Test-Path $NsisPath)) {
+    throw "NSIS (makensis) not found. Install it from https://nsis.sourceforge.io/ or pass -NsisPath."
 }
+
+New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
+
+Write-Host "Building Engine Builder $Version installer..."
+& $NsisPath "/DPRODUCT_VERSION=$Version" (Join-Path $InstallerDir "installer.nsi")
+if ($LASTEXITCODE -ne 0) {
+    throw "NSIS build failed with exit code $LASTEXITCODE."
+}
+
+$OutputFile = Join-Path $OutputDir "EngineBuilder_Setup_$Version.exe"
+if (-not (Test-Path $OutputFile)) {
+    throw "NSIS completed but the expected installer was not found: $OutputFile"
+}
+Write-Host "Installer built: $OutputFile"

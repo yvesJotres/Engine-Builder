@@ -10,7 +10,8 @@
 // Godot wrapper over engine_physics::EcuModel, a native copy of scripts/ecu/ecu.gd. The spec argument is a Dictionary
 // carrying only the EngineSpec fields the ECU reads (quickshifter, quickshifter_cut_time, quickshifter_cut_profile,
 // quickshifter_blip_time, quickshifter_blip_throttle, quickshifter_flat_shift, flat_shift_throttle, launch_control,
-// launch_rpm, launch_throttle, launch_speed_kmh, redline_rpm, speed_limit_enabled, speed_limit_kmh). An empty
+// launch_rpm, launch_throttle, launch_speed_kmh, launch_cut_rpm, launch_resume_rpm, launch_cut_time, redline_rpm,
+// speed_limit_enabled, speed_limit_kmh). An empty
 // Dictionary stands for ecu.gd's null spec. tests/unit/ecu/ecu_native_test.gd checks it against ecu.gd.
 namespace godot {
 

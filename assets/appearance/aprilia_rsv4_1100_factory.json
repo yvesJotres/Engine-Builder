@@ -1,0 +1,22 @@
+{
+  "default": "stock",
+  "variants": {
+    "stock": {
+      "name": "Atomico Racer",
+      "source": "https://wlassets.aprilia.com/wlassets/aprilia/pl/brochure/2020/broszura_2020/original/broszura_2020.pdf#page=17",
+      "parts": {
+        "body": {
+          "color": "#28292e",
+          "finish": "gloss",
+          "accents": {
+            "front_fender": "#24252a",
+            "tail": "#b21c2d"
+          }
+        },
+        "wheels": {
+          "color": "#202126"
+        }
+      }
+    }
+  }
+}

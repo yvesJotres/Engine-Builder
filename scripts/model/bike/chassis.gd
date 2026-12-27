@@ -38,14 +38,14 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		upper.y = maxf(upper.y, engine_bounds.end.y + 0.25)
 		upper.z = minf(upper.z, engine_bounds.position.z - 0.25)
 	var pivot := swingarm_pivot(crank, engine_bounds, host._running_gear.pivot_shift)
-	if host.seat_id == "honda_trx520":
-		pivot.z -= 0.4 # its clutch cover reaches back past the engine envelope the pivot is placed from
+	var factory := Presets.oe_parts(host.seat_id)
+	pivot.z -= float(factory.get("swingarm_pivot_clearance_mm", 0.0)) * Units.MM_TO_SCENE
 	Drivetrain.swingarm_pivot_z = pivot.z
 	# the rails run outside the engine down to a shoulder, then close in to the pivot plates
 	var shoulder_y := pivot.y + RearSuspension.SHOULDER_RISE
 	var pivot_half := RearSuspension.frame_half(host)
-	if host.seat_id == "harley_sportster_883":
-		pivot_half = 0.6 # the Sportster's pivot sits inside its primary drive, clear of the clutch cover
+	if factory.has("swingarm_pivot_half_width_mm"):
+		pivot_half = float(factory["swingarm_pivot_half_width_mm"]) * Units.MM_TO_SCENE
 	var seat := {}
 	var seat_rear := Vector3.ZERO
 	if tank_bottom.is_finite():
@@ -260,7 +260,7 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 	controls.name = "FootControls"
 	host.add_child(controls)
 	for side in [-1, 1]:
-		var set_back := 0.25 if host.seat_id == "honda_trx520" else 0.0 # clear of its long clutch cover
+		var set_back := float(Presets.oe_parts(host.seat_id).get("footrest_setback_mm", 0.0)) * Units.MM_TO_SCENE
 		var mount := countershaft + Vector3(side * (half_width + 0.06), 0.0, -0.7 - set_back)
 		var peg_base := mount + Vector3(side * 0.14, -0.38, -0.25)
 		var peg_end := peg_base + Vector3(side * 0.85, 0.0, 0.0)
@@ -305,7 +305,7 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 		# the brake toe stops behind the clutch cover (docs/clutch_references.md). The V3R900's own cover sits
 		# where that would put it, so it keeps the straight pedal.
 		var toe := Vector3(0, -0.04, 0.92)
-		if is_brake and host.seat_id != "honda_v3r900":
+		if is_brake and Presets.oe_parts(host.seat_id).get("rear_brake_remote_reservoir", true):
 			toe = Vector3(0, -0.04, 0.65)
 		BikeChassis.add_member(pedal, "Lever", Vector3.ZERO, toe, 0.055, steel)
 		BikeChassis.add_member(pedal, "ToePad", toe, toe + Vector3(side * 0.3, 0, 0), 0.09, rubber)

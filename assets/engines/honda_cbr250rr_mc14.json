@@ -1,5 +1,32 @@
 {
   "display_name": "Honda CBR250RR (MC14)",
+  "oe_parts": {
+    "air_cleaner": "top_side",
+    "seat": {
+      "style": "sport",
+      "height_mm": 735
+    },
+    "trigger_teeth": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0
+    ],
+    "lead_coils": [
+      [
+        0,
+        3
+      ],
+      [
+        1,
+        2
+      ]
+    ]
+  },
   "geometry": {
     "rake_deg": 26.0,
     "trail_mm": 97,
