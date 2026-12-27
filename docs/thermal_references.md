@@ -40,6 +40,14 @@ Radiator and cooler: effectiveness-NTU, crossflow, both unmixed (Kays & London),
 
 No value was adjusted to make a temperature or dyno figure come out right.
 
+## Known gap: R1M flat out
+
+Held wide open at 200 km/h for 3 minutes the R1M reads 128 °C coolant (131 °C oil) in `cooling_test`; a real one sits about 100 °C (ESTIMATE, no sourced figure). The radiator model sheds about 402 W/K against about 41 kW of heat. The airflow share and fin geometry behind that are both ESTIMATE; fixing it needs sourced values, not tuning.
+
+Sensitivity at 200 km/h (same model, not sourced values): airflow share 0.3 gives 402 W/K, 0.5 gives 528, 1.0 gives 737; a 30 mm core at share 0.3 gives 482. The water side (about 7100 W/K) does not limit it. The heat load is itself probably low (see Not modelled), so raising airflow alone to reach a temperature would be fitting.
+
+Searched 2026-12-28, not found: R1 radiator core dimensions, pump flow, airflow share through a motorcycle core, coolant heat share, fin geometry. Worth getting: the Yamaha service manual, a measured 2CR-12461 radiator, and the full text of [SAE 2009-32-0138](https://saemobilus.sae.org/papers/simultaneous-evaluation-aerodynamics-air-cooling-performances-motorcycle-using-cfd-analysis-2009-32-0138) (abstract read; measures velocity through motorcycle heat exchangers) and SAE 2007-01-1396 (Ducati 999 radiator, title only).
+
 ## Not modelled
 
 - Heat from the exhaust port walls into the coolant, so the radiator load is low compared with a real heat balance.
