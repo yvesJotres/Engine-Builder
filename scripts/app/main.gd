@@ -6,6 +6,8 @@ extends Node3D
 
 const ExhaustMounts := preload("res://scripts/model/pipe/exhaust_mounts.gd")
 const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
+const CoolingGeneric := preload("res://scripts/model/bike/parts/cooling_generic.gd")
+const CoolingR1M := preload("res://scripts/model/bike/parts/cooling_r1m.gd")
 const BikeFrames := preload("res://scripts/model/bike/frames.gd")
 const BikeSeat := preload("res://scripts/model/bike/seat.gd")
 const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
@@ -1816,6 +1818,8 @@ func _rebuild_scene() -> void:
 			_drivetrain.add_v3r_bodywork(_tank.outlet_position())
 		var primary_x: float = -_model.primary_gear_x() if _drivetrain._chain_x < 0.0 else _model.primary_gear_x()
 		_clutch.build(_model.crank_position(), spec, primary_x)
+		if selected_id == EngineModel.EngineR1M.PRESET: # before the cables, which find their way round it
+			CoolingR1M.build(_drivetrain, _model)
 		BikeControlLines.build(_drivetrain, _model, _clutch, engine_bounds, spec)
 		_gearbox.build(_model.crank_position(), spec, primary_x, _drivetrain._chain_x, not GearboxModel.CASE_CONFLICTS.has(selected_id))
 		_gearbox.synchronize_primary(_crank, spec.primary_ratio, _model._rotation_direction)
@@ -1835,6 +1839,9 @@ func _rebuild_scene() -> void:
 		_car_mode = is_car
 	# only sound inputs reset the stream, so bore/stroke tweaks don't cut the sound
 	_reroute_exhaust()
+	# shortcut: once per bike change, not on every exhaust edit (it takes about a second); re-placed on the next rebuild
+	if not is_car:
+		CoolingGeneric.build(_drivetrain, _model, _exhaust, spec, selected_id)
 	if has_meta("staged_start"):
 		await get_tree().process_frame
 

@@ -54,6 +54,14 @@ const PUMP_HOSE := [[-128, -120], [-86, -131], [-30, -140], [35, -144], [68, -14
 # all the sizes across are ESTIMATES
 const CLUTCH_CABLE := [[170, 270, 331], [193, 290, 221], [193, 242, 45], [193, 193, -9], [193, 113, -64], [193, 33, -94], [193, -32, -87]]
 const PIPE_RADIUS := 11.5
+# From the pump round the front of the case, [across, ahead, up]: photos in Yamaha's recall bulletin M2015-013R, steps 6 to 9. The
+# steel pipe comes down from the radiator, the black one goes up into the block. Exact places are ESTIMATES that clear the headers.
+const RETURN_FRONT := [[-140, 118, -112], [-104, 121, -112], [-86, 128, -100], [-85, 138, -80], [-87, 142, -30], [-87, 140, 14], [-102, 124, 41], [-150, 124, 41],
+	[-179, 146, 37], [-179, 190, 48]]
+# where the cooler's two lines leave the front of the case: beside the filter, and on the right. Which one is the way out is an ESTIMATE.
+const COOLER_OUT := [108, 100, -118]
+const COOLER_BACK := [-112, 112, -72]
+const FEED_FRONT := [[-118, 116, -140], [-55, 118, -140], [-12, 126, -130], [0, 140, -104], [0, 143, -20], [0, 140, 34], [0, 130, 70], [0, 100, 90]]
 
 const CASE_HALF := 125.0 # across: lower case below the crank; the pump stands about 25 mm outboard of the gearbox in cutaway 15
 const PAN_HALF := 100.0 # across: the row of pan bolts along the back of cutaway 15
@@ -73,17 +81,28 @@ static func crankcase(spec: EngineSpec, chamber: ArrayMesh, half: float) -> Arra
 	for p in smooth(CLUTCH_FLANGE, 1):
 		var q := Vector2(main.z, main.y).lerp(p, 0.96)
 		bell.append([q.x, q.y])
+	# The mainshaft, countershaft and shift spindle pass through the case. ESTIMATE: hole sizes, just clear of the shafts.
+	var spindle := Vector2(output.z - 10.0, output.y + 130.0)
+	var holes := [[Vector2(main.z, main.y), 7.0], [Vector2(output.z, output.y), 7.0], [spindle, 8.0]]
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_open_to_balancer(surface, spec, chamber, end)
-	var parts: Array[ArrayMesh] = [slab(GEARBOX, GEARBOX_RIGHT, GEARBOX_LEFT, 7.0), slab(bell, 2.0 - end, GEARBOX_RIGHT + 25.0, 6.0, 0),
-		slab(GEARBOX_SPLIT, GEARBOX_RIGHT + 4.0, GEARBOX_LEFT - 4.0, 2.0, 0)]
+	var parts: Array[ArrayMesh] = [slab(GEARBOX, GEARBOX_RIGHT, GEARBOX_LEFT, 7.0, 1, holes), slab(bell, 2.0 - end, GEARBOX_RIGHT + 25.0, 6.0, 0, holes)]
+	# the joint runs along both shafts, so it stops short of each
+	var joint: Array[PackedVector2Array] = [smooth(GEARBOX_SPLIT, 0)]
+	for hole: Array in holes:
+		var cut: Array[PackedVector2Array] = []
+		for piece in joint:
+			cut.append_array(Geometry2D.clip_polygons(piece, _ellipse(hole[0], hole[1], hole[1])))
+		joint = cut
+	for piece in joint:
+		parts.append(slab(Array(piece).map(func(q: Vector2) -> Array: return [q.x, q.y]), GEARBOX_RIGHT + 4.0, GEARBOX_LEFT - 4.0, 1.0, 0))
 	# bearing housings on the sprocket side
-	for hole: Array in [[Vector2(main.z, main.y), 31.0, 7.0], [Vector2(output.z, output.y), 36.0, 5.0], [Vector2(output.z - 10.0, output.y + 130.0), 15.0, 9.0]]:
+	for hole: Array in [[Vector2(main.z, main.y), 31.0, 7.0], [Vector2(output.z, output.y), 36.0, 5.0], [spindle, 15.0, 9.0]]:
 		var ring := []
 		for p in _ellipse(hole[0], hole[1], hole[1]):
 			ring.append([p.x, p.y])
-		parts.append(slab(ring, GEARBOX_LEFT - 8.0, GEARBOX_LEFT + hole[2], 2.0, 0))
+		parts.append(slab(ring, GEARBOX_LEFT - 8.0, GEARBOX_LEFT + hole[2], 2.0, 0, holes))
 	# ribs down the back, in line with the joint's bolts
 	for i in 4:
 		var x := lerpf(GEARBOX_RIGHT + 18.0, GEARBOX_LEFT - 18.0, i / 3.0)
@@ -172,6 +191,10 @@ static func build(model: Node3D, case_material: Material) -> void:
 			var x := side * (PAN_HALF + 3.0)
 			_tube(frame, "PanBoltBoss", [[x, ahead, seam + 24.0], [x, ahead, seam - 14.0]], 9.0, alu)
 			_tube(frame, "PanBolt", [[x, ahead, seam - 14.0], [x, ahead, seam - 20.0]], 5.5, steel, 6)
+	# two more at each end: Yamaha's bulletin M2023-002 shows 12 bolts round the strainer cover
+	for x: float in [-50.0, 50.0]:
+		for end: Array in [[-186.0, -133.0], [36.0, -159.0]]:
+			_tube(frame, "PanBolt", [[x, end[0], end[1] - 8.0], [x, end[0], end[1] - 20.0]], 5.5, steel, 6)
 	_tube(frame, "SumpDrainBolt", [[0, DRAIN[0], DRAIN[1]], [0, DRAIN[0] + 3, DRAIN[1] - 14]], 8.5, steel, 6)
 
 	# left side of the lower case
@@ -218,7 +241,7 @@ static func _build_water_pump(frame: Node3D, alu: Material, steel: Material, dar
 	var route := [[x - 20.0, PUMP_PIPE[0][0], PUMP_PIPE[0][1]]]
 	for p: Array in PUMP_PIPE:
 		route.append([out, p[0], p[1]])
-	route.append([x + 30.0, 92, -84]) # shortcut: both pipes end in the case front; lead them on to the radiator when one is drawn
+	route.append_array(RETURN_FRONT) # on to the radiator's lower hose (cooling_r1m.gd)
 	_cable(frame, "WaterPumpPipe", route, PIPE_RADIUS, alu)
 	_tube(frame, "WaterPumpElbow", [[out, -118, -72], [out, -84, -86]], PIPE_RADIUS + 3.0, alu)
 	_tube(frame, "WaterPumpInlet", [[x - 14.0, -132, -100], [x - 22.0, -100, -128]], PIPE_RADIUS + 4.0, alu)
@@ -226,8 +249,16 @@ static func _build_water_pump(frame: Node3D, alu: Material, steel: Material, dar
 	for p: Array in PUMP_HOSE.slice(1):
 		route.append([x - 26.0, p[0], p[1]])
 	route.push_front([x - 22.0, -104, -127])
-	route.append([x + 30.0, 76, -112])
+	route.append_array(FEED_FRONT)
 	_cable(frame, "WaterPumpHose", route, PIPE_RADIUS + 1.0, dark)
+	_tube(frame, "BlockInletFlange", [[0, 100, 90], [0, 117, 78]], PIPE_RADIUS + 5.0, dark)
+	for side: float in [-1.0, 1.0]:
+		_tube(frame, "BlockInletLug", [[side * 17.0, 101, 91], [side * 17.0, 113, 82]], 7.0, dark)
+		_tube(frame, "BlockInletBolt", [[side * 17.0, 113, 82], [side * 17.0, 117, 79]], 4.6, steel, 6)
+	# saddle that holds the steel pipe to the case
+	_tube(frame, "WaterPipeSaddle", [[-87, 141, -26], [-87, 141, -12]], PIPE_RADIUS + 2.0, steel)
+	_tube(frame, "WaterPipeSaddleLeg", [[-70, 141, -19], [-70, 122, -19]], 6.0, steel)
+	_tube(frame, "WaterPipeSaddleFoot", [[-76, 141, -19], [-66, 141, -19]], 6.0, steel)
 	_tube(frame, "WaterPumpHoseClamp", [[x - 24.0, -92, -130], [x - 24.5, -84, -131.5]], PIPE_RADIUS + 2.2, steel)
 
 
@@ -332,7 +363,7 @@ static func smooth(points: Array, passes := 2) -> PackedVector2Array:
 
 
 # A solid between two planes across the bike, its edges bevelled at both ends.
-static func slab(points: Array, x0: float, x1: float, bevel: float, passes := 1) -> ArrayMesh:
+static func slab(points: Array, x0: float, x1: float, bevel: float, passes := 1, holes: Array = []) -> ArrayMesh:
 	var outline := smooth(points, passes)
 	var n := outline.size()
 	var area := 0.0
@@ -360,10 +391,29 @@ static func slab(points: Array, x0: float, x1: float, bevel: float, passes := 1)
 			var out := Vector3(k - 1.0, -edge.x, edge.y).normalized()
 			_face(surface, [quad[0], quad[1], quad[2]], out)
 			_face(surface, [quad[0], quad[2], quad[3]], out)
-	var order := Geometry2D.triangulate_polygon(inner)
-	for t in range(0, order.size(), 3):
-		for end: Array in [[x0, -1.0], [x1, 1.0]]:
-			_face(surface, [0, 1, 2].map(func(c: int) -> Vector3: return _at([end[0], inner[order[t + c]].x, inner[order[t + c]].y])), Vector3(end[1], 0, 0))
+	var caps: Array[PackedVector2Array] = [inner]
+	for hole: Array in holes:
+		var at: Vector2 = hole[0]
+		var round := _ellipse(at, hole[1], hole[1])
+		var cut: Array[PackedVector2Array] = []
+		for piece in caps: # split at the hole's centre first, so that no piece is left with an island in it
+			for side: float in [-1000.0, 1000.0]:
+				var half := PackedVector2Array([Vector2(at.x, -1000), Vector2(at.x + side, -1000), Vector2(at.x + side, 1000), Vector2(at.x, 1000)])
+				for part in Geometry2D.intersect_polygons(piece, half):
+					cut.append_array(Geometry2D.clip_polygons(part, round))
+		caps = cut
+		if Geometry2D.is_point_in_polygon(at, inner):
+			for i in round.size():
+				var a := round[i]
+				var b := round[(i + 1) % round.size()]
+				var out := (at - (a + b) * 0.5).normalized()
+				for face: Array in [[[x0, a], [x0, b], [x1, b]], [[x0, a], [x1, b], [x1, a]]]:
+					_face(surface, face.map(func(c: Array) -> Vector3: return _at([c[0], c[1].x, c[1].y])), Vector3(0, out.y, out.x))
+	for piece in caps:
+		var order := Geometry2D.triangulate_polygon(piece)
+		for t in range(0, order.size(), 3):
+			for end: Array in [[x0, -1.0], [x1, 1.0]]:
+				_face(surface, [0, 1, 2].map(func(c: int) -> Vector3: return _at([end[0], piece[order[t + c]].x, piece[order[t + c]].y])), Vector3(end[1], 0, 0))
 	return surface.commit()
 
 
@@ -397,7 +447,7 @@ static func loft(centre: Vector2, rings: Array, side: float, origin := Vector2.Z
 		var normals := PackedVector3Array()
 		for i in ANGLES:
 			var round_way := lines[k][(i + 1) % ANGLES] - lines[k][i - 1] + lines[k + 1][(i + 1) % ANGLES] - lines[k + 1][i - 1]
-			normals.append((lines[k + 1][i] - lines[k][i]).cross(round_way).normalized() * -side)
+			normals.append((lines[k + 1][i] - lines[k][i]).cross(round_way).normalized() * side) # outward
 		for i in ANGLES:
 			var j := (i + 1) % ANGLES
 			var corners := [[lines[k][i], normals[i]], [lines[k][j], normals[j]], [lines[k + 1][j], normals[j]], [lines[k + 1][i], normals[i]]]

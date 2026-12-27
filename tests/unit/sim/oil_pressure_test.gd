@@ -12,6 +12,12 @@ func _init() -> void:
 	assert(OilPressure.solve(0.0, 1e-6, 1.0, 0.1, 0.1, 1e-9, 100000.0, 1e-9).pressure_pa == 0.0)
 	assert(OilPressure.solve(6000.0, 1e-6, 1.0, 0.0, 0.1, 1e-9, 100000.0, 1e-9).is_empty())
 	assert(OilPressure.solve(NAN, 1e-6, 1.0, 0.1, 0.1, 1e-9, 100000.0, 1e-9).is_empty())
+	# the two data sheet points come back, and cold oil is thicker than warm
+	assert(absf(OilPressure.viscosity_pa_s(40.0) - 85.9e-6 * 849.0) < 1e-5)
+	assert(absf(OilPressure.viscosity_pa_s(100.0) - 13.4e-6 * 849.0) < 1e-5)
+	assert(OilPressure.viscosity_pa_s(20.0) > OilPressure.viscosity_pa_s(40.0))
+	for c in [20.0, 40.0, 60.0, 80.0, 100.0, 120.0]:
+		print("viscosity ", c, " C: ", snappedf(OilPressure.viscosity_pa_s(c) * 1000.0, 0.1), " mPa.s")
 	var spec := EngineSpec.new()
 	var sim := EngineSim.new()
 	sim._update_oil_pressure(spec)

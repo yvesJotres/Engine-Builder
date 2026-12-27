@@ -72,8 +72,25 @@ func check_preset(id: String) -> void:
 	assert(pump.visible and strainer.visible and gallery.visible and coolant_header.visible and water_pump.visible and inlet_header.visible)
 	assert(model._banks[0].get_node("CoolingSchematicJacket0").visible)
 	model.update_crank(430.0)
-	var rotor_error := fposmod(rad_to_deg(model._oil_pump_rotor.rotation.y) + model._rotation_direction * 210.0 + 180.0, 360.0) - 180.0
+	var rotor_error := fposmod(rad_to_deg(model._oil_pump_rotor.rotation.y) - model._rotation_direction * 210.0 + 180.0, 360.0) - 180.0
 	assert(absf(rotor_error) < 0.001)
+	# both gears exist and turn oppositely about the model's x axis
+	var driver := model._crank_node.get_node("OilPumpDriveGear") as Node3D
+	var driven := model._oil_pump_rotor.get_node("OilPumpDrivenGear") as Node3D
+	var spin := func(gear: Node3D) -> Basis: # in the model's frame; global transforms are not live during _init
+		var basis := gear.basis
+		var node := gear.get_parent() as Node3D
+		while node != model:
+			basis = node.basis * basis
+			node = node.get_parent() as Node3D
+		return basis
+	var driver_before: Basis = spin.call(driver)
+	var before: Basis = spin.call(driven)
+	model.update_crank(440.0)
+	var turn := func(a: Basis, b: Basis) -> float: return a.y.normalized().signed_angle_to(b.y.normalized(), Vector3.RIGHT)
+	var in_turn: float = turn.call(driver_before, spin.call(driver))
+	var out_turn: float = turn.call(before, spin.call(driven))
+	assert(in_turn * out_turn < 0.0 and absf(out_turn / in_turn + 21.0 / 43.0) < 0.001)
 	model.set_assembled_view(true)
 	assert(pan.visible and not pump.visible and not strainer.visible and not gallery.visible and not coolant_header.visible and not water_pump.visible and not inlet_header.visible)
 	assert(not model._banks[0].get_node("CoolingSchematicJacket0").visible)

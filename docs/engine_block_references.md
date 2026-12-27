@@ -30,7 +30,7 @@ Honda's [2017–2019 Japanese parts catalogue](https://2rom-prd-data.hondamotopu
 
 The catalogues also list a water pump (E-12) for these variants. The inspection view represents it with an illustrative pump housing and an inlet connection to both blue jackets, which connect to an illustrative shared passage in the head. Pump placement and passage positions and dimensions are not established by the catalogues; this is a diagram of connectivity rather than a reconstructed coolant circuit, and it does not calculate flow. It does not show the radiator or thermostat.
 
-The [2022 Indonesian catalogue](https://2rom-prd-data.hondamotopub.com/pc/AHJ/CBR250RR/2022/PC%20CBR250RR%282022%29.pdf) also covers the CBR250S3AP SP ABS-QS (MC82E) and lists the same categories of cylinder, head, oil pump and strainer, alongside a different oil pan for that model. The 2023 SP QS preset therefore uses the same illustrative arrangement; its pan and passage geometry are not claimed to match the older models' parts. The displayed pump rotor uses the 21/43 speed ratio and opposite direction expected for a direct external gear mesh; that mesh and the drawn rotor form remain unverified, and the animation does not calculate oil flow.
+The [2022 Indonesian catalogue](https://2rom-prd-data.hondamotopub.com/pc/AHJ/CBR250RR/2022/PC%20CBR250RR%282022%29.pdf) also covers the CBR250S3AP SP ABS-QS (MC82E) and lists the same categories of cylinder, head, oil pump and strainer, alongside a different oil pan for that model. The 2023 SP QS preset therefore uses the same illustrative arrangement; its pan and passage geometry are not claimed to match the older models' parts. The displayed pump rotor uses the 21/43 speed ratio and opposite direction expected for a direct external gear mesh; the tooth counts and gear mesh are now sourced (see the 2026-12-23 oil section); the drawn rotor form remains unverified, and the animation does not calculate oil flow.
 
 Honda's [2017 press-image index](https://global.honda/jp/news/2017/2170418-cbr250rr/image_download.html) labels one image “aluminium cylinder sleeve” (アルミシリンダースリーブ). The caption does not establish sleeve thickness, coating, removability or the 2020 model's construction; the current generic bore surface is not a dimensionally verified sleeve.
 
@@ -95,7 +95,7 @@ Searches for the other motorcycle presets, 2026-12-23 (ZX-25R, H2R, Ninja 300, M
 - Oil filters: sizes come almost entirely from search snippets (K&N, Hiflofiltro, retailers), with conflicts for the R1M and Ninja 300. No source found states where a filter sits or which way it points, so there is nothing to overlay.
 
 Existing parts that fail the 2026-12-23 "nothing floats, nothing spins by itself" rule (CBR250RR twins; code unchanged):
-- `OilPumpRotor` turns at 21/43 of crank speed with no drive gear, driven gear or shaft drawn. The catalogue gives only the tooth counts, not module or positions, so the drive cannot be built to scale. `tests/unit/engine/mc51_oil_parts_test.gd` checks the rotation.
+- CBR250RR (MC51/MC82) oil pump drive, drawn: 21T gear on the crankshaft end (Honda parts catalogue K64N, E-16 ref. 18, 15131-K64-N00) meshing with the 43T driven gear on the pump (E-14 ref. 5, 15133-K64-N00). Tooth counts SOURCED; module, centre distance, width and position ESTIMATE. Known deviation: E-16 puts the 21T gear outboard of the primary drive gear; there the 43T gear runs into the modelled clutch, so both gears sit inboard. The catalogue page E-14 shows the MC51 filter as a spin-on cartridge (15410-MFJ-D02); the model still draws the MC14-style element there.
 - The pump housing, pickup strainer and schematic water pump have no mounts drawn; their positions are illustrative.
 - Open choice: keep these as schematic inspection aids, or remove them until measurements exist.
 
@@ -118,7 +118,7 @@ The user chose estimates with image matching for these parts, overriding the mea
 - Applies the MC14 layout to every wet-sump motorcycle. No per-model evidence for the others.
 - CBR250RR twins (MC51): filter only; their earlier illustrative pump, strainer and gallery stay, and that pump still has no drawn drive.
 - Panigale V4: no filter drawn; no position under the sump clears its headers. Filter positions moved to clear the exhaust (tests/unit/drivetrain/clip_test.gd): mirrored on the H2R and TRX520, centred on the CBR1000RR-R SP and R1M. These are clearance choices, not real positions. Camshaft feeds run along the crankcase wall and up the intake side. The pump chain sits outboard of the gearbox end wall.
-- Not built: pressure relief valve, pressure switch, sump bolt ring, gearbox shaft oil feeds, oil cooler. Cars are unchanged.
+- Not built: pressure relief valve, pressure switch, sump bolt ring, gearbox shaft oil feeds; oil cooler except on the R1M. Cars are unchanged.
 
 ## Panigale V4 firing order (2026-12-23)
 
@@ -165,7 +165,33 @@ Code: `scripts/model/engine/engine_r1m.gd`; every outline there is in mm ahead o
 | Oil filter, sight glass, pressure switch | picture 14 | filter 64 mm can; its position is good to about 20 mm |
 
 - ESTIMATES: every width across the bike (see the next section; pump and filter depth, dome height), bolt sizes, the pan bolts on the left (mirrored from the right), where both water pipes enter at the front.
-- Not built: radiator (no photo gives its size); oil cooler (side view is measured, 50 x 148 mm at 179 to 231 mm ahead, but the model's headers stand there: they run about 60 mm further forward than the real ones); raised lettering; the crank position sensor and brackets on the right; the traced alternator and sprocket covers.
+- Not built: raised lettering; the crank position sensor and brackets on the right; the traced alternator and sprocket covers.
+
+### Radiator, coolant and oil cooler (stage 5, 2026-12-24)
+
+Code: `scripts/model/bike/parts/cooling_r1m.gd` (on the chassis, so the frame is not fitted round it), the two pump pipes in `engine_r1m.gd`,
+the cooler's place in the circuit in `oil_system.gd`. R1M only. No published size for any of these parts was found; all sizes are off photographs.
+
+- Sources: Cycle World pictures 08, 09, 14 and MCNews DET_005, DET_027 (2015 R1/R1M); Yamaha recall bulletin M2015-013R for every 2015 R1/R1M,
+  https://static.nhtsa.gov/odi/rcl/2015/RCSB-15V802-4153.pdf, workshop photos on pages 3, 4, 5 and 7 (kept in `tmp/r1m_refs/cooling/`).
+- Method: side view scaled on the 1405 mm wheelbase in picture 08. Across the bike: 08, 09 and DET_005 solved together as three cameras, good to about 15 mm.
+  Tube spacing from the repeat distance in the photo.
+
+| Part | Status | Built |
+|---|---|---|
+| Radiator end tanks, core height and lean, curve | measured | about 330 mm over the tanks, core 218 mm high, middle 20 mm behind the ends, tubes 6.9 mm apart |
+| Reservoir, filler cap, lower outlet and hose | measured in the side view | on the right |
+| Oil cooler | side view and right end measured | 190 x 144 mm, passages 13 mm apart; left end mirrored: ESTIMATE |
+| Return pipe (steel) and delivery pipe (black) round the case front | order and ends seen in the bulletin | exact path is an ESTIMATE that clears the headers |
+| Oil lines, right and left | ends seen in the bulletin | path is an ESTIMATE; which one feeds the cooler is an ESTIMATE |
+| Thermostat housing behind the head, left | seen in 14 and DET_027 | size and depth ESTIMATE |
+
+- ESTIMATES with no photo: core depth 22 mm, fan size, blade count and that there is one, hot hose from the thermostat to the left tank, radiator stays, cooler hangers, the lower cooler bracket behind its front end.
+- The fan stands still: nothing in the simulation switches it on. The parts are drawn only; engine temperature does not depend on them.
+- Headers: the photo has the vertical run centred 163 mm ahead of the crank. `header_drop_back_mm` (58, R1M only) moved the model's from 225 to 167. Primaries
+  got 82 to 83 mm shorter on the drawn bike, which the in-game exhaust sound uses. The dyno builds its own layout and is unchanged.
+- The front brake hose went through the filler cap; it now passes outside it and the bottom yoke (`PAST_CAP` in `rear_r1m.gd`, ESTIMATE).
+- Not built: bleed hose at the radiator's top right, the fan's wiring, the stamped upper cooler arm, the holes in the lower bracket.
 
 ### Width across the bike (stage 3, 2026-12-23)
 
@@ -193,3 +219,36 @@ Pictures 13, 14 and 15 are Yamaha's 2015 engine cutaways (`cw_2015_r1_13..15.jpg
 - Top edge of the lower case behind the crank: 13 mm lower at the back, 3 mm at the front, to clear the inner gearbox case. ESTIMATE.
 - Clutch cable: led round the front of the right frame spar. No routing diagram found, so the path is an ESTIMATE.
 - Clutch release: was built as a mirror image, now turned instead. Same place and same arm.
+
+## R1M oil system (2026-12-27)
+
+Sources
+- SOURCED: wet sump, forced feed, 3.9 L. Yamaha 2015 YZF-R1 specification sheet, `docs/reference_images/yamaha_r1m/mcn_2015_EUR_TECHN-SPECS_03112014.jpg`.
+- SOURCED: strainer cover held by 12 bolts. Yamaha Tech Exchange M2023-002, p.2, 2015-2021 R1/R1M, https://static.nhtsa.gov/odi/tsbs/2023/MC-10234194-0001.pdf.
+- SOURCED (existence and place only): main oil gallery in the block behind the cylinders, a sprung bolt under it holding a bent piston oil jet. Cycle World 2015 R1 gallery, picture 16.
+- SOURCED (oil stand-in): Mobil 1 Racing 4T 10W-40, 85.9 mm2/s at 40 C, 13.4 at 100 C, 0.849 g/ml at 15 C. https://www.mobil.com/en-us/passenger-vehicle-lube/pds/us-xx-mobil-1-racing-4t-10w-40
+
+ESTIMATE
+- Gallery 17 mm across, 66 mm behind the cylinder axis and 65 mm below the deck, measured on picture 16 with the bore walls as 79 mm (deck line +/- 4 mm).
+- Jet tips: the photo puts them 91 mm below the deck; drawn 17 mm lower, so they clear the model's estimated piston skirt at BDC.
+- Pump on the water pump's axis (inference; no photo shows the pump). Its chain sprocket turns at clutch basket speed on the mainshaft line; no visible join to the basket is modelled. Also estimated: relief valve size and place, filter line run under the crank (82 mm), bolt positions.
+
+Gap outside the oil parts: the crank model has four main journals, so there is no feed to a fifth bearing.
+
+Not found: pump rotors and drive tooth counts, pump displacement, relief and bypass pressure, specified oil pressure, gallery sizes. Oil pressure is therefore not simulated on the R1M. `OilPressure.viscosity_pa_s` is not yet used by the engine: `engine_sim.gd` still passes one fixed viscosity.
+
+## Generic motorcycle radiator (2026-12-27)
+
+`scripts/model/bike/parts/cooling_generic.gd`: every liquid-cooled bike except the R1M (traced) and the air-cooled Sportster. A generic part, not any one bike's.
+
+- Layout reference (flat core, side tanks, cap, hoses): the R1M radiator, Cycle World 2015 R1 photo 08 and Yamaha recall M2015-013R.
+- SOURCED: core depth 26 mm. Kawasaki H2/H2R replacement listing https://s3performance.com.au/stopp-radiator-fits-kawasaki-ninja-h2-h2r-zx-1000/RRNJH215 ; TRX520 replacement listing https://nicheindustries.com/products/niche-519-crd2235a (268 x 240 x 26, search snippet, not re-verified).
+- ESTIMATE: core width and height, [256, 218] mm x (cc / 998)^0.25 (the preset's `radiator_core_mm` if it has one), tanks, cap, hoses, stays and every position. No core size was found for R6, Ninja 300, MT-07, ZX-25R, CBR250RR, CBR150R, CBR1000RR-R, RSV4, Panigale V4 or Ninja 150RR.
+- Placement is computed: ahead of the engine and exhaust, clear of the frame. Hoses run to the nearest clear casting, not to the bike's real water spigots.
+- Three hoses use fixed routes (`ROUTES`) found by a skin-clearance search: TRX520 lower, Ninja 150RR upper, RD350 upper. ESTIMATE, like every hose route. `tests/unit/drivetrain/radiator_test.gd` passes on all 22.
+- Oil sump: every four-stroke bike already has the generic pan in `engine_model.gd` (`_build_oil_pan`).
+
+
+## R1M case openings and brake line route (2026-12-27)
+
+All ESTIMATE, no reference: shaft holes radius 7 mm (mainshaft, countershaft) and 8 mm (spindle); the case joint stops short of each. The front lines, rear feed crossing points (FEED_OVER) and ABS unit position (MODULE, now 0.32 units further inboard) in parts/rear_r1m.gd were re-fitted to clear the narrowed frame.

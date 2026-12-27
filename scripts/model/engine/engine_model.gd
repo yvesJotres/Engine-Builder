@@ -513,7 +513,7 @@ func _build_engine(spec: EngineSpec) -> void:
 	if spec.layout == "inline" and spec.stroke_type != "two_stroke":
 		_build_inline_deck(bore, case_radius, case_material)
 	if spec.vehicle_type != "car" and has_node("OilPan"):
-		OilSystem.build(self, bore, not _preset_id in CBR250RR_PRESETS)
+		OilSystem.build(self, bore, not has_node("OilPumpHousing"))
 	if spec.induction == "injection" and _injector_points.size() > 1:
 		IntakeModel.build_fuel_rail(self, steel)
 		if _preset_id in AirboxZx25r.PRESETS:
@@ -640,16 +640,31 @@ func _build_cbr250rr_oil_parts(bore: float, case_radius: float, aluminium: Mater
 	# shortcut: catalogue confirms these parts; their dimensions and positions are illustrative until measured.
 	var pan_height := bore * 0.18
 	var pan_top := _crank_y - case_radius
-	var pump := _add_cyl(self, bore * 0.14, bore * 0.12, Vector3(-_shaft_len * 0.18, pan_top + bore * 0.1, -case_radius * 0.5), steel)
+	# Drive: a 21T gear on the clutch end of the crank meshes with the pump's 43T driven gear (Honda parts catalogue
+	# K64N, E-16 ref. 18 and E-14 ref. 5). Tooth counts sourced; module, centre distance and position are estimates.
+	var offset := Vector3(0.0, -0.34 * bore, -0.766 * bore) # crank axis to pump axis
+	var tooth_module := 2.0 * offset.length() / (21.0 + 43.0)
+	var line := atan2(offset.z, offset.y)
+	# shortcut: E-16 puts this gear outboard of the primary drive gear; there the 43T gear runs into the clutch as modelled,
+	# so both sit inboard of it until the clutch and pump positions are measured.
+	var gear_x := -(_shaft_len * 0.5 - bore * 0.1)
+	var pump_x := gear_x + bore * 0.12
+	var reach := pump_x - gear_x # pump shaft, out to its gear
+	var drive_gear := _add_drive_gear(_crank_node, "OilPumpDriveGear", 21, tooth_module, (_crank_node as Crankshaft).journals[0].mesh.top_radius, bore * 0.07, line, steel)
+	drive_gear.position.x = gear_x
+	var pump := _add_cyl(self, bore * 0.14, bore * 0.12, Vector3(pump_x, _crank_y, 0.0) + offset, steel)
 	pump.name = "OilPumpHousing"
 	pump.rotation.z = PI / 2.0
 	_inspection_shells.append(pump)
 	_oil_pump_rotor = Node3D.new()
 	_oil_pump_rotor.name = "OilPumpRotor"
 	pump.add_child(_oil_pump_rotor)
-	var rotor := _add_cyl(_oil_pump_rotor, bore * 0.07, bore * 0.14, Vector3.ZERO, aluminium)
+	var rotor := _add_cyl(_oil_pump_rotor, bore * 0.07, reach + bore * 0.14, Vector3(0, reach * 0.5, 0), aluminium)
 	rotor.name = "RotorShaft"
-	_add_box(_oil_pump_rotor, Vector3(bore * 0.04, bore * 0.02, bore * 0.04), Vector3(bore * 0.045, bore * 0.075, 0), aluminium).name = "RotationMark"
+	_add_box(_oil_pump_rotor, Vector3(bore * 0.04, bore * 0.02, bore * 0.04), Vector3(bore * 0.045, -bore * 0.12, 0), aluminium).name = "RotationMark"
+	var driven := _add_drive_gear(_oil_pump_rotor, "OilPumpDrivenGear", 43, tooth_module, bore * 0.07, bore * 0.07, line + PI + PI / 43.0, steel)
+	driven.position.y = reach # the housing's local y is the model's -x
+	driven.rotation.z = -PI / 2.0
 	var strainer := _add_box(self, Vector3(bore * 0.3, pan_height * 0.25, bore * 0.25), Vector3(-_shaft_len * 0.18, pan_top - pan_height * 0.7, -case_radius * 0.25), steel)
 	strainer.name = "OilPickupStrainer"
 	_inspection_shells.append(strainer)
@@ -658,7 +673,8 @@ func _build_cbr250rr_oil_parts(bore: float, case_radius: float, aluminium: Mater
 	var oil_radius := bore * 0.015
 	_add_schematic_connection("OilSchematicPickup", strainer.position, pump.position, oil_radius, oil_mat)
 	var header_z := -case_radius + oil_radius
-	var pump_header := Vector3(pump.position.x, _crank_y, header_z)
+	var header_y := _crank_y + bore * 0.3 # over the top of the 43T pump gear
+	var pump_header := Vector3(pump.position.x, header_y, header_z)
 	_add_schematic_connection("OilSchematicPumpFeed", pump.position, pump_header, oil_radius, oil_mat)
 	var journals := (_crank_node as Crankshaft).journals
 	var left := pump_header.x
@@ -666,11 +682,25 @@ func _build_cbr250rr_oil_parts(bore: float, case_radius: float, aluminium: Mater
 	for journal in journals:
 		left = minf(left, journal.position.x)
 		right = maxf(right, journal.position.x)
-	_add_schematic_connection("OilSchematicMainGallery", Vector3(left, _crank_y, header_z), Vector3(right, _crank_y, header_z), oil_radius, oil_mat)
+	_add_schematic_connection("OilSchematicMainGallery", Vector3(left, header_y, header_z), Vector3(right, header_y, header_z), oil_radius, oil_mat)
 	for i in journals.size():
 		var journal := journals[i]
 		var bearing_radius := (journal.mesh as CylinderMesh).top_radius * 1.45
-		_add_schematic_connection("OilSchematicBearing%d" % i, Vector3(journal.position.x, _crank_y, header_z), Vector3(journal.position.x, _crank_y, -bearing_radius), oil_radius, oil_mat)
+		_add_schematic_connection("OilSchematicBearing%d" % i, Vector3(journal.position.x, header_y, header_z), Vector3(journal.position.x, _crank_y, -bearing_radius), oil_radius, oil_mat)
+
+
+# A spur gear about the x axis, one tooth pointing at angle `phase` from +y toward +z.
+func _add_drive_gear(parent: Node3D, part_name: String, teeth: int, tooth_module: float, hole: float, width: float, phase: float, material: Material) -> Node3D:
+	var gear := Node3D.new()
+	gear.name = part_name
+	parent.add_child(gear)
+	var pitch := tooth_module * teeth * 0.5
+	_add_rod_eye(gear, pitch - 0.95 * tooth_module, hole, width, material).rotation.z = PI / 2.0
+	for t in teeth:
+		var a := phase + TAU * t / teeth
+		var tooth := _add_box(gear, Vector3(width, 2.0 * tooth_module, 1.4 * tooth_module), Vector3(0, cos(a), sin(a)) * pitch, material)
+		tooth.rotation.x = a
+	return gear
 
 
 func _build_cbr250rr_coolant_paths(bore: float, stroke: float) -> void:
@@ -2500,8 +2530,8 @@ func update_crank(crank_deg: float) -> void:
 	if boost_model != null and boost_model.has_node("crank_gear"): # a geared blower's whole drive
 		BoostHardware.pose_blower(boost_model, deg_to_rad(_rotation_direction * crank_deg))
 	if _oil_pump_rotor != null:
-		# shortcut: direct external 21T/43T mesh inferred from the catalogue; verify the drive layout.
-		_oil_pump_rotor.rotation.y = deg_to_rad(-_rotation_direction * crank_deg * 21.0 / 43.0)
+		# meshed with the crank's gear, so opposite to the crank; the housing's local y is the model's -x, hence the plus
+		_oil_pump_rotor.rotation.y = deg_to_rad(_rotation_direction * crank_deg * 21.0 / 43.0)
 	for wheel in _oil_drive: # chained to the mainshaft, which turns against the crank at the primary ratio
 		wheel.rotation.x = deg_to_rad(-_rotation_direction * crank_deg / maxf(_spec.primary_ratio, 1.0))
 	if _balancer != null:

@@ -6,6 +6,7 @@ extends RefCounted
 # See docs/engine_block_references.md.
 
 const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
+const OilR1M := preload("res://scripts/model/engine/oil_r1m.gd")
 const GearboxModel := preload("res://scripts/model/bike/gearbox_model.gd")
 
 const FILTER_DIA_MM := 64.0 # element diameter; unverified listings run 64-69 mm
@@ -47,7 +48,7 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	if traced:
 		filter_at = EngineR1M.build_filter(model)
 	elif has_filter:
-		_build_filter(model, filter_at, r, h, alu, steel, paper)
+		_build_filter(model, filter_at, r, h, steel, paper)
 	# Sump drain bolt beside the filter (p. 65).
 	if not traced:
 		var drain: MeshInstance3D = model._add_cyl(model, r * 0.22, pan_size.y * 0.35, Vector3(x + (r * 2.4 if x <= 0.0 else -r * 2.4), pan_bottom - pan_size.y * 0.1, -z), steel)
@@ -65,6 +66,9 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 		(bell.mesh as CylinderMesh).bottom_radius = r * STRAINER_DIA
 		model._inspection_shells.append(bell)
 		pump_pos = Vector3(x, pan_top + bore * 0.08, -pan_size.z * 0.2)
+		if traced:
+			pump_pos = OilR1M.pump_position(model)
+			OilR1M.build_pump_fittings(model, pump_pos, steel)
 		var pump: MeshInstance3D = model._add_cyl(model, bore * 0.11, bore * 0.16, pump_pos, alu)
 		pump.name = "OilPump"
 		pump.rotation.z = PI / 2.0
@@ -79,8 +83,23 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	# Filter centre to the main gallery under the crank, then up to every main bearing (p. 66).
 	var gallery_y: float = model._crank_y - case_radius + pipe
 	var gallery_z := z * 0.5
+	if traced: # the gallery runs behind the cylinders and feeds the piston jets
+		var at := OilR1M.gallery(model)
+		gallery_y = at.x
+		gallery_z = at.y
+		OilR1M.build_jets(model, steel, oil)
 	var up := Vector3(x, gallery_y, gallery_z)
-	model._add_schematic_connection("OilFilterOutlet" if has_filter else "OilPumpToGallery", filter_at if has_filter else pump_pos, up, pipe, oil) # up the centre bolt
+	if traced: # filter to the cooler, and back from it to the gallery (parts/cooling_r1m.gd draws the lines outside)
+		var castings: Transform3D = (model.get_node("R1MCastings") as Node3D).transform
+		model._add_schematic_connection("OilToCooler", filter_at, castings * EngineR1M._at(EngineR1M.COOLER_OUT), pipe, oil)
+		filter_at = castings * EngineR1M._at(EngineR1M.COOLER_BACK)
+	if traced: # under the crank's sweep, then up behind it: a straight run crosses cylinder 2
+		var low: float = model._crank_y - OilR1M.UNDER_CRANK_MM * Units.MM_TO_SCENE
+		var run := [filter_at, Vector3(filter_at.x, low, filter_at.z * 0.5), Vector3(filter_at.x, low, gallery_z), Vector3(filter_at.x, gallery_y, gallery_z)]
+		for i in 3:
+			model._add_schematic_connection("OilFilterOutlet" if i == 0 else "OilFilterOutlet%d" % i, run[i], run[i + 1], pipe, oil)
+	else:
+		model._add_schematic_connection("OilFilterOutlet" if has_filter else "OilPumpToGallery", filter_at if has_filter else pump_pos, up, pipe, oil) # up the centre bolt
 	if not own_pump:
 		return
 	var journals: Array = model._crank_node.journals
@@ -89,11 +108,14 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	for journal in journals:
 		left = minf(left, journal.position.x)
 		right = maxf(right, journal.position.x)
-	model._add_schematic_connection("OilMainGallery", Vector3(left, gallery_y, gallery_z), Vector3(right, gallery_y, gallery_z), pipe, oil)
+	if traced: # it passes all four cylinders
+		left = minf(left, model._pin_x.min())
+		right = maxf(right, model._pin_x.max())
+	model._add_schematic_connection("OilMainGallery", Vector3(left, gallery_y, gallery_z), Vector3(right, gallery_y, gallery_z), OilR1M.GALLERY_DIA_MM * 0.5 * Units.MM_TO_SCENE if traced else pipe, oil)
 	for i in journals.size():
 		var journal: MeshInstance3D = journals[i]
 		model._add_schematic_connection("OilMainFeed%d" % i, Vector3(journal.position.x, gallery_y, gallery_z),
-			Vector3(journal.position.x, model._crank_y - (journal.mesh as CylinderMesh).top_radius, 0.0), pipe, oil)
+			Vector3(journal.position.x, model._crank_y, -(journal.mesh as CylinderMesh).top_radius) if traced else Vector3(journal.position.x, model._crank_y - (journal.mesh as CylinderMesh).top_radius, 0.0), pipe, oil)
 	# Head feed: along the crankcase wall and up the intake side of each bank (the exhaust is outboard) to the camshafts of its
 	# first cylinder, so the pipe ends on a shaft (p. 66).
 	var fed := {}
@@ -115,24 +137,27 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 		model._add_schematic_connection("OilCamFeed%d" % i, riser, at, pipe, oil)
 
 
-static func _build_filter(model: Node3D, at: Vector3, r: float, h: float, alu: Material, steel: Material, paper: Material) -> void:
+static func _build_filter(model: Node3D, at: Vector3, r: float, h: float, steel: Material, paper: Material) -> void:
+	# Its own finish, so it reads against the grey sump: dark body like the R1M's can, bright fins (a colour choice, not sourced).
+	var body: Material = Materials.named("dark")
+	var bright: Material = Materials.named("alu")
 	# Filter: a ribbed cup under the sump floor, the pleated element inside it, the centre bolt up through both (p. 65).
 	var cup_r := r * 1.2
 	var cup := Node3D.new()
 	cup.name = "OilFilterHousing"
 	cup.position = at
 	model.add_child(cup)
-	var wall: MeshInstance3D = model._add_cyl(cup, cup_r, h, Vector3.ZERO, alu)
+	var wall: MeshInstance3D = model._add_cyl(cup, cup_r, h, Vector3.ZERO, body)
 	wall.name = "OilFilterCup"
 	model._covers.append(wall)
-	var lid: MeshInstance3D = model._add_cyl(cup, r * COVER_DIA, h * 0.16, Vector3(0, -h * 0.58, 0), alu)
+	var lid: MeshInstance3D = model._add_cyl(cup, r * COVER_DIA, h * 0.16, Vector3(0, -h * 0.58, 0), body)
 	lid.name = "OilFilterCover"
 	for i in 16:
 		var a := TAU * i / 16.0
-		var rib: MeshInstance3D = model._add_box(cup, Vector3(r * 0.75, h * 0.08, r * 0.09), Vector3(cos(a) * r * 0.9, -h * 0.68, -sin(a) * r * 0.9), alu)
+		var rib: MeshInstance3D = model._add_box(cup, Vector3(r * 0.75, h * 0.08, r * 0.09), Vector3(cos(a) * r * 0.9, -h * 0.68, -sin(a) * r * 0.9), bright)
 		rib.name = "OilFilterFin%d" % i
 		rib.rotation.y = a
-	model._add_cyl(cup, r * 0.28, h * 0.18, Vector3(0, -h * 0.72, 0), steel).name = "OilFilterBolt"
+	model._add_cyl(cup, r * 0.28, h * 0.18, Vector3(0, -h * 0.72, 0), bright).name = "OilFilterBolt"
 	model._inspection_shells.append(model._add_cyl(cup, r * 0.2, h * 1.3, Vector3(0, h * 0.02, 0), steel)) # the hollow centre bolt, p. 65
 	var element: MeshInstance3D = model._add_cyl(cup, r * 0.92, h * 0.86, Vector3.ZERO, paper)
 	element.name = "OilFilterElement"
