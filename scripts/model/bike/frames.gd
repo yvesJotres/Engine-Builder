@@ -118,6 +118,7 @@ var _rear: float # half width at the spars' rear end, the waist unless the type 
 var _shoulder: float
 var _airbox: AABB # empty where the airbox is not drawn
 var _seat: Dictionary # Seat.plan(), empty without a tank
+var _body: PackedScene # the preset's authored body, null when the seat is generated
 var _twin := false # twin rear shocks
 var _traced := false # the R1M's frame, whose seat and tank bolt on where the photos show it
 var _tail_brace := false # the CBR250RR tail carries a diagonal stay from the lower frame to the seat rail
@@ -202,6 +203,7 @@ static func build(host: Node3D, chassis: Node3D, kind: String, color: Color, piv
 	var frame := new()
 	frame._airbox = host.airbox
 	frame._seat = host.seat
+	frame._body = Drivetrain._preset_scene(host.seat_id, "body") if not Seat.STYLES.has(Seat.chosen_style(host.seat_style)) else null
 	var shell: MeshInstance3D = host.get_parent().find_child("TankShell", true, false) if host.get_parent() != null else null
 	if shell != null and shell.mesh != null:
 		for vertex in shell.mesh.get_faces():
@@ -345,7 +347,7 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 			var end := Vector3(shock_at.x, eye.y, eye.z)
 			_line("ShockRail%d" % side, [_side(_at_height(leg_line, eye.y), side), _side(end, side)], 0.1)
 			if tank_bottom.is_finite():
-				_line("ShockStrut%d" % side, [_side(end, side), _side(Seat.under(_seat, 0.7, Seat.bottom(_seat, 0.7) + 0.02, 0.42), side)], 0.08)
+				_line("ShockStrut%d" % side, [_side(end, side), _side(_body_point(tank_bottom, Seat.under(_seat, 0.7, Seat.bottom(_seat, 0.7) + 0.02, 0.42), 0.42), side)], 0.08)
 		mount_z = eye.z
 	return {"shoulder": shoulder, "foot_front": type.get("foot", plate_z - pivot.z + 0.1), "paint": _paint, "half": shock_at.x,
 		"z": func(y: float) -> float: return minf(_at_height(leg_line, y).z, mount_z)}
@@ -531,6 +533,16 @@ func _cushion(end: Vector3, side: int) -> void:
 		BikeChassis.add_member(_parent, "TankCushion%d_%d" % [_parent.get_child_count(), side], from, from + Vector3(0, reach, 0), 0.09, _steel)
 
 
+# p moved onto the authored body's underside when the preset has one (its origin is the tank bottom); p otherwise.
+func _body_point(tank_bottom: Vector3, p: Vector3, half: float) -> Vector3:
+	if _body == null or not tank_bottom.is_finite():
+		return p
+	var mount := Seat.body_mount(_body, half, p.z - tank_bottom.z)
+	if not is_finite(mount.y):
+		return p
+	return Vector3(mount.x, tank_bottom.y + mount.y + 0.02, p.z) # 2 mm inside the underside
+
+
 func _carry_tank_and_seat(top: Array, tank_bottom: Vector3, side: int) -> void:
 	var y := tank_bottom.y - 0.12
 	var ends := []
@@ -561,7 +573,7 @@ func _carry_tank_and_seat(top: Array, tank_bottom: Vector3, side: int) -> void:
 		_cushion(rail, side)
 	if not box.has_volume():
 		BikeChassis.add_member(_parent, "TankRail%d" % side, _side(ends[0], side), _side(ends[1], side), 0.08, _paint)
-	var tail: Vector3 = Seat.under(_seat, 0.7, Seat.bottom(_seat, 0.7) + 0.02, 0.42)
+	var tail: Vector3 = _body_point(tank_bottom, Seat.under(_seat, 0.7, Seat.bottom(_seat, 0.7) + 0.02, 0.42), 0.42)
 	var rider: Vector3 = Seat.under(_seat, 0.34, Seat.bottom(_seat, 0.34) - 0.02, 0.5)
 	var crown: Vector3 = _marks.B
 	var on_heads: bool = top[-1] == _marks.Hr # no spar reaches the rear leg: the seat hangs off the cylinder heads and the leg
@@ -576,7 +588,7 @@ func _carry_tank_and_seat(top: Array, tank_bottom: Vector3, side: int) -> void:
 	var upper := Vector3(rider.x, rider.y, minf(rider.z, knee.z - 0.5))
 	_line("SeatRail%d" % side, [_side(from, side), _side(knee, side), _side(upper, side), _side(tail, side)], 0.09)
 	if not _twin: # twin shocks have their own rail and strut
-		_line("Subframe%d" % side, [_side(stay, side), _side(tail + Vector3(0.02, -0.02, 0.35), side)], 0.08)
+		_line("Subframe%d" % side, [_side(stay, side), _side(_body_point(tank_bottom, tail + Vector3(0.02, -0.02, 0.35), 0.42), side)], 0.08)
 		if _tail_brace:
 			_line("SubframeBrace%d" % side, [_side(stay, side), _side(upper, side)], 0.075)
 

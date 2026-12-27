@@ -84,6 +84,36 @@ static func bottom(seat: Dictionary, along: float) -> float:
 	return low if low < INF else 0.0
 
 
+# The authored body's underside at x and z (body space, origin at the tank outlet): Vector2(x, y). x moves in to the body's
+# edge where the body is narrower than x; y is INF where the body has no vertices. shortcut: vertices within 10 mm of x and
+# 15 mm of z, not a ray cast; upgrade to a ray cast if a rail end floats.
+static func body_mount(body_scene: PackedScene, x: float, z: float) -> Vector2:
+	var inst := body_scene.instantiate() as Node3D
+	var band := PackedVector3Array()
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var t := mi.transform
+		var n := mi.get_parent() as Node3D
+		while n != null and n != inst:
+			t = n.transform * t
+			n = n.get_parent() as Node3D
+		for v in mi.mesh.get_faces():
+			var p: Vector3 = t * v
+			if absf(p.z - z) < 0.15:
+				band.append(p)
+	inst.free()
+	var half := 0.0
+	for p in band:
+		half = maxf(half, absf(p.x))
+	var at := minf(x, half - 0.05)
+	var low := INF
+	for p in band:
+		if absf(p.x - at) < 0.1:
+			low = minf(low, p.y)
+	return Vector2(at, low) if low < INF else Vector2(INF, INF)
+
+
 static func build(chassis: Node3D, seat: Dictionary, rear: Vector3, tyre_radius: float, cover: Material, paint: Material) -> void:
 	var style: Dictionary = seat.style
 	_loft(chassis, "Seat", seat, style.rider, cover)
