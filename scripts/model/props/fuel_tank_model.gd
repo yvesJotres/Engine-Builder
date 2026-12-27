@@ -113,6 +113,15 @@ func set_shell_scene(scene: PackedScene) -> bool:
 	return true
 
 
+# An authored bodywork set brings its own tank and filler. Only the outlet and the pump under the floor still show then.
+func set_covered(covered: bool) -> void:
+	for child: Node3D in get_children():
+		if child.name != "TankOutlet" and child.name != "FuelPump":
+			child.visible = not covered
+	if not covered and is_instance_valid(_authored_shell):
+		get_node("TankShell").visible = false
+
+
 func _tank_mesh() -> ArrayMesh:
 	var sections := [Vector3(-0.5, 0.12, 0.38), Vector3(-0.38, 0.65, 0.72), Vector3(-0.12, 0.95, 0.92), Vector3(0.12, 1.0, 0.85), Vector3(0.34, 0.72, 0.68), Vector3(0.5, 0.16, 0.35)]
 	var rings: Array[PackedVector3Array] = []

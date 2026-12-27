@@ -89,6 +89,8 @@ static func add_leg(host: Node3D, parent: Node3D, side: int, steel: Material, da
 	for i in 2:
 		var at := clamp_at - axis * 0.03 + Vector3((i - 0.5) * 0.22, 0.0, 0.0)
 		BikeChassis.add_member(parent, "ForkPinchBolt%d_%d" % [side, i], at - frame.z * 0.17, at + frame.z * 0.20, 0.045, steel)
+	if host.bodywork != null: # an authored mudguard brings its own fixings to the legs
+		return
 	# the mudguard rides with the wheel, so it hangs off the unsprung half of the leg
 	var fender_x: float = side * (host._front_half + 0.12)
 	var from := bottom + axis * (FOOT_TOP - 0.32 if parts.fork == BikeRunningGear.Fork.INVERTED else 2.70)

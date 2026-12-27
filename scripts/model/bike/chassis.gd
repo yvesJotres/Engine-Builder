@@ -18,7 +18,7 @@ const REAR_BRAKE_PEDAL_SIDE := -1.0
 
 
 # body_scene: optional authored seat and tail, origin at the tank outlet. headlight_scene: optional, origin at the headstock.
-# Missing scenes fall back to the generated seat and no headlight.
+# Missing scenes fall back to the generated seat and no headlight. host.bodywork, when set, is a whole authored set on the front axle.
 static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Vector3, tank_bottom: Vector3, frame_half_width: float, steel: Material, dark: Material, engine_bounds: AABB, body_scene: PackedScene = null, headlight_scene: PackedScene = null) -> void:
 	var chassis := Node3D.new()
 	chassis.name = "Chassis"
@@ -41,6 +41,9 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 	var seat_rear := Vector3.ZERO
 	if tank_bottom.is_finite():
 		var tank: AABB = host.tank_box if host.tank_box.has_volume() else AABB(tank_bottom + Vector3(-1.2, 0.0, -1.4), Vector3(2.4, 1.4, 3.6))
+		if host.bodywork != null: # the subframe goes to the authored seat, which hangs behind the authored tank
+			var shell := host.bodywork.get_node("TankShell") as MeshInstance3D
+			tank = host.bodywork.transform * (shell.transform * shell.get_aabb())
 		seat = Seat.plan(host.seat_id, tank, host.airbox, rear, host._rear_tire_radius)
 		seat_rear = Seat.under(seat, 0.7, Seat.bottom(seat, 0.7) + 0.02, 0.0)
 		host.seat = seat
@@ -71,7 +74,13 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 			BikeChassis.add_member(chassis, "TankFront%d" % side, tank_front, BikeForks.steer_point(host, -0.45) + Vector3(side * 0.18, 0.0, 0.0), 0.09, dark) # low on the head tube, under the tank
 			BikeChassis.add_member(chassis, "SeatRail%d" % side, tank_rear, rail_end, 0.08, dark)
 			BikeChassis.add_member(chassis, "Subframe%d" % side, frame_shoulder, rail_end, 0.08, dark)
-	add_front_fender(chassis, front, host._front_tire_radius, host._front_half, dark)
+	if host.bodywork != null:
+		chassis.add_child(host.bodywork)
+		for part: Node in chassis.get_children(): # the rear frame under the authored seat is black
+			if part is MeshInstance3D and (str(part.name).begins_with("SeatRail") or str(part.name).begins_with("Subframe")):
+				(part as MeshInstance3D).material_override = Materials.black()
+	else:
+		add_front_fender(chassis, front, host._front_tire_radius, host._front_half, dark)
 	# one casting: tapered arms, top ribs, pivot tube, cross-brace, axle blocks, chain slider
 	# the drive side (the chain side: the sign of _chain_x, world +X = the rider's left by default) has to clear the
 	# chain, then the sprocket, by a wheelbuilder's air gap: the arm is outboard of both
@@ -123,7 +132,7 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		body.name = "AuthoredBody"
 		body.position = tank_bottom
 		chassis.add_child(body)
-	elif tank_bottom.is_finite():
+	elif tank_bottom.is_finite() and host.bodywork == null:
 		Seat.build(chassis, seat, rear, host._rear_tire_radius, dark, host.tank_paint if host.tank_paint != null else dark)
 	if tank_bottom.is_finite():
 		var spring := StandardMaterial3D.new()
