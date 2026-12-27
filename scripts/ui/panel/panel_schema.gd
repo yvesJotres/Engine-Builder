@@ -358,7 +358,7 @@ const CONTROLS := {
 	},
 	"pivot_back": {
 		"label": "Pivot setback (mm)", "type": "spin", "category": "Running gear",
-		"min": -100.0, "max": 100.0, "step": 1.0, "default": 0.0, "unit": "mm",
+		"min": -100.0, "max": 100.0, "step": 0.1, "default": 0.0, "unit": "mm",
 		"spec_field": "pivot_back_mm", "preset_key": "pivot_back_mm",
 		"tooltip": "Drawing only. Moves the swingarm pivot back; the arm gets shorter, the axle stays.",
 	},

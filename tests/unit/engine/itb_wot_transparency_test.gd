@@ -62,7 +62,8 @@ func _wot_case(preset: String, rpm: float) -> Dictionary:
 		for ci in n:
 			var c: Cylinder = sim.cylinders[ci]
 			ratio_sum += c.node_p / sup
-			node_hi = maxf(node_hi, c.node_p)
+			if c.runner_q >= 0.0: # a runner pushing air back out lifts the body above supply by the plate's own pressure drop
+				node_hi = maxf(node_hi, c.node_p)
 			plate_m[ci] += c.node_plate_mass
 			bypass_m[ci] += c.node_bypass_mass
 			drawn_kg[ci] += float(sim.intake.node_drawn(ci)) * DT2
