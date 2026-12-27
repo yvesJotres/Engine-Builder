@@ -557,7 +557,8 @@ func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.
 
 func animate_shift(up: bool) -> void:
 	if is_instance_valid(_shift_pedal):
-		_shift_pedal.rotation.x = -SHIFT_PEDAL_ANGLE if up else SHIFT_PEDAL_ANGLE
+		var lift: float = _shift_pedal.get_meta("up", -SHIFT_PEDAL_ANGLE) # a lever that lies behind its pivot lifts the other way
+		_shift_pedal.rotation.x = lift if up else -lift
 
 
 func _add_disc(parent: Node3D, radius: float, width: float, mat: Material, marker_mat: Material, x: float) -> void:

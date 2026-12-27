@@ -3,6 +3,7 @@ extends RefCounted
 # Drawn shift linkage, pedal to drum: rod, spindle arm, spindle, claw on the drum pins, star plate on the drum end,
 # sprung stopper arm with its roller, and the spindle return spring. Every size here is an estimate, not a measured part.
 # The pedal and spindle arms are equal and parallel (a parallelogram), so the spindle turns by the pedal's angle.
+# The R1M's lever and shaft arms differ (FootrestR1M), so there the spindle's angle is solved from the rod's length.
 # The drum still follows the selected gear (GearboxSelector), so a shift the dogs refuse strokes the claw and nothing else.
 
 const Revolved := preload("res://scripts/model/parts/revolved_mesh.gd")
@@ -36,6 +37,9 @@ var _spindle_yz: Vector2
 var _stopper_pivot: Vector2
 var _ends: Vector2 # the spindle's two ends along X
 var _steel: Material
+var _lever := Vector3.ZERO # an unequal linkage: the pedal's pivot and its ball from there
+var _ball := Vector3.ZERO
+var _arm := Vector3.ZERO # the spindle's ball, from its axis
 var _arm_length: float
 var _rest_angle: float # stopper arm, seated in a gear's valley
 var _swing: float # which way round the pivot lifts the roller off the star
@@ -202,8 +206,21 @@ func follow_drum() -> void:
 
 
 # The arm and rod outside the case. pedal: the shift pedal's pivot, in the gearbox's space.
-func connect_pedal(pedal: Vector3) -> void:
+func connect_pedal(pedal: Vector3, ball := Vector3.ZERO) -> void:
 	var side := 1.0 if pedal.x >= 0.0 else -1.0
+	if ball != Vector3.ZERO:
+		_lever = pedal
+		_ball = ball
+		_arm = RearR1M.at(Vector3.ZERO, 0.0, FootrestR1M.SHAFT_ARM)
+		var from_x := _ends.y if side > 0.0 else _ends.x
+		Selector._round_part(spindle, "ShiftStub", Revolved.ring(SPINDLE_RADIUS, 0.0, absf(pedal.x - from_x) + 0.07), Vector3((pedal.x + from_x + side * 0.07) * 0.5, 0, 0), _steel)
+		FootrestR1M.build_shaft_arm(spindle, pedal.x, _arm, _steel)
+		rod = Node3D.new()
+		rod.name = "ShiftRod"
+		_parent.add_child(rod)
+		FootrestR1M.build_rod(rod, _rod_length(), _steel)
+		set_angle(0.0)
+		return
 	var arm_x := pedal.x - side * PEDAL_ARM_INSET
 	var end := _ends.y if side > 0.0 else _ends.x
 	Selector._round_part(spindle, "ShiftStub", Revolved.ring(SPINDLE_RADIUS, 0.0, absf(arm_x - end)), Vector3((arm_x + end) * 0.5, 0, 0), _steel)
@@ -218,7 +235,31 @@ func connect_pedal(pedal: Vector3) -> void:
 		Selector._round_part(rod, "RodEnd", Revolved.ring(0.028, 0.0, 0.03), at, _steel)
 
 
+func _rod_length() -> float:
+	return (Vector3(_lever.x, _spindle_yz.x, _spindle_yz.y) + _arm).distance_to(_lever + _ball)
+
+
+# Where the rod's length lets the spindle's arm meet the lever's ball: two circles crossing, the one nearest rest.
+func _solve_unequal(angle: float) -> void:
+	var axis := Vector3(_lever.x, _spindle_yz.x, _spindle_yz.y)
+	var low := _lever + _ball.rotated(Vector3.RIGHT, angle)
+	var d := low - axis
+	var length := _rod_length()
+	var reach := acos(clampf((_arm.length_squared() + d.length_squared() - length * length) / (2.0 * _arm.length() * d.length()), -1.0, 1.0))
+	var toward := atan2(d.z, d.y)
+	var rest := atan2(_arm.z, _arm.y)
+	var a := wrapf(toward + reach - rest, -PI, PI)
+	var b := wrapf(toward - reach - rest, -PI, PI)
+	spindle.rotation.x = a if absf(a) < absf(b) else b
+	var top := axis + _arm.rotated(Vector3.RIGHT, spindle.rotation.x)
+	rod.position = top
+	rod.quaternion = Quaternion(Vector3.DOWN, top.direction_to(low))
+
+
 func set_angle(angle: float) -> void:
+	if _ball != Vector3.ZERO:
+		_solve_unequal(angle)
+		return
 	spindle.rotation.x = angle
 	if rod != null:
 		rod.position = Vector3(0, ARM * (1.0 - cos(angle)), -ARM * sin(angle))

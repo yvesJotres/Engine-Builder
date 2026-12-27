@@ -466,13 +466,13 @@ func snap_selector(selected_gear: int) -> void:
 
 
 # The arm and rod from the shift spindle to the pedal; call after build() once the pedal exists.
-func build_shift_linkage(pedal_pivot: Vector3) -> void:
+func build_shift_linkage(pedal: Node3D) -> void:
 	if _linkage:
-		_linkage.connect_pedal(pedal_pivot)
+		_linkage.connect_pedal(pedal.position, pedal.get_meta("ball", Vector3.ZERO))
 	preload("res://scripts/model/parts/mesh_finish.gd").apply(self)
 
 
-# The pedal's angle about its pivot, which the spindle copies.
+# The pedal's angle about its pivot, which the linkage passes to the spindle.
 func set_shift_angle(angle: float) -> void:
 	if _linkage:
 		_linkage.set_angle(angle)

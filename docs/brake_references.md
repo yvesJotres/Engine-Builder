@@ -257,3 +257,41 @@ Overlay rerun with the same scale: the two model cap-screw centres now sit on th
 Remaining gaps: the 2020 N01 casting and the 2017 J01 photo have not been shown to be the same external shape; the 2020 oil bolt is GAZ-981, while the 2017 parts page lists MS9-612. The lever is still the project's generic straight lever with a new high pivot and drop, not the cast part 14 shape. The holder's C-clamp opening and the exact mounting-ear size are approximations. There is no transparent view yet. The outer dimensions are still photo-derived, not from a dimensioned drawing or a measured master.
 
 Checks after the rebuild: `tests/unit/drivetrain/cbr250rr_master_test.gd` 40 checks pass; `cockpit_test.gd`, `brake_visual_test.gd`, `clip_test.gd` (21 presets, no clipped pairs) and `front_suspension_test.gd` (1016 checks) pass. Render and overlay: `godot --path . -s res://tools/diagnostics/render_cbr250rr_master.gd` and `godot --path . -s res://tools/diagnostics/overlay_cbr250rr_master.gd`. The eight check views from this rebuild (top, outboard, inboard, front, above, bare top, bare above, overlay) are saved in `docs/reference_images/brakes/honda_cbr250rr/checks/`; the source photo, screw-ellipse crops and the 2020 parts-catalogue diagram are in the parent folder.
+
+## YZF-R1M foot controls and sidestand (parts/footrest_r1m.gd, 2026-12-27)
+
+Applies to: 2015 YZF-R1 / R1M (2CR). Used by the R1M preset only. No drawing, parts-list picture or published dimension was found; dealer and manual sites refuse automated reading. Every figure below is read from photos.
+
+| Photo | Used for |
+|---|---|
+| Left side, R1M, 2015x1343 (1.0643 mm/px, `docs/frame_references.md`) | positions on the left: lever, rod, sidestand, peg |
+| Cycle World gallery 08, bare frame (1.3010 mm/px, turned back 2.39 degrees) | positions on the right: hanger, brake pedal |
+| Cycle World gallery 12, left close-up | outlines of the lever, bracket and hanger relief, fitted to points measured on the side photo (hanger fit within 0.3 mm) |
+| [2015 YZF-R1, Warsaw show, left](https://commons.wikimedia.org/wiki/File:Yamaha_YZF-R1_(MSP15).JPG) and [right](https://commons.wikimedia.org/wiki/File:Yamaha_YZF-R1_(2)_(MSP15).JPG), CC BY-SA 3.0 | shapes only: peg teeth, tip bolt, rod ends, sensor, sidestand, pedal |
+| 2020 R1M from above | widths, about 1.43 mm/px at peg height. The scale comes from the peg-to-toe spacing. That 2020 shares these parts with 2015 is assumed |
+
+MEASURED, from the swingarm pivot (ahead, up, mm). Side-view positions are good to about 2 mm, widths to about 5 mm:
+
+| Part | Value |
+|---|---|
+| Peg | (-187, -26); ribbed part 214 to 291 mm from the middle of the bike; tip bolt 27 mm down and 14 mm back |
+| Shift lever | pivot (58, -140), ball (110, -130), toe (-51, -88): the toe is behind the pivot |
+| Shift rod | almost upright, about 256 mm between balls in the photo |
+| Shaft's clamp arm | 29 mm, pointing forward |
+| Brake pedal toe | (-66, -65) to (-46, -75), 176 to 221 mm from the middle |
+| Sidestand | pivot (17, -160), folded back to about (-238, -140) |
+
+ESTIMATE:
+- The brake pedal's pivot, (-166, -32), and its line across the bike. The hanger hides both.
+- How the sidestand bracket is fixed to the frame, its 12 mm thickness and distance from the middle.
+- The rod's distance from the middle: taken as the lever's.
+- Travel: the shaft turns 0.26 rad as on the other bikes, which the measured arms make about 0.14 rad and 17 mm at the toe.
+- Tooth size on the peg and toe pad, bolt and pin diameters, plate thickness, spring wire.
+
+The game's shift shaft sits at (91, 142); the photo shows about (92, 128). It follows the gearbox and was left alone, so the rod is longer than in the photo.
+
+Known gap: with the toe behind the pivot, an upshift turns the shaft the opposite way to the other bikes, but the shift drum still turns the same way as theirs. Which way the real drum turns was not found.
+
+Not built: the quick-shifter's lead, the brake pedal's return spring, the brake light switch and the sidestand switch.
+
+Checks: `tests/unit/drivetrain/shift_linkage_test.gd -- yamaha_yzf_r1m` (rod stays on both balls), `rear_r1m_test.gd` (pushrod), overlays `left` and `rear`.

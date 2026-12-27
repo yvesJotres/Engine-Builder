@@ -1823,7 +1823,7 @@ func _rebuild_scene() -> void:
 		BikeControlLines.build(_drivetrain, _model, _clutch, engine_bounds, spec)
 		_gearbox.build(_model.crank_position(), spec, primary_x, _drivetrain._chain_x, not GearboxModel.CASE_CONFLICTS.has(selected_id))
 		_gearbox.synchronize_primary(_crank, spec.primary_ratio, _model._rotation_direction)
-		_gearbox.build_shift_linkage(_drivetrain._shift_pedal.position)
+		_gearbox.build_shift_linkage(_drivetrain._shift_pedal)
 		_fuel_line.build(_tank.feed_position(), _model.fuel_feed_positions(), spec.induction)
 		if has_meta("staged_start"):
 			await get_tree().process_frame

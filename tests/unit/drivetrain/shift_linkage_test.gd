@@ -18,7 +18,8 @@ const SWEEP_STEPS := 72
 const SWEEP_BETWEEN := 8 # drum angles sampled between two adjacent detents
 const SEAT_OFFSET := 0.12 # drum angle either side of a detent, for the seating check
 const OUTLINE_STEP := 0.004 # star outline sampling, radians
-const EXTERNAL_LABELS := ["ShiftStub", "ShiftArm", "Rod", "RodEnd"] # outside the case; checked in section 4
+const EXTERNAL_LABELS := ["ShiftStub", "ShiftArm", "Rod", "RodEnd", "ShiftClamp", "ShiftClampLug", "ShiftPinchBolt", "RodThread", "RodNutUpper", "RodNutLower",
+	"SensorNeck", "SensorBody", "SensorPlug", "SensorCollar", "SensorTaper"] # outside the case; checked in section 4
 const PARENT_PREFIXES := ["Stopper", "Spring", "Return"] # linkage parts built on the gearbox itself, not on a sub-node
 
 # Detent and internal cases, the same as gearbox_selector_clearance_test.gd
@@ -109,7 +110,7 @@ func _assembled(id: String, spec: EngineSpec) -> void:
 	var gearbox := GearboxModel.new()
 	root.add_child(gearbox)
 	gearbox.build(crank, spec, primary_x, bike._chain_x, not GearboxModel.CASE_CONFLICTS.has(id))
-	gearbox.build_shift_linkage(bike._shift_pedal.position)
+	gearbox.build_shift_linkage(bike._shift_pedal)
 	var exhaust := Exhaust.new()
 	root.add_child(exhaust)
 	exhaust.build(ExhaustLayout.build(spec, engine.exhaust_ports(), crank, Ground.Y, bike.rear_axle, engine.exhaust_port_directions(), bike._rear_axle_span))
@@ -137,11 +138,14 @@ func _assembled(id: String, spec: EngineSpec) -> void:
 
 	_check_labels(lk, gearbox._selector.drum, id)
 
+	# the R1M's lever turns less than its shaft: unequal arms (FootrestR1M)
+	var stroke: float = pedal.get_meta("up", Drivetrain.SHIFT_PEDAL_ANGLE)
+	var turn := FootrestR1M.SHAFT_TURN / stroke if pedal.has_meta("up") else 1.0
 	# Section 1: four-bar. Rest first, so "back at rest" has something to compare with.
 	pedal.rotation.x = 0.0
 	gearbox.set_shift_angle(pedal.rotation.x)
 	var rest := _rod_end_points(rod_ends)
-	for a in [-Drivetrain.SHIFT_PEDAL_ANGLE, 0.0, Drivetrain.SHIFT_PEDAL_ANGLE]:
+	for a in [-stroke, 0.0, stroke]:
 		pedal.rotation.x = a
 		gearbox.set_shift_angle(pedal.rotation.x) # main.gd does this every frame
 		var spindle_tip := _radial_tip(shift_arm, lk.spindle)
@@ -151,11 +155,11 @@ func _assembled(id: String, spec: EngineSpec) -> void:
 			or (ends[1].distance_to(spindle_tip) < TOL and ends[0].distance_to(pedal_tip) < TOL)
 		check(pairs_ok, "%s: four-bar open at pedal %.2f: rod ends %s %s, spindle tip %s, pedal tip %s"
 			% [id, a, str(ends[0]), str(ends[1]), str(spindle_tip), str(pedal_tip)])
-		check(absf(lk.spindle.rotation.x - a) < 1e-6, "%s: spindle %.4f does not copy pedal %.4f" % [id, lk.spindle.rotation.x, a])
+		check(absf(lk.spindle.rotation.x - a * turn) < (1e-6 if turn == 1.0 else 0.01), "%s: spindle %.4f does not follow pedal %.4f" % [id, lk.spindle.rotation.x, a])
 	pedal.rotation.x = 0.0
 	gearbox.set_shift_angle(pedal.rotation.x)
 	var back := _rod_end_points(rod_ends)
-	check(absf(lk.spindle.rotation.x) < 1e-6 and lk.rod.position.length() < TOL, "%s: spindle or rod not back at rest" % id)
+	check(absf(lk.spindle.rotation.x) < 1e-6 and (turn != 1.0 or lk.rod.position.length() < TOL), "%s: spindle or rod not back at rest" % id)
 	check(back[0].distance_to(rest[0]) < TOL and back[1].distance_to(rest[1]) < TOL, "%s: rod ends not back at rest after the stroke" % id)
 
 	# Section 4: the external parts (stub, arm, rod, ends) against everything else on the bike.
@@ -163,7 +167,7 @@ func _assembled(id: String, spec: EngineSpec) -> void:
 	ext_nodes.append_array(lk.rod.find_children("*", "MeshInstance3D", true, false))
 	var obstacle_count := 0
 	var chain_here := 0
-	for a in [-Drivetrain.SHIFT_PEDAL_ANGLE, 0.0, Drivetrain.SHIFT_PEDAL_ANGLE]:
+	for a in [-stroke, 0.0, stroke]:
 		pedal.rotation.x = a
 		gearbox.set_shift_angle(pedal.rotation.x)
 		var ext_entries: Array = []

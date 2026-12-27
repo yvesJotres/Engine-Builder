@@ -267,10 +267,12 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 		var traced: bool = host._running_gear.rear.rotor == BikeRunningGear.Rotor.R1M_REAR
 		var pivot := (host.get_node("Chassis/SwingarmPivot") as Node3D).position if traced else Vector3.ZERO
 		if traced:
-			RearR1M.add_rearset(controls, pivot, side, steel, Materials.custom(Color(0.10, 0.10, 0.11), 0.55, 0.4), rubber)
+			FootrestR1M.add_rearset(controls, pivot, side, steel)
 			if side == int(REAR_BRAKE_PEDAL_SIDE):
-				host._brake_pedal = RearR1M.add_pedal(controls, pivot, side, steel, rubber)
-				continue
+				host._brake_pedal = FootrestR1M.add_pedal(controls, pivot, side, steel)
+			else:
+				host._shift_pedal = FootrestR1M.add_shift_lever(controls, pivot, steel, rubber)
+			continue
 		else:
 			var plate_x: float = side * (RearSuspension.frame_half(host) - 0.05)
 			var upper_mount := mount + Vector3(0.0, 0.45, -0.1)
@@ -308,8 +310,6 @@ static func build_foot_controls(host: Node3D, countershaft: Vector3, half_width:
 		BikeChassis.add_member(pedal, "Lever", Vector3.ZERO, toe, 0.055, steel)
 		BikeChassis.add_member(pedal, "ToePad", toe, toe + Vector3(side * 0.3, 0, 0), 0.09, rubber)
 		BikeChassis.add_member(pedal, "Pivot", Vector3(-0.08, 0, 0), Vector3(0.08, 0, 0), 0.10, steel)
-		if traced: # the footrest is further back, so the shift pedal turns on its own stud in the frame's leg
-			BikeChassis.add_member(controls, "ShiftPedalStud", Vector3(side * 1.50, pedal.position.y, pedal.position.z), pedal.position, 0.06, steel)
 		if is_brake:
 			host._brake_pedal = pedal
 		else:

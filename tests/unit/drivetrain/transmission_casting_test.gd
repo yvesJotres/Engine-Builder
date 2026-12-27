@@ -32,7 +32,7 @@ func _init() -> void:
 			print("FAIL ", id, " assembled without its gearbox case")
 			_fails += 1
 		gearbox.build(crank, spec, primary_x, bike._chain_x, not GearboxModel.CASE_CONFLICTS.has(id))
-		gearbox.build_shift_linkage(bike._shift_pedal.position)
+		gearbox.build_shift_linkage(bike._shift_pedal)
 		await process_frame
 		var crank_gear := gearbox._primary_crank
 		var clutch_gear := gearbox._primary_clutch
