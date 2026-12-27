@@ -38,6 +38,7 @@ extends Resource
 @export var clutch_release_model := "cover_pull" # drawing only: how the cable moves the pressure plate, see clutch_release.gd; "automatic" has no hand lever
 @export var clutch_spring_count := 6 # drawing only
 @export var chain_side := "left" # visual option: RIDER's side the chain, the swingarm and (single-sided) the rear brake sit on. "left" is world +X (the bike faces +Z) and is what the model has always drawn; "right" mirrors the plane. The engine's own crank stubs do not move.
+@export var fairing := true # drawing only: the cowl and side panels, on presets with an authored bodywork.glb
 @export var cam_drive_style := "chain" # visual option for four-stroke engines
 @export var cam_layout := "dohc" # visual/mechanical option for four-stroke engines: dohc | sohc | ohv (pushrods). Valve timing and lift are unchanged.
 @export var induction := "injection" # how the fuel gets in: "injection" (a nozzle per cylinder) | "carburettor" (a bell with a float bowl, two-strokes)

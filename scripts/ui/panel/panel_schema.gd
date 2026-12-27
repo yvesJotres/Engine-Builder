@@ -131,7 +131,7 @@ const CATEGORY_KEYS := {
 		"abs_enabled", "traction_control_enabled",
 	],
 	"Vehicle": [
-		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "frame_style", "swingarm_style", "chain_side",
+		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "frame_style", "swingarm_style", "chain_side", "fairing",
 		"fork_model", "front_brake_model", "rear_brake_model", "wheel_model", "throttle_link_model", "clutch_link_model",
 	],
 	"Sound": [
@@ -306,6 +306,11 @@ const CONTROLS := {
 		"items": ["left", "right"], "default_index": 0,
 		"spec_field": "chain_side", "preset_key": "chain_side",
 		"tooltip": "Which side of the rider the chain, swingarm and (single-sided) rear brake sit on. Left is how the model draws every bike by default. Appearance only: no simulated number changes.",
+	},
+	"fairing": {
+		"label": "Fairing", "type": "toggle", "category": "Vehicle", "default": true,
+		"spec_field": "fairing", "preset_key": "fairing",
+		"tooltip": "Show the cowl, screen, mirrors and side panels, or take them off to see the engine. Only bikes with modelled bodywork have them (YZF-R1M). Appearance only: no simulated number changes.",
 	},
 	"cam_drive_style": {
 		"label": "Cam drive model", "type": "option", "category": "Valvetrain",

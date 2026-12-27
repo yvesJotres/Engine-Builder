@@ -1620,6 +1620,7 @@ func _rebuild_scene() -> void:
 		_drivetrain.tank_paint = BikeSeat.tank_paint(_tank)
 		_drivetrain.engine_boxes = BikeFrames.engine_boxes(_model)
 		_drivetrain.build(Ground.Y, GearboxModel.countershaft_position(_model.crank_position(), spec), _tank.outlet_position(), frame_half_width, spec.abs_hardware(), engine_bounds, spec, selected_id)
+		_tank.set_covered(_drivetrain.bodywork != null)
 		_build_cell_equipment()
 		if spec.v3r_style:
 			_drivetrain.add_v3r_bodywork(_tank.outlet_position())
