@@ -67,7 +67,7 @@ static func exhaust_port(x: float, deck: float) -> Vector3:
 
 
 static func exhaust_direction() -> Vector3:
-	return Vector3(0, EX_OUT.y, EX_OUT.x)
+	return Vector3(0, EX_OUT.y, EX_OUT.x).normalized()
 
 
 static func intake_port(x: float, deck: float) -> Vector3:
@@ -76,7 +76,7 @@ static func intake_port(x: float, deck: float) -> Vector3:
 
 static func intake_direction(at_throttle: bool) -> Vector3:
 	var out := THROTTLE_OUT if at_throttle else IN_OUT
-	return Vector3(0, out.y, out.x)
+	return Vector3(0, out.y, out.x).normalized()
 
 
 static func build(model: Node3D, bank: Node3D, bore: float, deck: float, centres: Array) -> void:
