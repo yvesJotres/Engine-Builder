@@ -19,7 +19,7 @@ Plan: each session works in its own git worktree and branch, then merges. Until 
 | Brakes & wheels (**to start**) | `scripts/model/bike/brakes.gd`, `scripts/model/bike/calipers.gd`, brake hoses and master cylinders, wheels and rims |
 | Fuel & intake (**to start**) | `scripts/model/engine/air_cleaner.gd`, airbox, fuel line and tank outlet |
 | Electrical (**to start**) | Wiring, battery, ignition coils and their leads. These are the only parts allowed to move with a dynamo or generator. |
-| Bodywork (**to start**) | Tank shell, seat, fairings and the headlight |
+| Bodywork (R1M session, started 2026-12-27) | Tank shell, seat, fairings and the headlight; `assets/models/yamaha_yzf_r1m/bodywork.glb`, its build script, test and reference notes |
 | Verification (**to start**) | Reference overlays and rule checks across every session: floating parts, unpowered motion, measurements and scale. Writes the reports, edits no geometry. |
 | Main session | Coordination only. It no longer owns `ignition_hardware.gd`, which moved to Valvetrains & Ignition. |
 

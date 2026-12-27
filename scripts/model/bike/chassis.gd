@@ -80,7 +80,10 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 			BikeChassis.add_member(chassis, "TankFront%d" % side, tank_front, BikeForks.steer_point(host, -0.45) + Vector3(side * 0.18, 0.0, 0.0), 0.09, dark) # low on the head tube, under the tank
 			BikeChassis.add_member(chassis, "SeatRail%d" % side, tank_rear, rail_end, 0.08, dark)
 			BikeChassis.add_member(chassis, "Subframe%d" % side, frame_shoulder, rail_end, 0.08, dark)
-	add_front_fender(chassis, front, host._front_tire_radius, host._front_half, dark)
+	if host.bodywork != null:
+		chassis.add_child(host.bodywork)
+	else:
+		add_front_fender(chassis, front, host._front_tire_radius, host._front_half, dark)
 	# one casting: tapered arms, top ribs, pivot tube, cross-brace, axle blocks, chain slider
 	# the drive side (the chain side: the sign of _chain_x, world +X = the rider's left by default) has to clear the
 	# chain, then the sprocket, by a wheelbuilder's air gap: the arm is outboard of both
@@ -146,7 +149,7 @@ static func build_chassis(host: Node3D, rear: Vector3, front: Vector3, crank: Ve
 		body.name = "AuthoredBody"
 		body.position = tank_bottom
 		chassis.add_child(body)
-	elif tank_bottom.is_finite():
+	elif tank_bottom.is_finite() and host.bodywork == null:
 		Seat.build(chassis, seat, rear, host._rear_tire_radius, dark, host.tank_paint if host.tank_paint != null else dark)
 	if tank_bottom.is_finite():
 		var spring := StandardMaterial3D.new()

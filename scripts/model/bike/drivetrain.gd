@@ -242,6 +242,7 @@ static func rear_axle_z(dy: float, r1: float, r2: float, target: float) -> float
 var airbox := AABB() # what the frame, tank rails and seat pass outside of: EngineModel.intake_envelope(), set before build()
 var tank_box := AABB() # Seat.tank_box(), set before build()
 var tank_paint: Material # the tail is painted like the tank
+var bodywork: Node3D # the preset's bodywork.glb: fairing, seat, tail and front mudguard in one, or null
 var seat_id := "" # the preset, for its seat height and tail shape
 var seat_style := "" # EngineSpec.seat_style
 var seat := {} # Seat.plan(), built with the chassis
@@ -391,6 +392,12 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 		steel, dark, rear_nut_side, "Rear")
 	seat_id = preset_id
 	seat_style = spec.seat_style if spec != null else ""
+	var panels := _preset_scene(preset_id, "bodywork")
+	bodywork = null
+	if panels != null:
+		bodywork = panels.instantiate() as Node3D
+		bodywork.name = "Bodywork"
+		bodywork.position = _front_wheel.position
 	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body") if not BikeChassis.Seat.STYLES.has(BikeChassis.Seat.chosen_style(seat_style)) else null, _preset_scene(preset_id, "headlight"))
 	BikeCockpit.build_cockpit(self, _head, steel, alu, black) # the yokes, the clip-ons and the levers that work them
 	# pegs sit off the pivot plates, outboard of the chain

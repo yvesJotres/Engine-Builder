@@ -116,6 +116,8 @@ static func add_leg(host: Node3D, parent: Node3D, side: int, steel: Material, da
 
 # The mudguard rides with the wheel, so it hangs off the unsprung half of the leg.
 static func _add_fender_stays(host: Node3D, parent: Node3D, side: int, dark: Material) -> void:
+	if host.bodywork != null: # its mudguard bolts straight to the legs
+		return
 	var parts: BikeRunningGear = host._running_gear
 	var ends := leg(host, side)
 	var fender_x: float = side * (host._front_half + 0.12)
