@@ -6,6 +6,8 @@ extends CanvasLayer
 
 const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
 const Cluster := preload("res://scripts/ui/cluster.gd") # preloaded, not a class_name: a patch cannot add a global class to an installed app
+const DashView := preload("res://scripts/ui/dash_view.gd")
+const DASH_SEEK_S := 0.5 # how often the bike is searched for a modelled dash (a rebuild drops the old one)
 const MIN_SCALE := 0.8
 const MAX_TRIP_STEP := 0.1 # s, a longer frame (a hitch, the pause) must not add a jump to the trip
 
@@ -13,6 +15,9 @@ signal reserve_changed(pixels: float) # the height the dash takes at the bottom 
 
 var _panel: DashPanel
 var _cluster: Control
+var _dash_view: TextureRect # the modelled cockpit, shown in place of the cluster on a bike that has one
+var _dash_live := false
+var _dash_seek := 0.0
 var _toast: PanelContainer
 var _toast_label: Label
 var _toast_box: StyleBoxFlat
@@ -47,7 +52,13 @@ func set_mode(index: int) -> void:
 	mode = index
 	_panel.visible = index == 1
 	_panel.engine_mode = index == 1
-	_cluster.visible = index == 0
+	_show_dash()
+
+
+# The modelled dash takes the cluster's corner when the bike has one.
+func _show_dash() -> void:
+	_cluster.visible = mode == 0 and not _dash_live
+	_dash_view.visible = mode == 0 and _dash_live
 	_emit_reserve()
 
 
@@ -69,6 +80,13 @@ func _ready() -> void:
 	_cluster.anchor_right = 1.0
 	_cluster.anchor_bottom = 1.0
 	add_child(_cluster)
+	_dash_view = DashView.new()
+	_dash_view.anchor_left = 1.0
+	_dash_view.anchor_top = 1.0
+	_dash_view.anchor_right = 1.0
+	_dash_view.anchor_bottom = 1.0
+	_dash_view.visible = false
+	add_child(_dash_view)
 	_build_toast()
 	set_style(style)
 	get_viewport().size_changed.connect(func() -> void: set_style(style))
@@ -86,11 +104,16 @@ func set_style(index: int) -> void:
 	_cluster.offset_right = -16.0
 	_cluster.offset_bottom = -16.0
 	_cluster.custom_minimum_size = view * k
+	var dash_width := Cluster.VIEW[Cluster.Style.DIAL].x * _scale_for(Cluster.Style.DIAL, Cluster.VIEW[Cluster.Style.DIAL]) as float
+	_dash_view.offset_left = -16.0 - dash_width
+	_dash_view.offset_top = -16.0 - dash_width / DashView.ASPECT
+	_dash_view.offset_right = -16.0
+	_dash_view.offset_bottom = -16.0
 	_emit_reserve()
 
 
 func _emit_reserve() -> void:
-	reserve_changed.emit(16.0 + (_cluster.custom_minimum_size.y if mode == 0 else (234.0 if mode == 1 else 0.0)) + 16.0)
+	reserve_changed.emit(16.0 + ((-16.0 - _dash_view.offset_top if _dash_live else _cluster.custom_minimum_size.y) if mode == 0 else (234.0 if mode == 1 else 0.0)) + 16.0)
 
 
 # The mockup draws the cluster 340 px wide on a 1280 px frame (the twin 640): that share of the viewport width, so it is as large as the design at any
@@ -147,6 +170,15 @@ func _process(delta: float) -> void:
 		_toast_time -= delta
 		_toast.visible = _toast_time > 0.0 and mode != 2 and not _paused
 	_cluster.flash_phase = Time.get_ticks_msec() % 180 >= 90
+	_dash_view.screen.flash_phase = _cluster.flash_phase
+	_dash_seek -= delta
+	# shortcut: the phone keeps its strip, a second render of the scene is untested against its 120 fps gate
+	if _dash_seek <= 0.0 and not _compact:
+		_dash_seek = DASH_SEEK_S
+		var live: bool = _dash_view.attach(get_parent())
+		if live != _dash_live:
+			_dash_live = live
+			_show_dash()
 
 
 # F22: paused is not a live screen: the toast is hidden while the pause menu is up (main.gd hides the perf strip).
@@ -201,29 +233,29 @@ func _update_cluster(sim: EngineSim, spec: EngineSpec, kmh: float, density: floa
 	trip_km += kmh / 3600.0 * dt
 	trip_litres += sim.fuel_flow / density * dt # g/s over kg/m3 is litres per second
 	var has_now := kmh > Cluster.MIN_ECON_KMH and sim.fuel_flow > 0.05 and kml > 0.0
-	var c: Control = _cluster
-	c.on = sim.running or sim.rpm > 1.0
-	c.rpm = sim.rpm
-	c.redline = spec.redline_rpm
-	c.speed_kmh = kmh
-	c.gear = sim.gear.label()
-	c.throttle = throttle
-	c.fuel_fraction = sim.fuel.fraction()
-	c.oil_c = sim.oil_c
-	c.coolant_c = sim.coolant_c
-	c.econ_now = minf(kml, 99.9) if has_now else -1.0
-	c.econ_avg = trip_km / trip_litres if trip_litres > 0.01 else maxf(c.econ_now, 0.0)
-	c.trip_km = trip_km
-	c.range_km = c.fuel_fraction * FuelTank.TANK_LITRES * c.econ_avg if c.econ_avg > 0.0 else -1.0
-	c.speed_scale_kmh = _speed_scale(sim, spec)
-	c.has_modes = spec.has_quickshifter or spec.has_launch_control or spec.abs_hardware()
-	c.power_mode = spec.power_mode
-	c.abs_text = "ON" if spec.abs_hardware() else "OFF"
-	c.abs_modulating = sim.abs_active()
-	c.launch_active = sim.ecu.is_launch_active()
-	c.quickshift_active = sim.ecu.is_quickshifter_active()
-	c.lamps = _lamps(spec)
-	c.queue_redraw()
+	for c: Control in [_cluster, _dash_view.screen]:
+		c.on = sim.running or sim.rpm > 1.0
+		c.rpm = sim.rpm
+		c.redline = spec.redline_rpm
+		c.speed_kmh = kmh
+		c.gear = sim.gear.label()
+		c.throttle = throttle
+		c.fuel_fraction = sim.fuel.fraction()
+		c.oil_c = sim.oil_c
+		c.coolant_c = sim.coolant_c
+		c.econ_now = minf(kml, 99.9) if has_now else -1.0
+		c.econ_avg = trip_km / trip_litres if trip_litres > 0.01 else maxf(c.econ_now, 0.0)
+		c.trip_km = trip_km
+		c.range_km = c.fuel_fraction * FuelTank.TANK_LITRES * c.econ_avg if c.econ_avg > 0.0 else -1.0
+		c.speed_scale_kmh = _speed_scale(sim, spec)
+		c.has_modes = spec.has_quickshifter or spec.has_launch_control or spec.abs_hardware()
+		c.power_mode = spec.power_mode
+		c.abs_text = "ON" if spec.abs_hardware() else "OFF"
+		c.abs_modulating = sim.abs_active()
+		c.launch_active = sim.ecu.is_launch_active()
+		c.quickshift_active = sim.ecu.is_quickshifter_active()
+		c.lamps = _lamps(spec)
+		c.queue_redraw()
 
 
 # The lamps a bike has fitted and the sim can drive (the ZX-25R has a quickshifter and launch control; a bike without ABS has no ABS lamp).
