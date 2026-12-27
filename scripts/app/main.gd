@@ -1865,6 +1865,8 @@ func _reroute_exhaust() -> ExhaustLayout:
 	_exhaust.build(layout, muffler_scene)
 	if spec.vehicle_type != "car":
 		ExhaustMounts.attach(_exhaust, layout, _drivetrain, _selected_preset_id)
+	for built: Node3D in [_exhaust, _fuel_line]:
+		preload("res://scripts/model/parts/mesh_finish.gd").apply(built)
 	_apply_parts()
 	_tail_tip = _tailpipe_tip(layout)
 	# Both the pipe response and the outlet velocity depend on cross-section.

@@ -469,6 +469,7 @@ func snap_selector(selected_gear: int) -> void:
 func build_shift_linkage(pedal_pivot: Vector3) -> void:
 	if _linkage:
 		_linkage.connect_pedal(pedal_pivot)
+	preload("res://scripts/model/parts/mesh_finish.gd").apply(self)
 
 
 # The pedal's angle about its pivot, which the spindle copies.

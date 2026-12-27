@@ -5,6 +5,7 @@ extends RefCounted
 # close a flat disc into steel. Pure maths on numbers - nothing here touches a node.
 # Every builder that adds nodes takes the node it draws into as `host`.
 
+const MeshFinish := preload("res://scripts/model/parts/mesh_finish.gd")
 const ROTOR_THICKNESS := 0.050 # scene units, 5 mm of steel: a motorcycle disc is 4-5.5 mm, and it is one piece, not a pair of sheets
 const ROTOR_INNER := 0.70 # the friction ring starts here, in rotor radii
 const TONE_RING_WINDOW_LO := 0.16 # the windows span this far into the band, leaving a solid rim on each side
@@ -20,7 +21,7 @@ static func rotor_mesh(radius: float, thickness := ROTOR_THICKNESS, petals := 0,
 		var outer := lerpf(ROTOR_INNER, 1.0, float(row + 1) / rows)
 		_drilled_rotor_row(surface, radius, thickness * 0.5, inner, outer,
 			petals if row == rows - 1 else 0, row * TAU / 64.0, rows > 1)
-	return surface.commit()
+	return MeshFinish.commit_wound(surface)
 
 
 static func _drilled_rotor_row(surface: SurfaceTool, radius: float, face: float, inner: float, outer: float,
@@ -116,7 +117,7 @@ static func tone_ring_mesh(inner: float, outer: float, thickness: float, teeth: 
 		var b := TAU * float(i + 1) / float(segments)
 		rim_wall(surface, outer, half, a, b, 1.0)
 		rim_wall(surface, inner, half, a, b, -1.0)
-	return surface.commit()
+	return MeshFinish.commit_wound(surface)
 
 
 # A flat patch of the ring's face at x, between two radii, over the angular span a..b, facing side * +x.
@@ -197,7 +198,7 @@ static func band_mesh(radius: float, thickness: float, outward: float, petals :=
 		for item in [[p, na], [q, na], [s, nb], [s, nb], [q, na], [t, nb]]:
 			surface.set_normal(item[1])
 			surface.add_vertex(item[0])
-	return surface.commit()
+	return MeshFinish.commit_wound(surface)
 
 
 static func _rotor_edge_radius(radius: float, angle: float, petals: int) -> float:
@@ -221,7 +222,7 @@ static func annulus_mesh(inner: float, outer: float, thickness: float) -> ArrayM
 		face_patch(surface, half, inner, outer, a, b, 1.0)
 		rim_wall(surface, inner, half, a, b, -1.0)
 		rim_wall(surface, outer, half, a, b, 1.0)
-	return surface.commit()
+	return MeshFinish.commit_wound(surface)
 
 
 # The same ring with an angular opening: a split clamp. Angles are in the ring's Y/Z plane, from its local Y.
@@ -239,7 +240,7 @@ static func arc_annulus_mesh(inner: float, outer: float, thickness: float, start
 		rim_wall(surface, outer, half, a, b, 1.0)
 	tangent_wall(surface, inner, outer, start_angle, half, -1.0)
 	tangent_wall(surface, inner, outer, end_angle, half, 1.0)
-	return surface.commit()
+	return MeshFinish.commit_wound(surface)
 
 
 # The disc's carrier: a solid hub, a solid rim and six narrow arms, with open windows between them. Real floating-disc
@@ -277,4 +278,4 @@ static func carrier_mesh(inner: float, outer: float, thickness: float, arms: int
 		tangent_wall(surface, hub_r, rim_r, centre + arm_half, half, 1.0)
 		radial_wall(surface, hub_r, centre - pitch * 0.5 + arm_half, centre - arm_half, half, 1.0)
 		radial_wall(surface, rim_r, centre - pitch * 0.5 + arm_half, centre - arm_half, half, -1.0)
-	return surface.commit()
+	return MeshFinish.commit_wound(surface)

@@ -346,7 +346,7 @@ static func _mesh(parent: Node3D, part: String, verts: PackedVector3Array, norma
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").smooth(arrays, 70.0 if part.begins_with("ShockSpring") else 40.0))
 	var node := MeshInstance3D.new()
 	node.name = part
 	node.mesh = mesh

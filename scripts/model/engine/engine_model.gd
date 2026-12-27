@@ -560,7 +560,7 @@ static func _make_case_shell(length: float, radius: float, wall: float, shaft_ho
 			_case_quad(surface, Vector3(inner_x, oa.x, oa.y), Vector3(inner_x, ob.x, ob.y), Vector3(inner_x, ib.x, ib.y), Vector3(inner_x, ia.x, ia.y), Vector3(-side, 0, 0))
 			var inward := -(a + b).normalized()
 			_case_quad(surface, Vector3(outer_x, ia.x, ia.y), Vector3(outer_x, ib.x, ib.y), Vector3(inner_x, ib.x, ib.y), Vector3(inner_x, ia.x, ia.y), Vector3(0, inward.x, inward.y))
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface, 40.0, true)
 
 
 static func _case_profile(direction: Vector2, radius: float) -> Vector2:

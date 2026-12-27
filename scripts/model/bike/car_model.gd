@@ -190,8 +190,7 @@ func _body_mesh(spec: EngineSpec, ground_y: float) -> ArrayMesh:
 			var next := (vertex + 1) % 12
 			for point in [rings[section_index][vertex], rings[section_index][next], rings[section_index + 1][vertex], rings[section_index][next], rings[section_index + 1][next], rings[section_index + 1][vertex]]:
 				surface.add_vertex(point)
-	surface.generate_normals()
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 
 
 func _canopy_mesh(spec: EngineSpec, ground_y: float) -> ArrayMesh:
@@ -216,8 +215,7 @@ func _canopy_mesh(spec: EngineSpec, ground_y: float) -> ArrayMesh:
 		rear_right, front_right, roof_rear_right, front_right, roof_front_right, roof_rear_right,
 		roof_rear_left, roof_rear_right, roof_front_left, roof_rear_right, roof_front_right, roof_front_left]:
 		surface.add_vertex(point)
-	surface.generate_normals()
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 
 
 static func _material(colour: Color, roughness: float, metallic: float) -> StandardMaterial3D:

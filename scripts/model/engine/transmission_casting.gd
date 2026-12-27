@@ -3,6 +3,7 @@ extends RefCounted
 # Shared engine/transmission housing. Work in the upright gearbox YZ plane.
 # Rotate only the crank profile and transform the finished faces back to
 # engine space, since the transmission does not lean with the cylinders.
+const EDGE := 0.01 # ESTIMATE: 1 mm off the timing case edge, inside its wall
 const SIDES := 32
 const RUNNING_GAP := 0.025 # illustrative 2.5 mm outside the moving envelope
 
@@ -123,7 +124,7 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 		_split_line(outer, split, recess, signf(drive), half, stations)
 		_sump_fins(outer, split, recess, signf(drive), half)
 	_surface.index()
-	return _surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(_surface, 40.0, true)
 
 
 # The flange where the upper and lower case halves meet at the crank, its through bolts in line with
@@ -206,16 +207,18 @@ func timing_shell(path: PackedVector2Array, obstacles: Array, shafts: Array, x: 
 	var inside := Geometry2D.offset_polygon(hull, GearboxModel.CASE_GAP, Geometry2D.JOIN_ROUND)[0]
 	var outer := PackedVector2Array()
 	var rim := PackedVector2Array()
+	var flat := PackedVector2Array() # the face inside its broken edge
 	for i in inside.size():
 		var a := inside[i - 1].direction_to(inside[i]).orthogonal()
 		var b := inside[i].direction_to(inside[(i + 1) % inside.size()]).orthogonal()
 		var stock := (a + b) * _wall / (1.0 + a.dot(b))
 		outer.append(inside[i] + stock)
 		rim.append(inside[i] + stock * 2.0)
+		flat.append(inside[i] + stock * (1.0 - EDGE / _wall))
 	for side in [-1.0, 1.0]:
 		var holes := shafts if side < 0 else [] if is_finite(floor_y) else [shafts[0]]
 		var face: float = x + side * half
-		_plate(outer, face, side, holes)
+		_plate(flat, face, side, holes)
 		_plate(inside, face - side * _wall, -side, holes)
 		for hole in holes:
 			_sleeve(hole, face, side)
@@ -226,15 +229,20 @@ func timing_shell(path: PackedVector2Array, obstacles: Array, shafts: Array, x: 
 		var normal := Vector3(0, n.x, n.y)
 		_strip(inside[i - 1], inside[i], x - half + _wall, x + half - _wall, -normal)
 		var lip := x + half - _wall
-		_strip(a, b, x - half, lip - _wall, normal)
+		_strip(a, b, x - half + EDGE, lip - _wall, normal)
 		_strip(rim[i - 1], rim[i], lip - _wall, lip, normal)
 		for edge in [lip - _wall, lip]:
 			var end := Vector3.RIGHT if edge == lip else Vector3.LEFT
 			_triangle(_at(edge, a), _at(edge, b), _at(edge, rim[i]), end)
 			_triangle(_at(edge, a), _at(edge, rim[i]), _at(edge, rim[i - 1]), end)
-		_strip(a, b, lip, x + half, normal)
+		_strip(a, b, lip, x + half - EDGE, normal)
+		for side: float in [-1.0, 1.0]:
+			var face := x + side * half
+			var cut := normal + Vector3.RIGHT * side
+			_triangle(_at(face - side * EDGE, a), _at(face - side * EDGE, b), _at(face, flat[i]), cut)
+			_triangle(_at(face - side * EDGE, a), _at(face, flat[i]), _at(face, flat[i - 1]), cut)
 	_surface.index()
-	return _surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(_surface, 40.0, true)
 
 
 static func _clip(loop: PackedVector2Array, z: float, forward: bool) -> PackedVector2Array:

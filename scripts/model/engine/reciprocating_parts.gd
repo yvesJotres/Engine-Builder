@@ -179,8 +179,7 @@ static func _beam(length: float, small: float, big: float, small_width: float, b
 			var d := sections[row + 1][next]
 			Revolved.triangle(surface, a, b, c)
 			Revolved.triangle(surface, b, d, c)
-	surface.generate_normals()
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 
 
 static func _mesh(parent: Node3D, label: String, shape: Mesh, at: Vector3, material: Material) -> MeshInstance3D:

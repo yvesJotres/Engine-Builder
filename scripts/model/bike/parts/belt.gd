@@ -21,9 +21,8 @@ static func build(path: PackedVector2Array, width: float, material: Material) ->
 		_quad(surface, al + offset, ar + offset, bl + offset, br + offset)
 		_quad(surface, al, al + offset, bl, bl + offset)
 		_quad(surface, ar, br, ar + offset, br + offset)
-	surface.generate_normals()
 	var belt := MeshInstance3D.new()
-	belt.mesh = surface.commit()
+	belt.mesh = preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 	belt.material_override = material
 	return belt
 

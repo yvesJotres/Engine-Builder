@@ -16,6 +16,7 @@ extends RefCounted
 # The arms are added straight to `host` (the Chassis node) under the names Swingarm-1 / Swingarm1: tests and
 # tools/diagnostics/render_swingarm.gd address them at those paths.
 
+const MeshFinish := preload("res://scripts/model/parts/mesh_finish.gd")
 const PIVOT_W := 0.30 # section across the bike at the pivot
 const PIVOT_H := 0.46 # and its depth: a cast arm is deepest where it meets the frame
 const ELBOW_W := 0.26
@@ -448,7 +449,7 @@ static func add_loft(parent: Node3D, part: String, lofts: Array, material: Mater
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, MeshFinish.smooth(arrays))
 	var node := into if into != null else MeshInstance3D.new()
 	node.mesh = mesh
 	if into == null:
@@ -498,7 +499,7 @@ static func _upper_brace(host: Node3D, tag: String, stations: Array, material: M
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, MeshFinish.smooth(arrays))
 	var wall := MeshInstance3D.new()
 	wall.name = "SwingarmRib%s" % tag
 	wall.mesh = mesh
@@ -534,7 +535,7 @@ static func _fork_web(host: Node3D, stations: Array, pivot_at: float, material: 
 	var web := MeshInstance3D.new()
 	web.name = "SwingarmFork"
 	web.mesh = ArrayMesh.new()
-	(web.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	(web.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, MeshFinish.smooth(arrays))
 	web.material_override = material
 	host.add_child(web)
 
@@ -651,13 +652,13 @@ static func _swept_arm(path: Array, sections: Array) -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, MeshFinish.smooth(arrays))
 	return mesh
 
 
 static func _add_quad(verts: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array,
 		p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
-	var n := (p1 - p0).cross(p2 - p0).normalized()
+	var n := (p2 - p0).cross(p1 - p0).normalized() # Godot draws the side whose corners run clockwise
 	for p in [p0, p1, p2, p0, p2, p3]:
 		verts.append(p)
 		normals.append(n)

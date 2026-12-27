@@ -98,7 +98,7 @@ static func plate_mesh(pitch: float, thickness: float, end_r := -1.0, waist_r :=
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").smooth(preload("res://scripts/model/parts/mesh_finish.gd").wind(arrays)))
 	return mesh
 
 

@@ -1,13 +1,13 @@
 class_name BikeCockpit
 extends RefCounted
 
+const CockpitR1M := preload("res://scripts/model/bike/parts/cockpit_r1m.gd")
+
 # The steering head and the rider's controls: yokes, stem nut, clip-ons, grips, levers and the lever perch.
 # Every builder that adds nodes takes the node it draws into as `host`.
 
 const BAR_END_X := 3.75 # where the bar ends, out from the centre line: about 610 mm between grip centres; the lever tips still reach past the 694-850 mm published overall widths
 const BAR_END_Z := -1.90 # and this far behind the steering head, swept back over the tank as clip-ons are
-const R1M_BAR_END_X := 3.38 # the R1M: 690 mm over the bar ends, its published overall width
-const R1M_LEVER := 1.25 # and its lever tips stand level with the bar ends, seen from above
 const BAR_RADIUS := 0.10 # 20 mm tube
 const GRIP_LENGTH := 1.20 # 120 mm of grip
 const GRIP_RADIUS := 0.15 # 30 mm across, the usual grip size
@@ -24,12 +24,19 @@ static func _rider_tag(side: float) -> String:
 	return "Right" if side < 0.0 else "Left"
 
 
+# shortcut: the Aprilia RSV4's bars still stand where the R1M's old ones did, replace them when an RSV4 reference is measured
+const RSV4_BAR_END_X := 3.38
+const RSV4_LEVER := 1.25
+
+
 static func clip_on(host: Node3D, head: Vector3, side: float) -> Array:
+	if CockpitR1M.fits(host._running_gear):
+		return CockpitR1M.clip_on(host, side)
 	var ends := BikeForks.leg(host, side)
 	var start := BikeForks.at_height(ends[0], ends[1], head.y + BikeForks.clip_on(host)) # on the fork tube, where the clamp is
 	var finish := head + Vector3(side * BAR_END_X, 0.14, BAR_END_Z)
 	if host._running_gear.ohlins_fork:
-		finish = host.front_axle + Vector3(side * R1M_BAR_END_X, 5.46, -3.58) # read off the R1M's photo
+		finish = host.front_axle + Vector3(side * RSV4_BAR_END_X, 5.46, -3.58)
 	var dir := (finish - start).normalized()
 	return [start, finish, dir, finish - dir * GRIP_LENGTH] # start, end, direction, where the grip begins
 
@@ -45,7 +52,11 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 	host.add_child(cockpit)
 	var parts: BikeRunningGear = host._running_gear
 	var top_radius := parts.fork_top_radius()
-	BikeForks.add_yoke(host, cockpit, "TopYoke", BikeForks.top_yoke(host), 0.16, alu)
+	if CockpitR1M.fits(parts):
+		alu = Materials.custom(Color(0.13, 0.13, 0.14), 0.55, 0.5) # its yokes are dark grey
+		CockpitR1M.add_yoke(host, cockpit, alu)
+	else:
+		BikeForks.add_yoke(host, cockpit, "TopYoke", BikeForks.top_yoke(host), 0.16, alu)
 	BikeForks.add_yoke(host, cockpit, "BottomYoke", BikeForks.lower_yoke(host), 0.14, alu)
 	# The fork clamps: the bosses each tube actually passes through, with pinch bolts on the front face. A yoke slab on
 	# its own grips nothing - a real triple clamp has a bored boss per leg with a bolt through the split.
@@ -84,6 +95,9 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 				bolt.rotation.x = PI * 0.5 # the bolt runs through the clamp face, across the leg
 				bolt.position = Vector3(0.0, (0.5 - float(bolt_index)) * item[2] * 0.28, bore_radius + 0.11)
 				clamp_node.add_child(bolt)
+	if CockpitR1M.fits(parts):
+		CockpitR1M.build(host, cockpit, steel)
+		return
 	# the steering stem nut, sitting proud in the middle of the top yoke
 	var stem := MeshInstance3D.new()
 	stem.name = "SteeringStemNut"
@@ -210,7 +224,7 @@ static func build_cockpit(host: Node3D, head: Vector3, steel: Material, alu: Mat
 		cockpit.add_child(pivot)
 		# at rest the blade stands open by the whole swing, so that pulled right in it lies along the bar, not through the grip
 		var open_dir := bar_dir.rotated(Vector3.UP, -side * host.LEVER_TRAVEL)
-		var base_length: float = R1M_LEVER if host._running_gear.ohlins_fork else LEVER_LENGTH
+		var base_length: float = RSV4_LEVER if host._running_gear.ohlins_fork else LEVER_LENGTH
 		var blade_end: Vector3
 		if lever_rise > 0.001:
 			# The lever eye reaches down to the top of the master's pivot collar; the blade drops to the grip.

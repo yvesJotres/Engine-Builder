@@ -141,5 +141,36 @@ func _init() -> void:
 	bike.update(0.0, 60.0, 1.0 / 60.0, 0.0, 0.0, 0.0)
 	check(absf(brake.rotation.y) < 1e-6 and absf(tube.rotation.y) < 1e-6, "releasing lets the lever and grip back out")
 
+	bike.free()
+	_check_r1m()
 	print("RESULT: " + ("FAIL" if _fails > 0 else "PASS"))
 	quit(1 if _fails > 0 else 0)
+
+
+# the 2015 R1M has its own bars, levers and yoke (docs/cockpit_references.md)
+func _check_r1m() -> void:
+	var spec := EngineSpec.new()
+	var preset: Dictionary = Presets.PRESETS["yamaha_yzf_r1m"]
+	for key: String in preset:
+		spec.set(key, preset[key])
+	var bike := Drivetrain.new()
+	root.add_child(bike)
+	bike.build(0.0, Vector3(0.0, 2.0, 0.0), Vector3(0.0, 4.0, 0.0), 0.85, true, AABB(), spec, "yamaha_yzf_r1m")
+	var cockpit := bike.get_node("Cockpit")
+	for part: String in ["TopYoke", "SteeringStemNut", "IgnitionSwitch", "SwitchCubeLeft", "SwitchCubeRight", "BarEndLeft", "BarEndRight", "ForkCapHexLeft", "ClipOnClampLeft"]:
+		check(cockpit.has_node(part), "R1M: %s is drawn" % part)
+	var ends: Array[float] = []
+	for tag: String in ["Left", "Right"]:
+		var weight := cockpit.get_node("BarEnd" + tag) as MeshInstance3D
+		ends.append((weight.global_transform * Vector3(0, weight.mesh.get_aabb().end.y, 0)).x)
+	check(absf(ends[0] - ends[1] - 6.90) < 0.02, "R1M: 690 mm over the bar ends (%.0f)" % ((ends[0] - ends[1]) * 100.0))
+	for pull: float in [0.0, 1.0]:
+		bike.update(0.0, 60.0, 1.0 / 60.0, pull, pull, pull)
+		for pair: Array in [["ClutchLever", 1.0], ["FrontBrakeLever", -1.0]]:
+			var bar := BikeCockpit.clip_on(bike, bike._head, pair[1])
+			var ball := cockpit.get_node(pair[0] + "/Ball") as Node3D
+			var tip: Vector3 = (cockpit.get_node(pair[0]) as Node3D).transform * ball.position
+			var gap := Geometry3D.get_closest_point_to_segment(tip, bar[0], bar[1]).distance_to(tip)
+			check(gap > 0.27, "R1M: the %s ball clears the grip at pull %.0f (%.0f mm from the bar's middle)" % [pair[0], pull, gap * 100.0])
+			print("R1M %s pull %.0f: ball %.0f mm from the bar's middle" % [pair[0], pull, gap * 100.0])
+	bike.free()

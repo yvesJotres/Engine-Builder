@@ -231,7 +231,7 @@ static func _revolve(outer_r: float, width: float, rim_r: float, arc_degrees := 
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").wind(arrays))
 	return mesh
 
 # Follow the same swept edges as the tread walls. A separately tessellated
@@ -313,7 +313,7 @@ static func tread_panels(outer_r: float, width: float, _rim_r: float, panels := 
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").smooth(preload("res://scripts/model/parts/mesh_finish.gd").wind(arrays)))
 	return mesh
 
 

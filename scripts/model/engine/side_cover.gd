@@ -122,8 +122,7 @@ static func build(c1: Vector2, r1: float, c2: Vector2, r2: float, x_in: float, x
 		surface.set_color(Color.WHITE)
 		_turn(surface, at, x_step, axis, [Vector2(0.047, 0.024), Vector2(0.047, 0.052),
 			Vector2(0.04, 0.059), Vector2(0, 0.059)], 6)
-	surface.index()
-	var mesh := surface.commit()
+	var mesh := preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 	var node := MeshInstance3D.new()
 	node.name = "SideCover"
 	node.set_meta("release_height", FACE_STEP + (DOME_HEIGHT if primary else 0.055))

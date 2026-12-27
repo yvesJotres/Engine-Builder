@@ -12,6 +12,7 @@ extends RefCounted
 # the drop centre well below it - which is what lets a tyre be fitted over the flange.
 
 const SPOKES := 5
+const SPOKE_CORNER := 0.18 # ESTIMATE: the cast radius on a spoke's edges, as a share of its thinner side
 const BARREL_STEPS := 64
 
 # The 2015 R1M's wheels: five pairs of spokes. Measured on a side photo (docs/tyre_references.md): distance from the axle in
@@ -173,7 +174,7 @@ static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022, flanged := fa
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").smooth(arrays))
 	return mesh
 
 
@@ -183,9 +184,15 @@ static func _paired_spoke(group: Node3D, i: int, branch: int, rim_w: float, stat
 		# shortcut: the thickness along the axle is an estimate, the same as the other wheels'; replace when measured
 		var x := rim_w * lerpf(0.095, 0.065, inverse_lerp(stations[0].x, stations[-1].x, at.x))
 		var ring := []
+		var wide: float = deg_to_rad(at.z * 0.5) * at.x
+		var cut := minf(x, wide) * 2.0 * SPOKE_CORNER
 		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			var angle := deg_to_rad(at.y * branch + at.z * 0.5 * corner.y)
-			ring.append(Vector3(x * corner.x, cos(angle) * at.x, sin(angle) * at.x))
+			var pair := [Vector2(corner.x * (x - cut), corner.y), Vector2(corner.x * x, corner.y * (1.0 - cut / wide))]
+			if corner.x * corner.y > 0.0:
+				pair.reverse()
+			for p: Vector2 in pair:
+				var angle := deg_to_rad(at.y * branch + at.z * 0.5 * p.y)
+				ring.append(Vector3(p.x, cos(angle) * at.x, sin(angle) * at.x))
 		rings.append(ring)
 	var spoke := BikeSwingarm.add_loft(group, "RimSpoke%d_%d" % [i, branch], [rings], mat)
 	spoke.rotation.x = TAU * i / SPOKES
@@ -204,34 +211,24 @@ static func _spoke_mesh(hub_r: float, tip_r: float, thick_root: float, thick_tip
 		var at: Vector3 = p[0]
 		var thick: float = p[1]
 		var w: float = p[2]
-		corners.append([at + Vector3(-thick * 0.5, 0.0, -w * 0.5), at + Vector3(thick * 0.5, 0.0, -w * 0.5),
-			at + Vector3(thick * 0.5, 0.0, w * 0.5), at + Vector3(-thick * 0.5, 0.0, w * 0.5)])
-	var all := []
-	all.append_array(corners[0])
-	all.append_array(corners[1])
-	var faces := [[0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2], [0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5],
-		[0, 3, 2], [0, 2, 1], [4, 5, 6], [4, 6, 7]]
+		var cut := minf(thick, w) * SPOKE_CORNER
+		var ring := []
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var along := at + Vector3(corner.x * (thick * 0.5 - cut), 0.0, corner.y * w * 0.5)
+			var up := at + Vector3(corner.x * thick * 0.5, 0.0, corner.y * (w * 0.5 - cut))
+			ring.append_array([along, up] if corner.x * corner.y < 0.0 else [up, along])
+		corners.append(ring)
 	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
-	for face in faces:
-		var a: Vector3 = all[face[0]]
-		var b: Vector3 = all[face[1]]
-		var c: Vector3 = all[face[2]]
-		var n := (b - a).cross(c - a)
-		if n.length() < 1e-9:
-			continue
-		n = n.normalized()
-		var base := verts.size()
-		for p in [a, b, c]:
+	for k in 8: # Godot draws the side whose corners run clockwise
+		var k2 := (k + 1) % 8
+		for p: Vector3 in [corners[0][k], corners[0][k2], corners[1][k2], corners[0][k], corners[1][k2], corners[1][k]]:
 			verts.append(p)
-			normals.append(n)
-		indices.append_array([base, base + 1, base + 2])
+	for k in range(1, 7): # the two ends, inside the hub and the barrel
+		for p: Vector3 in [corners[0][0], corners[0][k + 1], corners[0][k], corners[1][0], corners[1][k], corners[1][k + 1]]:
+			verts.append(p)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").smooth(arrays, 60.0))
 	return mesh

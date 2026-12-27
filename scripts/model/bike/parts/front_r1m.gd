@@ -98,7 +98,7 @@ static func plate(outline: PackedVector2Array, holes: Array, near: float, far: f
 	_wall(surface, outline, near, far, 1.0)
 	for hole: PackedVector2Array in holes:
 		_wall(surface, hole, near, far, -1.0)
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface, 40.0, true)
 
 
 static func _bounds(points: PackedVector2Array) -> Rect2:

@@ -196,7 +196,7 @@ static func add_front_fender(parent: Node3D, axle: Vector3, tire_radius: float, 
 	surface.generate_normals()
 	var fender := MeshInstance3D.new()
 	fender.name = "FrontFender"
-	fender.mesh = surface.commit()
+	fender.mesh = preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 	fender.material_override = material
 	if material is BaseMaterial3D: # a sheet, seen from above and from under the arch
 		fender.material_override = material.duplicate()
@@ -226,7 +226,7 @@ static func _add_plate(parent: Node3D, part_name: String, outline: Array, openin
 	surface.generate_normals()
 	var plate := MeshInstance3D.new()
 	plate.name = part_name
-	plate.mesh = surface.commit()
+	plate.mesh = preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 	plate.material_override = material.duplicate()
 	if plate.material_override is BaseMaterial3D:
 		plate.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED

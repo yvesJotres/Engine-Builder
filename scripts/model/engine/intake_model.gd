@@ -295,7 +295,7 @@ static func _open_tube(parent: Node3D, radius: float, height: float, mat: Materi
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, preload("res://scripts/model/parts/mesh_finish.gd").wind(arrays))
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	var two_sided := mat.duplicate() as StandardMaterial3D

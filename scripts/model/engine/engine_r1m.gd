@@ -113,7 +113,7 @@ static func crankcase(spec: EngineSpec, chamber: ArrayMesh, half: float) -> Arra
 		parts.append(slab(boss, x - 9.0, x + 9.0, 3.0, 0))
 	for part in parts:
 		surface.append_from(part, 0, upright)
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface, 40.0, true)
 
 
 # The crank chamber without its front wall, and the balance shaft's hollow chamber in its place: walls and end plates that clear
@@ -414,7 +414,7 @@ static func slab(points: Array, x0: float, x1: float, bevel: float, passes := 1,
 		for t in range(0, order.size(), 3):
 			for end: Array in [[x0, -1.0], [x1, 1.0]]:
 				_face(surface, [0, 1, 2].map(func(c: int) -> Vector3: return _at([end[0], piece[order[t + c]].x, piece[order[t + c]].y])), Vector3(end[1], 0, 0))
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface, 40.0, true)
 
 
 # Rings [x, outline, scale about its own middle] joined into one open-backed shell round `centre`, closed at the last ring.
@@ -455,7 +455,7 @@ static func loft(centre: Vector2, rings: Array, side: float, origin := Vector2.Z
 				_corners(surface, tri.map(func(c: int) -> Array: return corners[c]))
 	for i in ANGLES:
 		_face(surface, [lines[-1][i], lines[-1][(i + 1) % ANGLES], hub], Vector3(side, 0, 0))
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface, 40.0, true)
 
 
 static func _face(surface: SurfaceTool, corners: Array, normal: Vector3) -> void:

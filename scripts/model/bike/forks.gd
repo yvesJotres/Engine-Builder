@@ -163,7 +163,7 @@ static func add_yoke(host: Node3D, parent: Node3D, yoke_name: String, above_head
 	surface.generate_normals()
 	var yoke := MeshInstance3D.new()
 	yoke.name = yoke_name
-	yoke.mesh = surface.commit()
+	yoke.mesh = preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 	yoke.material_override = material
 	yoke.transform = Transform3D(leg_basis(leg(host, 0.0)), steer_point(host, above_head))
 	parent.add_child(yoke)

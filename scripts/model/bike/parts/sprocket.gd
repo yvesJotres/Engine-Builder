@@ -103,8 +103,7 @@ static func ring_mesh(teeth: int, thickness: float, pitch := Drivetrain.CHAIN_PI
 		for vertex in [ap, aip, bp, bp, aip, bip, am, bm, aim, bm, bim, aim,
 				ap, bp, am, bp, bm, am, aip, aim, bip, bip, aim, bim]:
 			surface.add_vertex(vertex)
-	surface.generate_normals()
-	return surface.commit()
+	return preload("res://scripts/model/parts/mesh_finish.gd").commit(surface)
 
 
 # The whole sprocket, thickness along X so it sits on the chain plane.

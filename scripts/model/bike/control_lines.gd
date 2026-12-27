@@ -1,6 +1,8 @@
 class_name BikeControlLines
 extends RefCounted
 
+const CockpitR1M := preload("res://scripts/model/bike/parts/cockpit_r1m.gd")
+
 # The clutch side follows parts drawings, see docs/clutch_references.md: the cable perch is the MC51 page F-4 (bracket, holder with two
 # 6x22 bolts, lever on a pivot bolt with a flange nut, adjusting bolt with its fixing nut), the hydraulic one the H2R radial master.
 # The release at the engine end is clutch_release.gd.
@@ -26,14 +28,24 @@ static func build(bike: Drivetrain, engine: EngineModel, clutch: Clutch, engine_
 		BikeBrakes.add_tube(lines, "ThrottleHousing", housing_at, throttle_bar[2], 0.168, 0.17, jacket)
 		var end := bike.to_local(throttle)
 		var points := _route(bike, engine_bounds, outlet, end, -1.0)
+		if CockpitR1M.fits(bike._running_gear): # in behind the fork leg, over the spar and back between the spars, under the tank
+			var tube := BikeForks.steer_point(bike, 0.80)
+			points = _ease(PackedVector3Array([outlet, outlet + Vector3(-0.02, -0.34, 0.08), outlet + Vector3(0.52, -0.36, 0.0), tube + Vector3(-1.05, 0.04, -0.34), tube + Vector3(-0.62, 0.14, -0.62),
+				Vector3(-0.80, end.y + 0.95, end.z + 1.15), Vector3(end.x + 0.10, end.y + 0.42, end.z + 0.42), end]))
 		if spec.throttle_link_model == "ride_by_wire":
 			CableMesh.add(lines, "ThrottleHarness", points, 0.023, jacket)
 		else:
 			_bowden(lines, "ThrottleOpen", points, jacket, steel)
 			if spec.throttle_link_model == "push_pull":
 				var close_route := PackedVector3Array()
-				for point in points:
-					close_route.append(point + Vector3(0.064, 0.0, 0.029))
+				var beside := Vector3(0.064, 0.0, 0.029) # at the cable stop; followed back to the grip so the pair never cross
+				for i in range(points.size() - 1, -1, -1):
+					var way := (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]).normalized()
+					if i < points.size() - 1:
+						beside = beside.slide(way).normalized() * 0.07
+					close_route.append(points[i] + beside)
+				close_route.reverse()
+				close_route[0] = points[0] + beside.slide((throttle_bar[2] as Vector3).normalized()).normalized() * 0.07 # beside it on the housing, not off its end
 				_bowden(lines, "ThrottleClose", close_route, jacket, steel)
 
 	if spec.transmission_type != "manual":
@@ -65,6 +77,10 @@ static func _build_perch(bike: Drivetrain, lines: Node3D, hydraulic: bool, casti
 	var perch := Node3D.new()
 	perch.name = "ClutchPerch"
 	perch.transform = Transform3D(Basis(out, Vector3.UP, forward), lever.position - forward * reach)
+	if CockpitR1M.fits(bike._running_gear): # this one leans with its bar
+		var bar := CockpitR1M.frame(bike, 1.0)
+		reach = CockpitR1M.CLUTCH_PIVOT.y * CockpitR1M.MM
+		perch.transform = Transform3D(CockpitR1M._basis(bar, 1.0), CockpitR1M.spot(bar, CockpitR1M.CLUTCH_PIVOT.x))
 	lines.add_child(perch)
 	var pivot := Vector3(0, 0, reach)
 
@@ -86,7 +102,7 @@ static func _build_perch(bike: Drivetrain, lines: Node3D, hydraulic: bool, casti
 
 	# the lever's cable arm reaches ahead of the pivot, so pulling the blade in carries the nipple outboard, away from the adjuster
 	var rest := -Drivetrain.LEVER_TRAVEL * 0.5
-	var nipple := perch.basis * Vector3(sin(rest), 0, cos(rest)) * Release.NIPPLE_ARM
+	var nipple := lever.basis.inverse() * perch.basis * Vector3(sin(rest), 0, cos(rest)) * Release.NIPPLE_ARM
 	Release.bar(lever, "LeverCableArm", Vector3.ZERO, nipple, 0.08, 0.06, Vector3.UP, steel)
 	Release.member(lever, "LeverCableNipple", nipple + Vector3(0, -0.045, 0), nipple + Vector3(0, 0.045, 0), 0.04, steel)
 	var ahead := reach + Release.NIPPLE_ARM
@@ -151,7 +167,15 @@ static func _clutch_route(bike: Drivetrain, engine: Node3D, clutch: Node3D, boun
 	for crossing in [-0.02, -0.25, -0.45, 0.12, -0.12, -0.35, -0.60]: # above the steering head, between the yokes
 		var column := BikeForks.steer_point(bike, crossing)
 		var tried := PackedVector3Array([perch[0], perch[0] + perch[1] * 0.30, Vector3(leg_x + 0.45, column.y, head.z - 0.30)])
-		if side < 0.0:
+		if CockpitR1M.fits(bike._running_gear): # its adjuster points across the front of the fork leg, so the cable crosses there
+			tried[2] = Vector3(leg_x, column.y, column.z + bike._running_gear.fork_outer_radius() + 0.72)
+			for x: float in [gap, -gap]:
+				tried.append(column + Vector3(x, 0.0, HEAD_TUBE_RADIUS + 0.55))
+			tried.append(Vector3(-leg_x, column.y, column.z + bike._running_gear.fork_outer_radius() + 0.72))
+			tried.append(Vector3(-leg_x - 0.38, column.y, column.z + bike._running_gear.fork_outer_radius() + 0.50)) # round outside the leg
+			tried.append(Vector3(-leg_x - bike._running_gear.fork_outer_radius() - 0.15, column.y, column.z + 0.05))
+			tried.append(Vector3(-leg_x - 0.45, column.y, head.z - 0.40))
+		elif side < 0.0:
 			for at in [[gap, -0.10], [gap, HEAD_TUBE_RADIUS + 0.30], [-gap, HEAD_TUBE_RADIUS + 0.30], [-gap, -0.10]]:
 				tried.append(column + Vector3(at[0], 0.0, at[1]))
 			tried.append(Vector3(-leg_x - 0.35, column.y, head.z - 0.40))

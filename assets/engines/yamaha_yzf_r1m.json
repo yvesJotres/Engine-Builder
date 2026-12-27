@@ -94,6 +94,7 @@
       "gearbox_main_tooth_counts": [15, 17, 19, 19, 21, 24],
       "gearbox_counter_tooth_counts": [39, 37, 35, 30, 29, 30],
       "final_drive": 2.563,
+    "throttle_link_model": "push_pull",
       "gear_ratios": [
         2.6,
         2.176,
