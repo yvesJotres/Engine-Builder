@@ -8,6 +8,9 @@ const WALL := 0.012
 const SOOT := Color(0.015, 0.015, 0.017) # the inside of an exhaust is black; without it a bore reads as a face # scene units, 1.2 mm: the wall of the steel tube, so an open pipe end shows a rim and a bore
 # What each part is made of, for the heat glow: the header and collector are plain steel, the catalyst and canister are
 # stainless, the chrome tail trim needs more heat before it shows anything. ExhaustHeat has the thresholds.
+const SLIP_DEPTH := 0.3 # how far a pipe slips into its socket, and the socket wall: ESTIMATES, 30 mm and 2.2 mm
+const SLIP_WALL := 0.022
+const SLIP_STRAIGHT := 0.45 # the run held straight before the mouth: socket and spring
 const PART_MATERIAL := {"primary": "steel", "secondary": "steel", "collector": "steel", "catalyst": "stainless",
 	"mid": "steel", "muffler": "stainless", "tail": "chrome"}
 # How much of the port gas temperature survives to each part: the gas cools as it goes down the system.
@@ -15,6 +18,9 @@ const HEAT_ALONG := {"primary": 1.0, "secondary": 1.0, "collector": 0.92, "catal
 	"muffler": 0.55, "tail": 0.45}
 const GLOW_BOOST := 2.5 # emission multiplier on top of the colour, for a glow that reads at camera distance
 
+const LUG_RISE := 0.12 # the hanger bolt's height above the can: ESTIMATE
+
+var drawn := {} # pipe -> [points, radii] for the header pipes whose drawn ends leave the layout's line
 var _heat: Array[ExhaustHeat] = [] # one wall temperature per drawn part
 var _heat_mats: Array[StandardMaterial3D] = [] # that part's own material, so each pipe glows on its own
 var _heat_parts: Array[String] = []
@@ -22,6 +28,7 @@ var _heat_parts: Array[String] = []
 
 func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 	for c in get_children():
+		remove_child(c) # now, so the mounts never pick up a part of the old exhaust
 		c.queue_free()
 	_heat.clear()
 	_heat_mats.clear()
@@ -55,7 +62,14 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 		balance.mesh = _tube(layout.balance_pipe, sizes, false, WALL)
 		balance.material_override = header
 		add_child(balance)
+	# drawing only: pipes that end on one point fan out into a cluster there; the layout the gas solver reads is untouched
+	drawn = {}
 	for pipe in layout.pipes:
+		if _merges(layout, pipe):
+			_cluster(layout, pipe, drawn)
+	for pipe in layout.pipes:
+		var path: PackedVector3Array = drawn[pipe][0] if drawn.has(pipe) else pipe.pts
+		var sizes: PackedFloat32Array = drawn[pipe][1] if drawn.has(pipe) else pipe.outer_radii()
 		var mat: Material = header
 		match pipe.kind:
 			"catalyst":
@@ -97,13 +111,24 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			else:
 				authored.free()
 				push_warning("Muffler scene must have a Node3D root")
-		if not used_asset:
-			var shell := _tube(pipe.pts, pipe.outer_radii(), pipe.kind == "muffler", WALL, false, pipe.oval)
+		if _merges(layout, pipe):
+			var mouth := layout.pipes[pipe.feeders[0]].radii[-1]
+			if layout.pipes[pipe.feeders[0]].kind == "secondary":
+				mouth += SLIP_WALL # the outline of the two sockets, which stand a little apart
+			_add_pipe_mesh(pipe, _merge_collector(pipe, drawn, layout, mouth, 0.0), mat)
+			_add_pipe_mesh(pipe, _merge_collector(pipe, drawn, layout, mouth, WALL), _bore_material(), "_Bore")
+			var out_axis := pipe.pts[0].direction_to(pipe.pts[-1])
+			outlet_rings[pipe] = _ring_at(pipe.pts[-1], out_axis, pipe.radii[-1])
+			_weld(pipe.pts[-1], pipe.radii[-1], clamp_mat, "CollectorWeld%d" % pipe.feeders.size(), out_axis)
+			if layout.pipes[pipe.feeders[0]].kind == "secondary":
+				_slip_joint(pipe, layout, drawn, mat, clamp_mat)
+		elif not used_asset:
+			var shell := _tube(path, sizes, pipe.kind == "muffler", WALL, false, pipe.oval)
 			_add_pipe_mesh(pipe, shell, mat)
 			if pipe.kind in ["primary", "secondary", "collector", "chamber", "catalyst"]:
 				# The first rings of the shell are the actual outer wall vertices.
 				var skin: PackedVector3Array = shell.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-				var end := pipe.pts.size() * SEGMENTS
+				var end := path.size() * SEGMENTS
 				outlet_rings[pipe] = skin.slice(end - SEGMENTS, end)
 				for index in pipe.feeders:
 					var inlet: ExhaustLayout.Pipe = layout.pipes[index]
@@ -112,7 +137,7 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			if WALL > 0.0:
 				# the bore as its own unshaded mesh: vertex colours still catch the sun in a bright scene, and a bore
 				# that lights up reads as a plate across the pipe
-				_add_pipe_mesh(pipe, _tube(pipe.pts, pipe.outer_radii(), false, WALL, true, pipe.oval), _bore_material(), "_Bore")
+				_add_pipe_mesh(pipe, _tube(path, sizes, false, WALL, true, pipe.oval), _bore_material(), "_Bore")
 		if pipe.oval != 1.0:
 			low_chamber = true
 			if layout.pipes[pipe.feeders[0]].kind == "catalyst":
@@ -153,10 +178,10 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			var joint_tangent := joint_axis.cross(Vector3.UP).normalized()
 			if joint_tangent.length() < 0.1:
 				joint_tangent = joint_axis.cross(Vector3.RIGHT).normalized()
-			for s in 2:
-				var joint_side := 1.0 if s == 0 else -1.0
-				_spring(pipe.pts[0] + joint_tangent * joint_side * pipe.radii[0] * 1.3, joint_axis,
-					pipe.radii[0] * 0.22, "%sSpring%d" % [pipe.kind.capitalize(), s], clamp_mat)
+			# a merge is welded, or has its springs on the sockets
+			for s in (0 if _merges(layout, pipe) else 2):
+				_sprung_hooks(pipe.pts[0], joint_axis, joint_tangent * (1.0 if s == 0 else -1.0), pipe.radii[0], pipe.radii[0],
+						"%sSpring%d" % [pipe.kind.capitalize(), s], clamp_mat)
 		# band clamps where one part meets the next, and two straps round the canister
 		if pipe.kind in ["catalyst", "mid", "muffler"] and not (welded and pipe.kind == "catalyst"):
 			_clamp(pipe.pts[0], pipe.pts[1], pipe.radii[0], clamp_mat, 0.1,
@@ -171,55 +196,39 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 				var s: float = straps[i]
 				_clamp(pipe.pts[0].lerp(pipe.pts[-1], s), pipe.pts[0].lerp(pipe.pts[-1], s) + axis, pipe.outer_radii()[2] * 1.04,
 					clamp_mat, 0.14, "MufflerStrap%d" % i)
-			# the hanger: a stay from the top of the canister up to a bracket on the frame, with a rubber bobbin so the
-			# exhaust can move without cracking. The anchor is ESTIMATE - inboard and above the canister, where a
-			# subframe rail runs; the exhaust node has no reference to the frame to hang it off properly.
-			# the canister climbs, so the radius at the hanger's station is interpolated, not taken from one end
-			# the canister path is what the strap has to sit on, so the station is taken on the path itself, not on the
-			# straight line between its ends
-			var station := 0.55
-			var seg := mini(int(station * float(pipe.pts.size() - 1)), pipe.pts.size() - 1)
-			var local_r: float = pipe.outer_radii()[mini(seg, pipe.radii.size() - 1)]
-			var middle: Vector3 = pipe.pts[seg]
-			var top: Vector3 = middle + Vector3(0.0, local_r, 0.0)
-			var upward := Vector3(0.0, 0.45, 0.0)
+			# the hanger's lug and rubber, on top of the front strap: the Ninja 300, H2R and CBR1000RR-R all pick the can up near
+			# its front. ExhaustMounts carries it on to the frame, because this node knows nothing about the bike.
 			var hanger := Node3D.new()
 			hanger.name = "MufflerHanger"
-			hanger.position = top
-			add_child(hanger)
-			var stay := MeshInstance3D.new()
-			stay.name = "Stay"
-			var rod := CylinderMesh.new()
-			rod.top_radius = 0.035
-			rod.bottom_radius = 0.035
-			rod.height = upward.length()
-			rod.radial_segments = 8
-			stay.mesh = rod
-			stay.material_override = clamp_mat
-			stay.position = upward * 0.5
-			stay.quaternion = Quaternion(Vector3.UP, upward.normalized())
-			hanger.add_child(stay)
+			hanger.position = pipe.pts[0].lerp(pipe.pts[-1], straps[0]) + Vector3(0.0, pipe.outer_radii()[2], 0.0)
+			add_child(hanger, true) # a second can's hanger is MufflerHanger2
+			var lug := MeshInstance3D.new()
+			lug.name = "Lug"
+			var plate := BoxMesh.new()
+			plate.size = Vector3(0.06, LUG_RISE * 2.0, 0.24)
+			lug.mesh = plate
+			lug.material_override = clamp_mat
+			lug.position = Vector3(0.0, LUG_RISE * 0.5, 0.0)
+			hanger.add_child(lug)
 			var bobbin := MeshInstance3D.new()
 			bobbin.name = "Bobbin"
-			var rubber := CylinderMesh.new()
-			rubber.top_radius = 0.075
-			rubber.bottom_radius = 0.075
-			rubber.height = 0.10
-			rubber.radial_segments = 12
-			bobbin.mesh = rubber
+			bobbin.mesh = _drum(0.10, 0.12)
 			bobbin.material_override = _metal(Color(0.12, 0.12, 0.13), 0.9, 0.0)
-			bobbin.position = upward
-			bobbin.quaternion = Quaternion(Vector3.UP, upward.normalized())
+			bobbin.position = Vector3(0.0, LUG_RISE, 0.0)
+			bobbin.quaternion = Quaternion(Vector3.UP, Vector3.RIGHT)
 			hanger.add_child(bobbin)
 
-	# the lambda sensor: a boss welded into the collector with the sensor threaded into it and a wire leaving along the
-	# pipe. The physics already reads lambda; this is the part that measures it.
+	# the lambda sensor: a boss welded into the collector with the sensor threaded into it. The physics already
+	# reads lambda; this is the part that measures it. ExhaustMounts runs its lead to the frame.
 	for pipe in layout.pipes:
 		if pipe.kind == "collector" and pipe.pts.size() >= 2:
 			var n_axis: Vector3 = (pipe.pts[1] - pipe.pts[0]).normalized()
-			var n_out := n_axis.cross(Vector3.RIGHT).normalized()
+			# level and outboard, clear of the ground and the sump
+			var n_out := Vector3.UP.cross(n_axis).normalized()
 			if n_out.length() < 0.1:
-				n_out = n_axis.cross(Vector3.UP).normalized()
+				n_out = Vector3.LEFT
+			if n_out.x * signf(pipe.pts[1].x) < 0.0:
+				n_out = -n_out
 			var boss := Node3D.new()
 			boss.name = "LambdaBoss"
 			if welded:
@@ -249,14 +258,6 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 			sensor.material_override = cat
 			sensor.position = Vector3(0.0, 0.16, 0.0)
 			boss.add_child(sensor)
-			var wire := MeshInstance3D.new()
-			wire.name = "Wire"
-			wire.mesh = _tube(PackedVector3Array([
-				boss.position + n_out * 0.30,
-				boss.position + n_out * 0.36 + n_axis * 0.25,
-				boss.position + n_out * 0.20 + n_axis * 0.55]), PackedFloat32Array([0.014, 0.014, 0.014]), false)
-			wire.material_override = clamp_mat
-			add_child(wire)
 			break
 
 	# a muffler is a chambered can, not a straight-through tube, and a catalyst is packed with matrix: both stop the eye
@@ -536,6 +537,181 @@ static func _pressed_collector(pipe: ExhaustLayout.Pipe, inside: bool) -> ArrayM
 					for k in ([0, 1, 2, 1, 3, 2] if (side > 0.0) == inside else [0, 2, 1, 1, 2, 3]):
 						surface.add_vertex(quad[k])
 			previous = ring
+	surface.index()
+	surface.generate_normals()
+	return surface.commit()
+
+
+static func _merges(layout: ExhaustLayout, pipe: ExhaustLayout.Pipe) -> bool:
+	if pipe.kind != "collector" or pipe.socket_radius > 0.0 or not pipe.box.is_empty() or pipe.feeders.size() < 2:
+		return false
+	for index in pipe.feeders:
+		if layout.pipes[index].pts[-1].distance_to(pipe.pts[0]) > 0.02:
+			return false
+	return true
+
+
+# Seats each feeder's end around the collector's mouth, in the order the pipes arrive so that none cross, and eases the last
+# stretch of its drawn path over to that seat. Three or more pipes arrive touching, as a triangle or a diamond (Vibrant 4-1
+# photo), and the shell draws them together. The overlap between neighbours is an estimate. docs/exhaust_references.md
+static func _cluster(layout: ExhaustLayout, collector: ExhaustLayout.Pipe, drawn: Dictionary) -> void:
+	var axis := collector.pts[0].direction_to(collector.pts[-1])
+	var side := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := side.cross(axis)
+	var order := []
+	for index in collector.feeders:
+		var pts := layout.pipes[index].pts
+		var back := pts[-1]
+		for i in range(pts.size() - 2, -1, -1):
+			back = pts[i]
+			if back.distance_to(pts[-1]) > 1.0:
+				break
+		var from := back - collector.pts[0]
+		order.append([atan2(from.dot(up), from.dot(side)), index])
+	order.sort_custom(func(a, b): return a[0] < b[0])
+	var n := order.size()
+	var turn := Vector2.ZERO
+	for k in n:
+		turn += Vector2.from_angle(order[k][0] - TAU * k / n)
+	for k in n:
+		var feeder: ExhaustLayout.Pipe = layout.pipes[order[k][1]]
+		var angle := turn.angle() + TAU * k / n
+		# a secondary slips into its own socket, so the pair sits side by side and arrives straight for the sleeve's length
+		var slip := feeder.kind == "secondary"
+		var spread := 1.05 if slip else 0.92 / sin(PI / n) # neighbours just bite into each other
+		var seat := (side * cos(angle) + up * sin(angle)) * feeder.radii[-1] * spread
+		if slip:
+			drawn[feeder] = _slip_line(feeder, collector.pts[0] + seat, axis)
+			continue
+		var fine := [feeder.pts.duplicate(), feeder.outer_radii()]
+		var path: PackedVector3Array = fine[0]
+		var gone := 0.0
+		var previous := path[-1]
+		for i in range(path.size() - 1, 0, -1): # never the first point: that is the port or the joint upstream
+			gone += previous.distance_to(path[i])
+			previous = path[i]
+			# over to its seat, and the last bit straight along the collector so the end sits square in the mouth
+			var seated := path[i] + seat * (1.0 - smoothstep(0.0, 1.2, gone))
+			var straight := 1.0 - smoothstep(0.0, 0.6, gone)
+			path[i] = seated.lerp(collector.pts[0] + seat - axis * gone, straight)
+		path[-1] += axis * 0.04 # tucked just inside the mouth, so no slot shows between them
+		drawn[feeder] = [path, fine[1]]
+
+
+# A secondary leaves its first merge the way the route does and arrives along the collector, in one even bend and then a
+# straight run for the socket and spring. It is only about 100 mm long, too short to ease the route's own points.
+static func _slip_line(feeder: ExhaustLayout.Pipe, seat: Vector3, axis: Vector3) -> Array:
+	var from := feeder.pts[0]
+	var to := seat - axis * SLIP_STRAIGHT
+	var reach := from.distance_to(to) * 0.4
+	var lead := from + from.direction_to(feeder.pts[1]) * reach
+	var path := PackedVector3Array()
+	for i in 17:
+		path.append(from.bezier_interpolate(lead, to - axis * reach, to, i / 16.0))
+	for i in range(1, 7):
+		path.append(to.lerp(seat + axis * 0.04, i / 6.0))
+	var sizes := PackedFloat32Array()
+	sizes.resize(path.size())
+	sizes.fill(feeder.outer_radii()[-1])
+	return [path, sizes]
+
+
+# The socket each secondary slips into, and the spring that holds it there: one hook welded to the pipe, one to the socket.
+func _slip_joint(collector: ExhaustLayout.Pipe, layout: ExhaustLayout, drawn: Dictionary, mat: Material, steel: Material) -> void:
+	var axis := collector.pts[0].direction_to(collector.pts[-1])
+	for k in collector.feeders.size():
+		var feeder: ExhaustLayout.Pipe = layout.pipes[collector.feeders[k]]
+		var r := feeder.radii[-1]
+		var end: Vector3 = drawn[feeder][0][-1] - axis * 0.04
+		# outward from the other socket and turned under, where no engine cover hangs
+		var out := ((end - collector.pts[0]).normalized() + Vector3.DOWN).slide(axis).normalized()
+		var socket := MeshInstance3D.new()
+		socket.name = "SlipSocket%d" % k
+		socket.mesh = _tube(PackedVector3Array([end - axis * SLIP_DEPTH, end]), PackedFloat32Array([r + SLIP_WALL, r + SLIP_WALL]),
+				false, SLIP_WALL)
+		socket.material_override = mat
+		add_child(socket)
+		_weld(end - axis * SLIP_DEPTH, r + SLIP_WALL, steel, "SlipMouth%d" % k, axis)
+		_sprung_hooks(end - axis * (SLIP_DEPTH + 0.14), axis, out, r, r + SLIP_WALL, "CollectorSpring%d" % k, steel)
+
+
+# A spring 22 mm long standing just clear of the tube, hooked to it at both ends: `under` and `over` are the tube's radius
+# at the first and second hook.
+func _sprung_hooks(at: Vector3, axis: Vector3, out: Vector3, under: float, over: float, spring_name: String,
+		steel: Material) -> void:
+	var coil := under * 0.2
+	var stand := over + coil + 0.012
+	_spring(at + out * stand, axis, coil, spring_name, steel)
+	for end in 2:
+		var radius := under if end == 0 else over
+		var hook := MeshInstance3D.new()
+		hook.name = "%sHook%d" % [spring_name, end]
+		var root := at + axis * (0.22 * end) + out * radius * 0.96
+		var tip := at + axis * (0.22 * end) + out * stand
+		hook.mesh = _tube(PackedVector3Array([root, tip + out * 0.012]), PackedFloat32Array([0.018, 0.018]), false)
+		hook.material_override = steel
+		add_child(hook)
+
+
+static func _ring_at(centre: Vector3, axis: Vector3, radius: float) -> PackedVector3Array:
+	var turn := Quaternion(Vector3.FORWARD, axis)
+	var ring := PackedVector3Array()
+	for k in SEGMENTS:
+		ring.append(centre + turn * (Vector3(cos(TAU * k / SEGMENTS), sin(TAU * k / SEGMENTS), 0.0) * radius))
+	return ring
+
+
+# A welded merge: round tubes that lean into each other, with a crease between neighbours, ending in the round outlet.
+static func _merge_collector(pipe: ExhaustLayout.Pipe, drawn: Dictionary, layout: ExhaustLayout, mouth: float, inset: float) -> ArrayMesh:
+	var axis := pipe.pts[0].direction_to(pipe.pts[-1])
+	var seats: Array[Vector3] = []
+	for index in pipe.feeders:
+		seats.append(drawn[layout.pipes[index]][0][-1] - pipe.pts[0])
+	# how far in the tube centres move over the merge (1.56 diameters across the outlet end of three or more)
+	var close := 1.0
+	for seat in seats:
+		close = minf(close, mouth * 0.56 / maxf(seat.slide(axis).length(), 0.001))
+	var turn := Quaternion(Vector3.FORWARD, axis)
+	var around := SEGMENTS * 3
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var previous := PackedVector3Array()
+	for j in 13:
+		var t := j / 12.0
+		var ring := PackedVector3Array()
+		var outs := PackedVector3Array()
+		var reaches := PackedFloat32Array()
+		for k in around:
+			var out := turn * Vector3(cos(TAU * k / around), sin(TAU * k / around), 0.0)
+			var reach := 0.0
+			for seat in seats:
+				var centre_of_tube := seat.slide(axis) * lerpf(1.0, close, smoothstep(0.0, 0.85, t))
+				var along := out.dot(centre_of_tube)
+				var miss := centre_of_tube.length_squared() - along * along
+				if miss < mouth * mouth:
+					reach = maxf(reach, along + sqrt(mouth * mouth - miss))
+			var radius := lerpf(reach, pipe.radii[-1], smoothstep(0.45, 1.0, t)) - inset
+			ring.append(pipe.pts[0].lerp(pipe.pts[-1], t) + out * radius)
+			outs.append(out)
+			reaches.append(radius + inset)
+		if j > 0:
+			for k in around:
+				var next := (k + 1) % around
+				var quad := [previous[k], previous[next], ring[k], ring[next]]
+				for v in ([0, 2, 1, 1, 2, 3] if inset > 0.0 else [0, 1, 2, 1, 3, 2]):
+					surface.add_vertex(quad[v])
+		if inset == 0.0 and (j == 0 or j == 12): # the wall's edge at the mouth and the outlet
+			var centre := pipe.pts[0].lerp(pipe.pts[-1], t)
+			surface.set_smooth_group(-1) # the rim is flat: smoothing it into the skin leaves a ragged bright edge
+			for k in around:
+				var next := (k + 1) % around
+				# worked out as the bore mesh works them out, so the two meet exactly
+				var inner := [centre + outs[k] * (reaches[k] - WALL), centre + outs[next] * (reaches[next] - WALL)]
+				var rim := [ring[k], ring[next], inner[0], inner[1]]
+				for v in ([0, 2, 1, 1, 2, 3] if j == 0 else [0, 1, 2, 1, 3, 2]):
+					surface.add_vertex(rim[v])
+			surface.set_smooth_group(0)
+		previous = ring
 	surface.index()
 	surface.generate_normals()
 	return surface.commit()
@@ -893,6 +1069,15 @@ static func _tube(pts: PackedVector3Array, radii: PackedFloat32Array, _capped: b
 # surface with real triangles.
 static func _commit(verts: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array,
 		colours := PackedColorArray()) -> ArrayMesh:
+	# the face a viewer sees must be the side its normals point to: with culling off Godot turns the normal of a back face
+	# round, which lit every tube from underneath
+	for i in range(0, indices.size(), 3):
+		var a := indices[i]
+		var face := (verts[indices[i + 2]] - verts[a]).cross(verts[indices[i + 1]] - verts[a])
+		if face.dot(normals[a] + normals[indices[i + 1]] + normals[indices[i + 2]]) < 0.0:
+			var swap := indices[i + 1]
+			indices[i + 1] = indices[i + 2]
+			indices[i + 2] = swap
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts

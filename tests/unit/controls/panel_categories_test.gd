@@ -1,6 +1,6 @@
 extends SceneTree
 
-# The reworked panel: seven category pages and their tabs, Forced induction shown only for bikes that have a compressor, Rider aids on every bike,
+# The reworked panel: the category pages and their tabs, Forced induction shown only for bikes that have a compressor, Rider aids on every bike,
 # ABS and traction control hidden until they are built, a reset that puts back only its own category, and the shift force and flat
 # shift settings reaching the spec and the ECU. Exits 1 on any failure.
 # Run: godot --headless --path . -s res://tests/unit/controls/panel_categories_test.gd
@@ -23,8 +23,8 @@ func _init() -> void:
 	root.add_child(panel)
 	await process_frame
 
-	check(panel._tabs.size() == 9, "nine category tabs, got %d" % panel._tabs.size())
-	check(panel._pages_root.get_child_count() == 9, "nine pages, got %d" % panel._pages_root.get_child_count())
+	check(panel._tabs.size() == 10, "ten category tabs, got %d" % panel._tabs.size())
+	check(panel._pages_root.get_child_count() == 10, "ten pages, got %d" % panel._pages_root.get_child_count())
 	check(panel._pages_root.get_child(1).name == "Intake and fuel" and panel._pages_root.get_child(5).name == "Forced induction", "pages follow the tab order")
 
 	# a plain bike sees neither optional category; a quickshifter bike sees Rider aids; a compressor bike sees Forced induction
@@ -63,11 +63,48 @@ func _init() -> void:
 	var idle_before: float = panel._controls["idle"].value
 	panel._controls["idle"].value = idle_before + 300.0
 	panel._controls["redline"].value = float(preset["redline_rpm"]) + 1500.0
-	panel._reset_category(7) # Vehicle
+	panel._reset_category(8) # Vehicle
 	check(is_equal_approx(panel._controls["redline"].value, float(preset["redline_rpm"])), "the Vehicle reset restores the redline, got %.0f" % panel._controls["redline"].value)
 	check(is_equal_approx(panel._controls["idle"].value, idle_before + 300.0), "the Vehicle reset leaves the Ignition idle alone, got %.0f" % panel._controls["idle"].value)
 	panel._reset_category(4) # Ignition
 	check(is_equal_approx(panel._controls["idle"].value, idle_before), "the Ignition reset restores the idle, got %.0f" % panel._controls["idle"].value)
+
+	# the Running gear page resets the running gear, and only it
+	var fork: OptionButton = panel._controls["fork_model"]
+	var fork_before := fork.selected
+	fork.select((fork_before + 1) % fork.item_count)
+	panel._reset_category(8)
+	check(fork.selected != fork_before, "the Vehicle reset leaves the fork alone")
+	panel._reset_category(7) # Running gear
+	check(fork.selected == fork_before and panel._category_of_key("fork_model") == 7, "the Running gear reset restores the fork")
+
+	# tyre size: the preset's sizes show on the fields, aspect as a percent, and an edit reaches the spec
+	_pick(panel, "kawasaki_zx25r")
+	check(panel._controls["rear_tire_width"].value == 150.0 and panel._controls["rear_tire_aspect"].value == 60.0 and panel._controls["front_rim"].value == 17.0, "the ZX-25R shows 150/60-17")
+	panel._controls["rear_tire_width"].value = 160.0
+	panel._controls["rear_tire_aspect"].value = 65.0
+	var tyres := EngineSpec.new()
+	panel.apply_to(tyres)
+	check(tyres.rear_tire_width_mm == 160.0 and is_equal_approx(tyres.rear_tire_aspect, 0.65), "tyre size reaches the spec, got %.0f/%.2f" % [tyres.rear_tire_width_mm, tyres.rear_tire_aspect])
+
+	# a build saved before these fields existed loads its own preset's sizes, not the ones on screen
+	panel.builds_path = "user://tyre_field_builds_test.cfg"
+	_pick(panel, "kawasaki_zx25r")
+	panel._build_name.text = "old"
+	panel._save_build()
+	var config := ConfigFile.new()
+	config.load(panel.builds_path)
+	var saved: Dictionary = config.get_value("old", "controls")
+	for key in ["rear_tire_width", "rear_tire_aspect"]:
+		saved.erase(key)
+	config.set_value("old", "controls", saved)
+	config.save(panel.builds_path)
+	panel._controls["rear_tire_width"].value = 200.0
+	panel._controls["rear_tire_aspect"].value = 55.0
+	panel._refresh_builds("old")
+	panel._load_build()
+	check(panel._controls["rear_tire_width"].value == 150.0 and panel._controls["rear_tire_aspect"].value == 60.0, "an old build restores its own tyre size, got %.0f/%.0f" % [panel._controls["rear_tire_width"].value, panel._controls["rear_tire_aspect"].value])
+	DirAccess.remove_absolute(panel.builds_path)
 
 	# shift force and flat shift reach the spec
 	_pick(panel, "kawasaki_zx25r")

@@ -14,6 +14,20 @@ extends RefCounted
 const SPOKES := 5
 const BARREL_STEPS := 64
 
+# The 2015 R1M's wheels: five pairs of spokes. Measured on a side photo (docs/tyre_references.md): distance from the axle in
+# scene units, angle from the middle of the pair and angular width, both in degrees. Inside 1.65 at the front and 1.30 at the
+# rear the brake disc and sprocket hide the spokes: there they run on straight until they meet the next pair's, at the hub.
+const PAIRED := {
+	true: [Vector3(0.60, 36.0, 15.8), Vector3(0.75, 36.0, 15.8), Vector3(1.20, 21.5, 8.6), Vector3(1.65, 15.7, 6.0), Vector3(1.72, 14.85, 6.45),
+		Vector3(1.80, 14.1, 7.7), Vector3(1.88, 13.4, 9.15), Vector3(1.94, 13.25, 11.0), Vector3(1.985, 13.2, 15.0)],
+	false: [Vector3(0.60, 36.0, 14.5), Vector3(0.95, 36.0, 9.5), Vector3(1.30, 22.5, 7.2), Vector3(1.45, 18.9, 5.9), Vector3(1.60, 16.1, 5.8),
+		Vector3(1.75, 13.85, 6.3), Vector3(1.85, 12.5, 7.4), Vector3(1.92, 12.0, 9.4), Vector3(1.985, 11.9, 14.0)],
+}
+const PAIRED_COLOUR := Color(0.09, 0.10, 0.42) # the photo's blue
+const FLANGE := 0.13 # the photo's rim edge, 229 mm from the axle, above a 17 in bead seat
+const FLANGE_T := 0.055 # estimate
+const WELL := 0.162 # the wheel opens at 197.5 mm in the photo, one wall under the well
+
 # Barrel section: (radial offset from the bead seat, half width as a share of the barrel width), one side only.
 const BARREL_SECTION := [
 	Vector2(0.014, 0.500), # flange lip, proud of the bead seat
@@ -25,16 +39,21 @@ const BARREL_SECTION := [
 ]
 
 
-static func build(rim_r: float, rim_w: float, hub_r: float, mat: Material, dark: Material, split_spokes := false) -> Node3D:
+static func build(rim_r: float, rim_w: float, hub_r: float, mat: Material, dark: Material, split_spokes := false,
+		paired := false, front := false) -> Node3D:
 	var group := Node3D.new()
 	group.name = "Rim"
 	var barrel := MeshInstance3D.new()
 	barrel.name = "RimBarrel"
-	barrel.mesh = barrel_mesh(rim_r, rim_w)
+	barrel.mesh = barrel_mesh(rim_r, rim_w, 0.022, paired)
 	barrel.material_override = mat
 	group.add_child(barrel)
 	# five tapered spokes, from the hub out to the barrel's drop centre
 	for i in SPOKES:
+		if paired:
+			for branch: int in [-1, 1]:
+				_paired_spoke(group, i, branch, rim_w, PAIRED[front], mat)
+			continue
 		for branch in ([-1, 1] if split_spokes else [0]):
 			var spoke := MeshInstance3D.new()
 			spoke.name = "RimSpoke%d_%d" % [i, branch] if split_spokes else "RimSpoke%d" % i
@@ -67,7 +86,7 @@ static func build(rim_r: float, rim_w: float, hub_r: float, mat: Material, dark:
 	bore.rotation.z = PI * 0.5
 	bore.material_override = Materials.unlit()
 	group.add_child(bore)
-	# the valve stem, on the barrel between two spokes where one actually is
+	# the valve stem, through the bottom of the barrel between two spokes and pointing at the hub
 	var valve := MeshInstance3D.new()
 	valve.name = "ValveStem"
 	var valve_mesh := CylinderMesh.new()
@@ -77,7 +96,8 @@ static func build(rim_r: float, rim_w: float, hub_r: float, mat: Material, dark:
 	valve_mesh.radial_segments = 8
 	valve.mesh = valve_mesh
 	valve.rotation.x = 0.63 # the stem points out of the barrel, between two spokes
-	valve.position = Vector3(0.0, (rim_r - 0.05) * cos(0.63), (rim_r - 0.05) * sin(0.63))
+	var seat := rim_r - (WELL if paired else -BARREL_SECTION[-1].x) - 0.022 # the barrel's inside face
+	valve.position = Vector3(0.0, cos(0.63), sin(0.63)) * (seat - valve_mesh.height * 0.5 + 0.01)
 	valve.material_override = Materials.steel()
 	group.add_child(valve)
 	return group
@@ -87,7 +107,7 @@ static func build(rim_r: float, rim_w: float, hub_r: float, mat: Material, dark:
 # outside contour out to the bead lip, then the inside contour back - so the result is a hollow shell with real wall
 # thickness. Emitting both windings of a single-sided surface instead (as this did first) makes the trough read as a solid
 # white plate from any three-quarter angle, which is exactly what it looked like.
-static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022) -> ArrayMesh:
+static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022, flanged := false) -> ArrayMesh:
 	# (width, radius) round the section, one side, then mirrored to the other bead
 	var half := PackedVector2Array()
 	for p in BARREL_SECTION:
@@ -103,6 +123,21 @@ static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022) -> ArrayMesh:
 		loop.append(p)
 	for i in range(contour.size() - 1, -1, -1):
 		loop.append(Vector2(contour[i].x, contour[i].y - wall))
+	if flanged:
+		# the tyre's side from one bead to the other, then back along the axle's side
+		var edge := rim_w * 0.5
+		var outside := [Vector2(edge + FLANGE_T, FLANGE), Vector2(edge, FLANGE), Vector2(edge, 0.0), Vector2(edge * 0.82, 0.0),
+			Vector2(edge * 0.55, -WELL), Vector2(0.0, -WELL)]
+		var inside := [Vector2(0.0, -WELL - wall), Vector2(edge * 0.58, -WELL - wall), Vector2(edge * 0.88, -wall), Vector2(edge + FLANGE_T, -wall)]
+		loop = PackedVector2Array()
+		for p: Vector2 in outside:
+			loop.append(Vector2(p.x, rim_r + p.y))
+		for i in range(outside.size() - 2, -1, -1):
+			loop.append(Vector2(-outside[i].x, rim_r + outside[i].y))
+		for i in range(inside.size() - 1, 0, -1):
+			loop.append(Vector2(-inside[i].x, rim_r + inside[i].y))
+		for p: Vector2 in inside:
+			loop.append(Vector2(p.x, rim_r + p.y))
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
@@ -131,7 +166,7 @@ static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022) -> ArrayMesh:
 			var b := i * steps + s2
 			var c := i2 * steps + s
 			var d := i2 * steps + s2
-			indices.append_array([a, c, b, b, c, d])
+			indices.append_array([a, b, c, b, d, c]) # Godot draws the side whose corners run clockwise
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -140,6 +175,20 @@ static func barrel_mesh(rim_r: float, rim_w: float, wall := 0.022) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+static func _paired_spoke(group: Node3D, i: int, branch: int, rim_w: float, stations: Array, mat: Material) -> void:
+	var rings := []
+	for at: Vector3 in stations:
+		# shortcut: the thickness along the axle is an estimate, the same as the other wheels'; replace when measured
+		var x := rim_w * lerpf(0.095, 0.065, inverse_lerp(stations[0].x, stations[-1].x, at.x))
+		var ring := []
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var angle := deg_to_rad(at.y * branch + at.z * 0.5 * corner.y)
+			ring.append(Vector3(x * corner.x, cos(angle) * at.x, sin(angle) * at.x))
+		rings.append(ring)
+	var spoke := BikeSwingarm.add_loft(group, "RimSpoke%d_%d" % [i, branch], [rings], mat)
+	spoke.rotation.x = TAU * i / SPOKES
 
 
 # One spoke: a tapered prism running out from the hub to the barrel, root wide and tip narrow, so it reads as cast rather

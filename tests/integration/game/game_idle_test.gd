@@ -32,7 +32,8 @@ func _init() -> void:
 	var idle: float = _main._sim.rpm
 	print("idle in the real scene: %.0f rpm, flow %.2f g/s, intake %.1f kPa" % [idle, _main._sim.fuel_flow, _main._sim.intake.pressure / 1000.0])
 	check(_main._sim.running, "the engine runs")
-	check(idle > 900.0 and idle < 1700.0, "idle is near the 1,200 rpm target (%.0f rpm)" % idle)
+	var target: float = _main.spec.idle_target_rpm
+	check(absf(idle - target) < 300.0, "idle is near the %.0f rpm target (%.0f rpm)" % [target, idle])
 	_main._touch_throttle = 1.0
 	_run(120)
 	var wot: float = _main._sim.rpm

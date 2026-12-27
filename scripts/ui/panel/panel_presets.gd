@@ -21,17 +21,14 @@ static func remember_engine(id: String) -> void:
 	cfg.save(LAST_ENGINE_FILE)
 
 
-# Puts the engine from the previous session back on the panel. The dropdown may not hold it any more
-# (a preset removed or renamed), in which case nothing is applied and the caller's default stands.
-static func restore_last_engine(panel: ControlPanel) -> bool:
-	var id := last_engine()
-	if id.is_empty():
-		return false
-	var index: int = panel._preset_ids.find(id)
-	if index < 0:
-		return false
-	select_preset(panel, index)
-	return true
+# Puts the engine from the previous session back on the panel. With none, or one the dropdown no longer holds (a preset
+# removed or renamed), the preset the dropdown shows is applied: the name on screen and the engine inside must match.
+static func restore_last_engine(panel: ControlPanel) -> void:
+	var index: int = panel._preset_ids.find(last_engine())
+	if index >= 0:
+		select_preset(panel, index)
+	elif panel._preset_button.selected >= 0:
+		select_preset(panel, panel._preset_button.selected, false)
 
 
 static func select_preset(panel: ControlPanel, index: int, remember := true) -> void:
@@ -64,6 +61,8 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 				val = float(value)
 				if (key == "qs_cut_base" or key == "qs_blip_time") and val < 1.0:
 					val *= 1000.0
+				if key.ends_with("_tire_aspect") and val <= 1.0:
+					val *= 100.0
 			else:
 				val = float(def.get("default", 0.0))
 			panel._set_quiet(box, val)
@@ -77,10 +76,10 @@ static func select_preset(panel: ControlPanel, index: int, remember := true) -> 
 				var label: String = {"velocity_stack": "Velocity stack", "side_cleaner": "Side air cleaner"}.get(str(value), "Stock")
 				panel._select_text(option, label)
 			else:
+				# a value the list does not hold (a turbo header) falls back to the default, never to the last bike's choice
+				option.select(def.get("default_index", 0))
 				if value != null:
 					panel._select_text(option, str(value))
-				else:
-					option.select(def.get("default_index", 0))
 		elif (def.type == "toggle"):
 			var toggle: ToggleSwitch = panel._controls[key]
 			toggle.select(1 if (value != null and bool(value)) else 0)

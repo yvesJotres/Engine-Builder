@@ -8,6 +8,9 @@ Every engine breathes against its own pipes: their length, bore, cones and joins
 - Joins: one pressure for all pipes, with Bernoulli and Borda-Carnot losses and a sonic limit (Benson; Winterbone and Pearson). Open end and exhaust valve: characteristics.
 - Open end: radiation load of an unflanged pipe (Levine and Schwinger 1948).
 - Silencer packing: gas also moves through the perforated core into fibre, with Darcy drag. Fibre glass at 100 kg/m3, 4896 rayl/m, porosity 0.962, core 25.7 % open (I. J. Lee, dissertation, Ohio State University, 2005).
+- Silencer heat (2026-12-23): the core loses heat through the fibre to the case, and the case to the outside air by convection and radiation, in steady state. The fibre's temperature falls with the logarithm of the radius, and its drag and gas density follow.
+  Before, all of the fibre was as hot as the core and the core cooled as if it stood in open air. Conductivity: 0.057 W/(m K) at 150 C and 0.081 at 250 C ([GLT Radial Wrap](https://www.gltfabricators.com/wp-content/uploads/2019/07/radial-wrap-rolled-fiberglass-insulation-technical-info.pdf)), a straight line beyond;
+  [ORNL/TM-2003/98](https://info.ornl.gov/sites/publications/Files/Pub57339.pdf) finds over 0.100 at 400 C. The fibre's own heat capacity is left out, which only shortens the warm-up.
 - Wall heat follows the gas's own speed and temperature inside the engine step. Held for the whole step it lags the wave, and an open pipe drones by itself.
 - A sudden step in bore passes only the smaller bore.
 - Wall friction: Darcy-Weisbach. Catalyst: laminar channels (f Re = 56.9, Shah and London). Widening loss: Crane TP-410.
@@ -55,5 +58,4 @@ Tests: `exhaust_native_test.gd` (loss along a pipe, packed silencer, no note fro
   a connecting pipe and a tailpipe that doubles back. Its loss rises with frequency. No lengths, bores, hole sizes or frequency scale are given, so it cannot be built from.
   SAE 2014-32-0122 (three chambers and a catalyst) shows only its abstract. Nothing was found for the CBR150R or ZX-25R, so the cans are unchanged.
 - The tailpipe outlet (56 mm on every four-stroke, or `exhaust_tail_mm`). A narrower one is quieter, not brighter: 28 mm on the ZX-25R SE costs 9 dB at 2 to 4 kHz.
-- The fibre is taken to be as hot as its core.
 - No pressure trace from a real engine has been compared.

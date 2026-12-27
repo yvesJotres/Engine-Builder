@@ -22,7 +22,7 @@ No OEM models are included. The game does not yet offer an in-game file picker, 
 
 ## Modular running gear
 
-In the **Vehicle** tab, choose the front fork, front brake, rear brake, wheels, swingarm, throttle link and clutch link independently. Save a build to keep the combination. A preset can select defaults using the keys in `scripts/presets/schema.json`. `BikeRunningGear.from_spec()` builds the selected modules from the spec. The ZX-25R and ZX-25R SE select the same geometry. The Ninja 300 selects a different combination from the same kit.
+In the **Vehicle** tab, choose the front fork, front brake, rear brake, wheels, swingarm, throttle link and clutch link independently. Save a build to keep the combination. A preset can select defaults using the keys in `scripts/presets/schema.json`. `BikeRunningGear.from_spec()` builds the selected modules from the spec. The ZX-25R and ZX-25R SE select the same geometry. The Ninja 300 selects a different combination from the same kit. Front masters are visual only: the 2017 and 2020 CBR250RR presets set `front_master_model` to `cbr250rr_axial`; the sources and estimates are in [brake_references.md](brake_references.md). The three CBR250RR MC51 presets select the CBR250RR truss (`truss_cbr250rr`) and the aluminium gull arm (`gull`); their frame, subframe, swingarm and chain sources are in [frame_references.md](frame_references.md) and [chain_sprocket_references.md](chain_sprocket_references.md).
 
 Wheels and their rotor hardware turn together. Fork and swingarm mounts hold the calipers and ABS pickups. A model placed in an existing wheel or rotor GLB slot uses the same mounts and the selected brake envelope. Check fit when pairing authored rims or rotors with a different assembly.
 

@@ -22,6 +22,8 @@
 
 ## 2. Honda CBR250RR (2020)
 
+Update 2026-12-23: the power samples had followed the torque line below 11,393 rpm; swapped back (power = torque x rpm within 3.4%).
+
 | Field | Value |
 |-------|-------|
 | **Source URL** | https://pandulaju.com.my/perbandingan-data-dyno-kawasaki-ninja-zx-25r-vs-honda-cbr250rr/ (Indonesian blog) — original test by Akrapovic on SuperFlow WinDyn V, also reproduced at https://tmcblog.com/2020/06/15/kawasaki-ninja-zx-25r-vs-honda-cbr250rr-komparasi-data-power-on-wheel/ |
@@ -49,6 +51,8 @@
 ---
 
 ## 4. Kawasaki Ninja 300 (2013)
+
+Update 2026-12-23: the estimated curve was replaced by one traced from Cycle World's Dynojet chart (https://www.cycleworld.com/2012/10/05/2013-kawasaki-ninja-300-dyno-test/): 34.95 hp @ 10,860 rpm, 18.00 lb-ft @ 8,370 rpm, rear wheel. Correction standard still not stated. The table below describes the old source.
 
 | Field | Value |
 |-------|-------|

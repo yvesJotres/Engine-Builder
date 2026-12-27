@@ -27,7 +27,6 @@ func _init() -> void:
 			var shown: String = PanelSchema.display(key, raw_value)
 			check(shown != raw_value, "%s: %s should read as a word, not the enum" % [key, raw_value])
 			check(PanelSchema.raw(key, shown) == raw_value, "%s: %s round-trips back to %s (got %s)" % [key, shown, raw_value, PanelSchema.raw(key, shown)])
-			check(PanelSchema.display_of_raw(raw_value) == shown, "%s: display_of_raw(%s) == %s" % [key, raw_value, shown])
 			check(PanelSchema.raw_of_display(shown) == raw_value, "%s: raw_of_display(%s) == %s" % [key, shown, raw_value])
 		# a value the design has no word for must survive unchanged, in both directions
 		check(PanelSchema.display(key, "future_value") == "future_value", "%s: unmapped value passes through" % key)

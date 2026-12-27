@@ -7,11 +7,11 @@ extends SceneTree
 const Frames := preload("res://scripts/model/bike/frames.gd")
 const CELL := 0.08
 const SLACK := 0.03 # 3 mm: bolts and mounts touch the engine
-const STOCK := {"honda_cbr1000rrr_sp": "twin_spar", "yamaha_yzf_r1m": "deltabox", "yamaha_yzf_r6": "deltabox", "honda_cbr250rr_mc14": "beam", "kawasaki_h2r": "trellis",
-	"kawasaki_zx25r": "trellis_plate", "honda_cbr250rr": "truss", "kawasaki_ninja_300": "diamond", "yamaha_mt07": "backbone",
+const STOCK := {"honda_cbr1000rrr_sp": "twin_spar", "yamaha_yzf_r1m": "deltabox_r1", "yamaha_yzf_r6": "deltabox", "honda_cbr250rr_mc14": "beam", "kawasaki_h2r": "trellis",
+	"kawasaki_zx25r": "trellis_plate", "honda_cbr250rr": "truss_cbr250rr", "honda_cbr250rr_2020": "truss_cbr250rr", "honda_cbr250rr_sp_qs": "truss_cbr250rr", "kawasaki_ninja_300": "diamond", "yamaha_mt07": "backbone",
 	"yamaha_rd350": "double_cradle", "harley_sportster_883": "backbone_cradle", "kawasaki_ninja_150rr": "perimeter_cradle", "ducati_panigale_v4": "front_frame"}
 # Swaps the panel allows but the engine leaves no room for. Never a bike's own frame. See "Known gaps" in docs/frame_references.md.
-const SIDE_PLUG_MISFITS := ["twin_spar", "deltabox", "beam", "trellis", "trellis_plate", "truss", "double_cradle", "perimeter_cradle", "diamond", "backbone", "front_frame"]
+const SIDE_PLUG_MISFITS := ["twin_spar", "deltabox", "deltabox_r1", "beam", "trellis", "trellis_plate", "truss", "truss_cbr250rr", "double_cradle", "perimeter_cradle", "diamond", "backbone", "front_frame"]
 const MISFITS := {
 	"kawasaki_h2r": ["backbone_cradle"], # the supercharger's intake chamber stands where the backbone runs
 	"yamaha_rd350": ["backbone_cradle"], "kawasaki_ninja_150rr": ["backbone_cradle"], # so do the coils
@@ -81,6 +81,13 @@ func _check(chassis: Node3D, cells: Dictionary, label: String) -> void:
 		if label.begins_with("harley_sportster_883") and part == "FrameTop1":
 			worst = 0.0
 		check(worst <= SLACK or part.contains("Bolt") or part.begins_with("FrameMount"), "%s: %s is %.0f mm inside the engine at %s" % [label, part, worst * 100.0, at.snappedf(0.01)])
+	if label.contains("(stock) with deltabox_r1"):
+		for side: int in [-1, 1]:
+			var lug := chassis.get_node_or_null("EngineFrontLug%d" % side) as MeshInstance3D
+			check(lug != null and Frames._castings.any(func(casting: Array) -> bool:
+				var box := AABB(casting[1] * -0.5, casting[1])
+				return Array(_surface_points(lug)).any(func(v: Vector3) -> bool: return box.has_point((casting[0] as Transform3D).affine_inverse() * v))),
+				"%s: the front engine mount %d does not reach a cylinder casting" % [label, side])
 	check(_near(points, head.position) < 0.5, "%s: nothing reaches the head tube" % label)
 	var cross := chassis.get_node_or_null("ShockCrossmember") as MeshInstance3D
 	if cross != null:

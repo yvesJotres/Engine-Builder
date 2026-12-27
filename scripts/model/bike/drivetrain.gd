@@ -155,10 +155,12 @@ static func front_tire_outer_radius() -> float:
 
 
 # One wheel: tyre, rim, spokes and hub, centred on the pivot.
-func _add_tyre(pivot: Node3D, tire_r: float, tire_width: float, black: Material, alu: Material, dark: Material, rim_radius: float = RIM_DIAMETER_MM * 0.5 * MM, rim_scene: PackedScene = null, split_spokes := false, stock_rim_width := 0.0) -> void:
+func _add_tyre(pivot: Node3D, tire_r: float, tire_width: float, black: Material, alu: Material, dark: Material, rim_radius: float = RIM_DIAMETER_MM * 0.5 * MM, rim_scene: PackedScene = null, split_spokes := false, stock_rim_width := 0.0, front := false) -> void:
 	# A tyre is a section of revolution, not a scaled torus: bead, sidewall bulge, shoulder, crown.
 	var rim_w := stock_rim_width if stock_rim_width > 0.0 else BikeTyre.rim_width(roundi(tire_width * 100.0))
-	var tire := BikeTyre.build(tire_r, tire_width, rim_radius, black, 360.0, rim_w)
+	var paired := _running_gear != null and _running_gear.paired_spokes
+	var tire := BikeTyre.build(tire_r, tire_width, rim_radius, black, 360.0, rim_w,
+		_running_gear.tyre_model if _running_gear != null else "sport_v", front, BikeRim.FLANGE if paired else 0.0)
 	tire.rotation.z = PI / 2.0 # revolved about Y, the wheel turns about X
 	pivot.add_child(tire)
 	var authored := rim_scene.instantiate() if rim_scene != null else null
@@ -170,7 +172,8 @@ func _add_tyre(pivot: Node3D, tire_r: float, tire_width: float, black: Material,
 		authored.free()
 		push_warning("Rim scene must have a Node3D root")
 	# a cast wheel: bead lips, five spokes tapering from the hub, and a hub with a bearing bore
-	pivot.add_child(BikeRim.build(rim_radius, rim_w, rim_radius * 0.30, dark if split_spokes else alu, dark, split_spokes))
+	var paint: Material = Materials.custom(BikeRim.PAIRED_COLOUR, 0.4) if paired else (dark if split_spokes else alu)
+	pivot.add_child(BikeRim.build(rim_radius, rim_w, rim_radius * 0.30, paint, dark, split_spokes, paired, front))
 	_add_disc(pivot, 0.3, 0.55, alu, dark, 0.0)
 
 
@@ -247,6 +250,7 @@ var engine_boxes: Array[AABB] = [] # Frames.engine_boxes(), set before build(); 
 
 func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, frame_half_width: float = 0.85, has_abs: bool = false, engine_bounds: AABB = AABB(), spec: EngineSpec = null, preset_id: String = "") -> void:
 	for c in get_children():
+		remove_child(c) # now, or the new parts are renamed round the old ones
 		c.queue_free()
 	# every colour comes from scripts/model/materials.gd: one palette for the whole model
 	var steel := Materials.steel()
@@ -347,17 +351,19 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	add_child(_front_wheel)
 	_add_tyre(_front_wheel, front_r, front_width * MM, black, alu, dark, front_rim,
 		_rim_scene(preset_id, "front_rim"), _running_gear.split_spokes,
-		_running_gear.stock_rim_width(front_width, true))
+		_running_gear.stock_rim_width(front_width, true), true)
 	# twin front discs, one either side of the wheel: the standard litre-class layout. The ABS tone ring goes on the
 	# outboard disc only, which is what the single front pickup reads.
+	var r1m := _running_gear.front.rotor == BikeRunningGear.Rotor.R1M # its photo shows the ring on the left disc
 	BikeBrakes.add_brake_rotor(_front_wheel, _front_brake_side * (_front_half + 0.06), _front_disc_radius,
-		steel, dark, has_abs, _rim_scene(preset_id, "front_rotor"), "", _running_gear.front)
+		steel, dark, has_abs and not r1m, _rim_scene(preset_id, "front_rotor"), "", _running_gear.front)
 	if not _single_front_disc:
 		# the second disc is the world +X one, i.e. the rider's LEFT, so its suffix is the rider's word. The first disc
 		# above carries no suffix and is the _front_brake_side one (world -X, the rider's right, and the only one with a
 		# tone ring for the single front pickup).
-		BikeBrakes.add_brake_rotor(_front_wheel, _front_half + 0.06, _front_disc_radius, steel, dark, false, null, "Left")
-	BikeBrakes.add_brake_rotor(_wheel_pivot, _rear_brake_side * (_rear_half + 0.06), _running_gear.rear.radius,
+		BikeBrakes.add_brake_rotor(_front_wheel, _front_half + 0.06, _front_disc_radius, steel, dark, has_abs and r1m, null, "Left",
+			_running_gear.front if r1m else null)
+	BikeBrakes.add_brake_rotor(_wheel_pivot, _rear_brake_side * (_rear_half + 0.06 - _running_gear.rear.inset), _running_gear.rear.radius,
 		steel, dark, has_abs, _rim_scene(preset_id, "rear_rotor"), "", _running_gear.rear)
 	# the axles: the spindles the wheels turn on. They belong to the fork and the swingarm, not to the wheel, so they are
 	# built here and pass through the hub - a wheel with no axle is a wheel hanging in the air.
@@ -388,9 +394,11 @@ func build(ground_y: float, crank: Vector3, tank_bottom: Vector3 = Vector3.INF, 
 	BikeChassis.build_chassis(self, axle, _front_wheel.position, crank, tank_bottom, frame_half_width, steel, dark, engine_bounds, _preset_scene(preset_id, "body") if not BikeChassis.Seat.STYLES.has(BikeChassis.Seat.chosen_style(seat_style)) else null, _preset_scene(preset_id, "headlight"))
 	BikeCockpit.build_cockpit(self, _head, steel, alu, black) # the yokes, the clip-ons and the levers that work them
 	# pegs sit off the pivot plates, outboard of the chain
-	BikeChassis.build_foot_controls(self, crank, maxf(BikeChassis.RearSuspension.pivot_half(_chain_x), absf(_chain_x) + 0.14), steel, dark)
+	BikeChassis.build_foot_controls(self, crank, maxf(BikeChassis.RearSuspension.frame_half(self), absf(_chain_x) + 0.14), steel, dark)
 	preload("res://scripts/model/bike/ram_duct.gd").build(self, preset_id, dark)
 	BikeBrakes.build_brakes(self, axle, _front_wheel.position, crank, frame_half_width, has_abs, steel, dark)
+	if is_instance_valid(_brake_pedal):
+		RearR1M.move_pushrod(self, _brake_pedal)
 	var rear := _belt_pulley(r_rear, steel) if _belt_drive else Sprocket.build(_rear_teeth, tooth_width, BikeMaterials.make(Color(0.12, 0.13, 0.15), 0.35), true, -signf(_chain_x), pitch, _dims.roller_r)
 	rear.position = Vector3(_chain_x, 0.0, 0.0)
 	_wheel_pivot.add_child(rear)
@@ -513,6 +521,7 @@ func update(_crank_deg: float, wheel_rpm: float, delta: float, brake: float = 0.
 		return
 	if is_instance_valid(_brake_pedal):
 		_brake_pedal.rotation.x = clampf(brake, 0.0, 1.0) * 0.25
+		RearR1M.move_pushrod(self, _brake_pedal)
 	# the front brake lever swings in towards the grip, and the clutch lever with it; the throttle tube twists
 	# the blades lie along the bars, so a swing about the vertical is what pulls them back towards the grips. The sign
 	# belongs to the SIDE, not to the control: a lever on the world +X bar swings in with +theta, one on -X with -theta,

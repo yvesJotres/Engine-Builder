@@ -76,6 +76,7 @@
 
 ## 5. Development Principles & Code Quality
 
+- **3D Geometry**: Before creating or changing any 3D part, follow the required references and verification rules in [AGENTS.md](AGENTS.md) and the 3D geometry workflow in [TEAM-CHARTER.md](docs/TEAM-CHARTER.md#L103).
 - **Visual Realism & Depth**: When building or refining engine models, intake/exhaust paths, and UI controls, check visual fidelity on screen and implement realistic engineering behaviors.
 - **Token Efficiency & Diagnostics**: Create dedicated probe scripts in `tools/diagnostics/` rather than burning context on repeated manual investigations.
 - **Physics Fixes Over Fudge Factors**: Physics fixes are allowed when a preset's JSON cannot reach its reference. Change the simulator's physics in a general way, and add a test. Not allowed: torque or power multipliers, lookups of reference curves, per-bike adjustments, or guessed ECU maps.

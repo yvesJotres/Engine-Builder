@@ -260,12 +260,21 @@ func check_pressure_playback() -> void:
 	intake.configure(spec)
 	var dt := 1.0 / 4800.0
 	check(intake.advance(0.0, dt) == 0.0, "airbox needs throttle flow to make sound")
-	var first := intake.advance(0.002, dt)
-	check(first > 0.0 and first < 0.002, "snorkel air has inertia")
+	check(intake.advance(0.002, dt) == 0.0, "a pulse needs time to travel the duct")
 	var steady := 0.0
-	for i in 4800:
+	for i in 24000: # the duct rings for seconds at this small a draw
 		steady = intake.advance(0.002, dt)
-	check(is_equal_approx(steady, 0.002), "steady snorkel flow balances throttle draw")
+	check(absf(steady - 0.002) < 0.00001, "steady duct flow balances throttle draw")
+	# Exact line equations for this box and duct: +4.2 dB on the duct's resonance at 320 Hz, -18.7 dB between two at 450 Hz.
+	for want: Vector2 in [Vector2(320.0, 4.2), Vector2(450.0, -18.7)]:
+		var swing := Vector2.ZERO
+		for i in 7200:
+			var turn := TAU * want.x * i * dt
+			var mouth := intake.advance(0.0224 + 0.002 * sin(turn), dt)
+			if i >= 4800:
+				swing += Vector2(cos(turn), sin(turn)) * mouth / 1200.0
+		var db := linear_to_db(swing.length() / 0.002)
+		check(absf(db - want.y) < 1.0, "duct passes %d Hz at %.1f dB, exact %.1f" % [int(want.x), db, want.y])
 
 
 func _init() -> void:

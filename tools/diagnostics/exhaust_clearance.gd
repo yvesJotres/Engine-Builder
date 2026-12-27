@@ -25,7 +25,7 @@ func _init() -> void:
 	# the bike is built exactly as main.gd builds it, or the clearances are measured against a different frame
 	var tank_model := FuelTankModel.new()
 	get_root().add_child(tank_model)
-	tank_model.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5)
+	tank_model.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5, spec.tank_back_mm)
 	var bounds: AABB = model.chassis_envelope()
 	var half_width := maxf(0.85, maxf(absf(bounds.position.x), absf(bounds.end.x)) + 0.25)
 	var dt := Drivetrain.new()

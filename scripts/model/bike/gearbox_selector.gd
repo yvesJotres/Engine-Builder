@@ -6,6 +6,8 @@ const DRUM_JOURNAL_RADIUS := 0.057
 const DRUM_RISE := 0.44
 const GUIDE_RISE := 0.32
 const GUIDE_RADIUS := 0.025
+const STACK_DRUM := Vector2(1.04, 0.0) # (up, forward) of the output shaft on a stacked gearbox: 2015 YZF-R1 cutaways, scaled by the sprocket
+const STACK_GUIDE := Vector2(0.66, -0.20) # the fork shaft between them, set back clear of both gear stacks
 const STROKE := 0.013
 const SPEED := 12.0 # radians per second
 const TRACK_DEPTH := 0.009
@@ -41,6 +43,15 @@ static func station(index: int, count: int, mirrored: bool) -> int:
 	return count - 1 - slot if mirrored else slot
 
 
+# Shaft places are (y, z). Side-by-side shafts carry the selector under them, stacked ones above the output shaft.
+static func drum_yz(main: Vector2, counter: Vector2) -> Vector2:
+	return Vector2(main.x - DRUM_RISE, (main.y + counter.y) * 0.5) if is_equal_approx(main.x, counter.x) else counter + STACK_DRUM
+
+
+static func guide_yz(main: Vector2, counter: Vector2) -> Vector2:
+	return Vector2(main.x - GUIDE_RISE, (main.y + counter.y) * 0.5 + 0.22) if is_equal_approx(main.x, counter.x) else counter + STACK_GUIDE
+
+
 func build(parent: Node3D, pairs: Array[Dictionary], main: Vector3, counter: Vector3, x_min: float, x_max: float,
 		gear_width: float, shaft_radius: float, end_wall_width: float, steel: Material, fork_material: Material) -> void:
 	_gear_count = pairs.size()
@@ -49,16 +60,17 @@ func build(parent: Node3D, pairs: Array[Dictionary], main: Vector3, counter: Vec
 		return
 	var x_middle := (x_min + x_max) * 0.5
 	var band_width := x_max - x_min - 0.02
-	var drum_yz := Vector2(main.y - DRUM_RISE, (main.z + counter.z) * 0.5)
-	var guide_yz := Vector2(main.y - GUIDE_RISE, drum_yz.y + 0.22)
-	var radial := (guide_yz - drum_yz).normalized()
+	var level := is_equal_approx(main.y, counter.y)
+	var drum_at := drum_yz(Vector2(main.y, main.z), Vector2(counter.y, counter.z))
+	var guide_on := guide_yz(Vector2(main.y, main.z), Vector2(counter.y, counter.z))
+	var radial := (guide_on - drum_at).normalized()
 	_follower_azimuth = radial.angle()
 	drum = Node3D.new()
 	drum.name = "ShiftDrumPivot"
-	drum.position = Vector3(x_middle, drum_yz.x, drum_yz.y)
+	drum.position = Vector3(x_middle, drum_at.x, drum_at.y)
 	parent.add_child(drum)
 	guide = _round_part(parent, "ForkGuide", Revolved.ring(GUIDE_RADIUS, 0.0, x_max - x_min + 2.0 * end_wall_width),
-		Vector3(x_middle, guide_yz.x, guide_yz.y), steel)
+		Vector3(x_middle, guide_on.x, guide_on.y), steel)
 
 	var six := pairs.size() == SIX_STACK.size()
 	var stack := SIX_STACK.duplicate()
@@ -97,12 +109,13 @@ func build(parent: Node3D, pairs: Array[Dictionary], main: Vector3, counter: Vec
 		var fork := Node3D.new()
 		fork.name = "ShiftFork%d" % (group + 1)
 		parent.add_child(fork)
-		var guide_at := Vector3(fx, guide_yz.x, guide_yz.y)
+		var guide_at := Vector3(fx, guide_on.x, guide_on.y)
+		var mouth := PI if level else (guide_on - Vector2(axis.y, axis.z)).angle() # the jaw's middle, about its shaft
 		_round_part(fork, "Sleeve", Revolved.ring(GUIDE_RADIUS * 1.64, GUIDE_RADIUS, 0.040), guide_at, fork_material)
 		var jaw_centre := Vector3(fx, axis.y, axis.z)
-		_round_part(fork, "ForkJaw", Revolved.ring(JAW_OUTER, JAW_INNER, FORK_WIDTH, PI - 1.57, 3.14, 24), jaw_centre, fork_material)
-		_strut(fork, "ForkArm", guide_at, jaw_centre - Vector3(0, (JAW_INNER + JAW_OUTER) * 0.5, 0), 0.031, 0.024, fork_material)
-		var track_contact := drum_yz + radial * (DRUM_RADIUS - TRACK_DEPTH * 0.72)
+		_round_part(fork, "ForkJaw", Revolved.ring(JAW_OUTER, JAW_INNER, FORK_WIDTH, mouth - 1.57, 3.14, 24), jaw_centre, fork_material)
+		_strut(fork, "ForkArm", guide_at, jaw_centre + Vector3(0, cos(mouth), sin(mouth)) * (JAW_INNER + JAW_OUTER) * 0.5, 0.031, 0.024, fork_material)
+		var track_contact := drum_at + radial * (DRUM_RADIUS - TRACK_DEPTH * 0.72)
 		_strut(fork, "FollowerStem", guide_at, Vector3(fx, track_contact.x, track_contact.y), 0.009, 0.014, steel)
 		var collar := Node3D.new()
 		collar.name = "DogCollar%d" % (group + 1)

@@ -4,6 +4,8 @@ extends Node3D
 # between the parts. Physics lives in EngineSim; the drawing in EngineModel and friends;
 # the screen in scripts/ui; the floor in scripts/world.
 
+const ExhaustMounts := preload("res://scripts/model/pipe/exhaust_mounts.gd")
+const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
 const BikeFrames := preload("res://scripts/model/bike/frames.gd")
 const BikeSeat := preload("res://scripts/model/bike/seat.gd")
 const SoundTuning := preload("res://scripts/audio/sound_tuning.gd")
@@ -20,6 +22,7 @@ const SPL_RIG_SCRIPT := preload("res://scripts/model/props/spl_meter_rig.gd")
 const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
 const AUDIO_RENDERER_SCRIPT := preload("res://scripts/audio/audio_renderer.gd")
 const ENGINE_STATS_SCRIPT := preload("res://scripts/ui/engine_stats.gd")
+const EXPLORE_SCRIPT := preload("res://scripts/world/explore_mode.gd")
 const SHIFT_SENSOR := preload("res://scripts/ecu/shift_sensor.gd")
 const THROTTLE_RETURN_SPEED := 13.3 # full travel per second when released. Measured on a real grip: 0.075 s from
 # letting go to the clank of the throttle hitting its shut stop (frame 10 at 0.902 s -> impact at 0.978 s in a 10 fps
@@ -102,6 +105,16 @@ var _stats
 var _hud: Hud
 var _pause: PauseMenu
 var _paused := false
+var _setup_open := false # pause menu -> Engine setup: the panel is modal, paused and focusable with the pad
+var _panel_before_setup := true
+var _slow_tab := false # Tab held
+var _slow_pad := false # L3 held past PAD_SLOW_HOLD_S
+var _pad_dash_down := false
+var _pad_dash_time := 0.0
+var _pad_dash_slow := false
+const PAD_SLOW_HOLD_S := 0.4 # L3 hold time that turns slow motion on; a shorter press changes the dash page
+const PAD_CLUTCH_TRAVEL_S := 0.4 # full trigger travel for a button-only clutch fallback: a hold eases the plates apart
+var _pad_clutch_travel := 0.0 # ramped travel for CLUTCH_BUTTON (0 = engaged, 1 = fully pulled), so it is not on/off
 var _frame := 0 # debug trace: frames since start
 var _crank := 0.0 # crank angle for the drawing, 0..720
 var _throttle := 0.0
@@ -115,6 +128,7 @@ var _clutch_held := false # Shift is held: clutch pulled in
 var _digital_clutch := false # the keyboard or the lever pulled all the way: the only sources that can force the plates apart
 var _pad_debug := false # F9: show what the pad reports, axis by axis
 var _pad_debug_next := 0
+var _pad_calibrate_hint_shown := false # one gentle reminder per run when the active pad has no calibration profile
 var _camera_view := 0 # which of the panel's camera views is showing, for the 1/2 keys and the D-pad
 # A panel change rebuilds the whole 3D bike, which is far too heavy to run on every tick of a dragged slider. The cheap
 # half of a change (engine spec, gear ratios, sound levels) still applies at once; the geometry waits REBUILD_DELAY and
@@ -168,6 +182,7 @@ var _cell_load := 0.5
 var _cell_slider: HSlider
 var _dyno_view
 var _tutorial: Node = null
+var _explore: Node = null # explore mode (scripts/world/explore_mode.gd), only when the title screen asked for it
 var launch_assist := false # the tutorial's ride step: while the clutch comes out in a gear below 20 km/h and the revs sag, holds a small throttle so the first pull-away cannot stall
 var _audio_renderer
 var _render_dialog: FileDialog = null # the Save As window for the render, built on first use
@@ -207,7 +222,7 @@ func _ready() -> void:
 	var staged := has_meta("staged_start")
 	if staged:
 		process_mode = Node.PROCESS_MODE_DISABLED
-	Gamepad.load_config()
+	Gamepad.boot()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.08, 0.08, 0.1)
@@ -340,6 +355,7 @@ func _ready() -> void:
 
 	_pause = preload("res://scenes/pause_menu.tscn").instantiate()
 	add_child(_pause)
+	_pause.setup_requested.connect(_open_setup)
 	_pause.probe_requested.connect(_run_frame_probe)
 	_pause.lesson_requested.connect(start_tutorial)
 	_pause.menu_requested.connect(_return_to_menu)
@@ -408,6 +424,15 @@ func _ready() -> void:
 	_trace("ready done")
 
 
+func _input(event: InputEvent) -> void:
+	# Which of the duplicated pad entries is the real one is only knowable from the events it sends; note that for the
+	# device() poll. Do not consume here: the GUI and gameplay still need the event.
+	Gamepad.note_event(event)
+	if event is InputEventJoypadButton and event.pressed and not _pad_calibrate_hint_shown and not Gamepad.is_calibrated() and _hud != null:
+		_pad_calibrate_hint_shown = true
+		_hud.flash("PAD: IF A BUTTON IS WRONG, START > OPTIONS > CALIBRATE CONTROLLER")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	# a click on the 3D view takes focus away from any box in the panel, so W and S drive the throttle again
 	if event is InputEventMouseButton and event.pressed:
@@ -415,7 +440,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# slow motion is a hold: down for a tenth of real time, up for real time. Released keys matter, so this is read
 	# before the "pressed" filter below.
 	if event is InputEventKey and event.keycode == KEY_TAB and not event.echo:
-		Engine.time_scale = SLOW_MOTION_SCALE if event.pressed else 1.0
+		_slow_tab = event.pressed
+		_apply_time_scale()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -425,7 +451,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_ESCAPE:
-			_set_paused(not _paused)
+			if _setup_open:
+				_close_setup() # one press leaves setup back to the pause plate; the next resumes the game
+			else:
+				_set_paused(not _paused)
 			get_viewport().set_input_as_handled()
 		# stepping works while paused, which is the whole point of it, so it comes before the pause guard
 		elif event.keycode == KEY_BRACKETLEFT or event.keycode == KEY_BRACKETRIGHT:
@@ -482,27 +511,135 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_F5:
 			_on_dyno_pressed()
 			get_viewport().set_input_as_handled()
-	# the same two actions from the pad, so the game can be ridden with the controller alone: Start pauses, Back is the
-	# kill switch. Both are edge events, so holding the button does not toggle twice.
+	# The same actions from the pad, so the game can be ridden with the controller alone. Edge events, so holding a
+	# button does not toggle twice. The bindings are calibration variables, not JOY_BUTTON_* constants.
 	if event is InputEventJoypadButton and event.pressed:
 		if event.button_index == Gamepad.PAUSE_BUTTON:
-			_set_paused(not _paused)
+			if _setup_open:
+				_close_setup()
+			else:
+				_set_paused(not _paused)
 			get_viewport().set_input_as_handled()
-		elif event.button_index == Gamepad.KILL_BUTTON and not _paused:
-			_panel.toggle_kill()
+		elif event.button_index == Gamepad.KILL_BUTTON:
+			if _setup_open:
+				_close_setup()
+			elif _paused:
+				_set_paused(false) # the pause hint promises Back resumes
+			else:
+				_panel.toggle_kill()
 			get_viewport().set_input_as_handled()
-		elif not _paused and event.button_index == JOY_BUTTON_DPAD_LEFT:
+		elif _setup_open:
+			if event.button_index == Gamepad.UI_CANCEL_BUTTON:
+				_close_setup()
+				get_viewport().set_input_as_handled()
+		elif _paused:
+			pass # the pause menu owns the buttons; the riding keys below do nothing
+		elif _typing_in_field():
+			pass # a text field owns the pad too: nothing may slam a rider aid or reset the bike while naming a build
+		elif event.button_index == Gamepad.DPAD_LEFT_BUTTON:
 			_toggle_aid("traction_control_enabled")
 			get_viewport().set_input_as_handled()
-		elif not _paused and event.button_index == JOY_BUTTON_DPAD_RIGHT:
+		elif event.button_index == Gamepad.DPAD_RIGHT_BUTTON:
 			_toggle_aid("abs_enabled")
 			get_viewport().set_input_as_handled()
-		elif not _paused and event.button_index == JOY_BUTTON_DPAD_UP:
+		elif event.button_index == Gamepad.DPAD_UP_BUTTON:
 			_cycle_camera(1)
 			get_viewport().set_input_as_handled()
-		elif not _paused and event.button_index == JOY_BUTTON_DPAD_DOWN:
+		elif event.button_index == Gamepad.DPAD_DOWN_BUTTON:
 			_cycle_camera(0)
 			get_viewport().set_input_as_handled()
+		elif event.button_index == Gamepad.QUICKSHIFTER_BUTTON:
+			_toggle_aid("quickshifter")
+			get_viewport().set_input_as_handled()
+		elif event.button_index == Gamepad.LAUNCH_BUTTON:
+			_toggle_aid("launch_control")
+			get_viewport().set_input_as_handled()
+		elif event.button_index == Gamepad.RESET_BUTTON:
+			if _dyno_view != null and _dyno_view.is_open():
+				_dyno_view.main_action() # stop a running pull, or close the finished dyno screen
+			else:
+				_reset_bike()
+			get_viewport().set_input_as_handled()
+
+
+# Pause -> Engine setup: keep the sim paused, hide the pause plate and let the pad drive the panel (which normally
+# strips button focus because A is also the brake). Pause/Back returns to the pause plate; Resume resumes the game.
+func _open_setup() -> void:
+	if _setup_open:
+		return
+	if not _paused:
+		_set_paused(true)
+	_setup_open = true
+	_panel_before_setup = _panel.visible
+	_pause.visible = false
+	_set_setup_open(true)
+	_panel.set_pad_navigation(true)
+
+
+func _close_setup() -> void:
+	if not _setup_open:
+		return
+	_setup_open = false
+	_panel.set_pad_navigation(false)
+	_set_setup_open(_panel_before_setup)
+	if _paused:
+		_pause.visible = true # the pause menu focuses Resume when it becomes visible again
+
+
+func _apply_time_scale() -> void:
+	Engine.time_scale = SLOW_MOTION_SCALE if (_slow_tab or _slow_pad) else 1.0
+
+
+# The throttle opening for one frame. key_open / key_close are W/S; a digital pad trigger (its axis only ever reads
+# 0 or 1, or a button-only trigger) joins key_open so its hold ramps like W. It must NOT be applied after the spring:
+# the spring subtracts 13.3/s each frame and would cancel the 3.3/s ramp, leaving the throttle stuck around 3 % (the
+# GameSir report that prompted this). An analog pad trigger writes its finger position after the spring, authoritatively.
+static func throttle_next(value: float, delta: float, key_open: bool, key_close: bool, pad_throttle: float, pad_digital: bool, touch_throttle: float) -> float:
+	if key_open or pad_digital:
+		value = minf(value + THROTTLE_SPEED * delta, 1.0)
+	elif key_close:
+		value = maxf(value - THROTTLE_SPEED * delta, 0.0)
+	else:
+		value = move_toward(value, 0.0, THROTTLE_RETURN_SPEED * delta)
+	if touch_throttle > 0.0:
+		value = touch_throttle
+	if pad_throttle > 0.0 and not pad_digital:
+		value = pad_throttle
+	return value
+
+
+# Travel for a button-only clutch, 0 = engaged and 1 = fully pulled. It moves at a constant rate so holding or
+# releasing a digital trigger walks the friction zone instead of snapping the plates apart/back together.
+static func pad_clutch_next(travel: float, delta: float, held: bool) -> float:
+	return move_toward(travel, 1.0 if held else 0.0, delta / PAD_CLUTCH_TRAVEL_S)
+
+
+# L3 does two jobs: a tap changes the dash page, a hold slows time while it is held (the same hold Tab gives). Polled
+# because both press and release have to be timed, and the pedal/trigger reads are polled in this same frame anyway.
+func _update_pad_utility(pad: int, delta: float, typing: bool) -> void:
+	var allowed := pad >= 0 and not _paused and not _typing_in_field() and not typing
+	var down := allowed and Gamepad.is_pressed(pad, Gamepad.DASH_BUTTON)
+	if not down:
+		if _pad_dash_down:
+			if _pad_dash_slow:
+				_slow_pad = false
+				_apply_time_scale()
+			elif allowed and _pad_dash_time < PAD_SLOW_HOLD_S:
+				_hud.cycle_page()
+			_pad_dash_down = false
+			_pad_dash_slow = false
+			_pad_dash_time = 0.0
+		return
+	if not _pad_dash_down:
+		_pad_dash_down = true
+		_pad_dash_time = 0.0
+		_pad_dash_slow = false
+	else:
+		_pad_dash_time += delta
+	if not _pad_dash_slow and _pad_dash_time >= PAD_SLOW_HOLD_S:
+		_pad_dash_slow = true
+		_slow_pad = true
+		_apply_time_scale()
 
 
 # Flips one of the panel's on/off switches from a key or the pad, so a rider aid can be changed without opening the page.
@@ -536,6 +673,9 @@ func _cycle_camera(step: int) -> void:
 
 # Back to a stopped, neutral bike: the state a reset should leave behind, without rebuilding the engine.
 func _reset_bike() -> void:
+	if _explore != null: # here R means back to the street
+		_explore.to_road()
+		return
 	_sim.speed = 0.0
 	_sim.gear.gear = 0
 	_sim.clutch_pull = 0.0
@@ -553,8 +693,13 @@ func _typing_in_field() -> bool:
 
 
 func _on_joy_connection_changed(_device: int, connected: bool) -> void:
-	if connected and _hud != null:
-		_hud.flash(Gamepad.mapping_hint())
+	# A new pad may have its own saved profile; apply it (and the menu InputMap) before announcing the mapping.
+	Gamepad.apply_for_current_pad()
+	if connected:
+		Gamepad.refresh_ui_mapping()
+		if _hud != null:
+			_hud.flash(Gamepad.mapping_hint() if Gamepad.is_calibrated()
+				else "NEW PAD: IF BUTTONS ARE OFF, USE START > OPTIONS > CALIBRATE CONTROLLER")
 
 
 # The clank is the grip arriving at its shut stop, so it plays when the throttle reaches zero, not when the hand leaves
@@ -684,42 +829,23 @@ func _process(delta: float) -> void:
 	# while paused no gameplay key counts, and neither does one typed into a text field: naming a build must not
 	# open the throttle with W or shift with Q and E
 	var typing := _typing_in_field() or (_placement != null and _placement.active)
-	var open_keys := not _paused and KeyboardControls.throttle_open(typing)
-	var close_keys := not _paused and KeyboardControls.throttle_close(typing)
-	# spring-return throttle: holding W/Up opens it, letting go springs it back to closed
-	if open_keys:
-		_throttle = minf(_throttle + THROTTLE_SPEED * delta, 1.0)
-		_throttle_springing = false
-	elif close_keys:
-		_throttle = maxf(_throttle - THROTTLE_SPEED * delta, 0.0)
-		_throttle_springing = false # eased shut by the player, not slammed by the spring
-	else:
-		_throttle = move_toward(_throttle, 0.0, THROTTLE_RETURN_SPEED * delta)
-		_throttle_springing = true
-
-	# the throttle lever sets the opening directly, and springs back to closed through the return above when let go
-	if _touch_throttle > 0.0:
-		_throttle = _touch_throttle
-		_throttle_springing = false
-	# A gamepad trigger is a real analog throttle: the finger's position is the opening, no ramp needed. It is
-	# authoritative whenever it is off its stop, following the finger on the way shut as well as the way open, so
-	# backing off 80 % to 30 % lands exactly on 30 % instead of being swallowed by the return spring. Fully released,
-	# the spring ramp above takes over - which is what shuts the butterfly in 75 ms and earns the clank.
 	var pad := Gamepad.device()
+	# A pad trigger only counts while the game is riding and no text field owns the controls. A button-only trigger is
+	# digital and joins the open condition inside throttle_next(), so its ramp is not fought by the return spring.
+	var pad_throttle := Gamepad.throttle(pad) if not _paused and not typing else 0.0
+	var pad_digital := pad_throttle > 0.0 and Gamepad.throttle_is_digital()
+	var key_open := not _paused and KeyboardControls.throttle_open(typing)
+	var key_close := not _paused and KeyboardControls.throttle_close(typing)
+	_throttle = throttle_next(_throttle, delta, key_open, key_close, pad_throttle, pad_digital, _touch_throttle)
+	# The spring flag feeds only the throttle-clank detector: a held input (key, pad or touch) is not a spring return.
+	_throttle_springing = not (key_open or key_close or pad_throttle > 0.0 or _touch_throttle > 0.0)
+	_orbit.pad_enabled = not _paused and not _setup_open and not typing and _explore == null # explore steers with the stick
+	_update_pad_utility(pad, delta, typing)
 	# a pad whose triggers are not on the axes we expect teaches us which axes they are on, the moment they are squeezed
 	var learned := Gamepad.learn_axes(pad)
 	if learned != "":
 		_hud.flash("GAMEPAD: %s LEARNED ON AXIS %d" % [learned.to_upper(),
 			Gamepad.throttle_axis if learned == "throttle" else Gamepad.clutch_axis])
-	var pad_throttle := Gamepad.throttle(pad)
-	if pad_throttle > 0.0:
-		if Gamepad.throttle_is_digital():
-			# the trigger is a switch: only 0 and 1 are ever reported, so its hold is ramped like the W key rather than
-			# slamming the butterfly from shut to wide open in one frame. Releasing falls through to the spring above.
-			_throttle = minf(_throttle + THROTTLE_SPEED * delta, 1.0)
-		else:
-			_throttle = pad_throttle
-		_throttle_springing = false
 	_record_pad_frame(pad, pad_throttle)
 	# F9: what the pad is actually reporting, so a dead trigger shows its axis instead of just doing nothing
 	if _pad_debug and Time.get_ticks_msec() >= _pad_debug_next:
@@ -732,7 +858,14 @@ func _process(delta: float) -> void:
 	# control and the friction zone both read clutch_pull, so a keyboard rider must not be a different rider.
 	var key_clutch := KeyboardControls.clutch(typing)
 	_sim.clutch_pull = maxf(_touch_clutch, 1.0 if key_clutch else 0.0)
-	_sim.clutch_pull = maxf(_sim.clutch_pull, Gamepad.clutch(pad))
+	# A real trigger is the finger's position. When calibration fell back to a clutch BUTTON (digital triggers, like the
+	# GameSir in Hair Trigger mode), ramp the travel over PAD_CLUTCH_TRAVEL_S so the friction zone is traversed instead
+	# of jumping from engaged to fully apart in one frame.
+	var pad_clutch := Gamepad.clutch(pad)
+	if Gamepad.CLUTCH_BUTTON >= 0:
+		_pad_clutch_travel = pad_clutch_next(_pad_clutch_travel, delta, Gamepad.clutch_travel(pad) > 0.5)
+		pad_clutch = Gamepad.lever_from_travel(_pad_clutch_travel)
+	_sim.clutch_pull = maxf(_sim.clutch_pull, pad_clutch)
 	if spec.transmission_type == "dual_clutch" and _sim.gear.gear > 0 and not _dyno.active():
 		var engagement := clampf((_sim.rpm - spec.idle_target_rpm * 0.9) / maxf(spec.idle_target_rpm * 0.8, 1.0), 0.0, 1.0)
 		_sim.clutch_pull = 0.9 - 0.4 * engagement if _sim.speed < 5.0 else 0.0
@@ -747,6 +880,10 @@ func _process(delta: float) -> void:
 	_digital_clutch = key_clutch or _touch_clutch > 0.5
 	_clutch_held = _digital_clutch or Gamepad.clutch_full(pad)
 	_brake_held = KeyboardControls.brake(typing) or _touch_brake or Gamepad.braking(pad)
+	var auto_start: bool = _explore != null and not _paused and _explore.assist(key_clutch)
+	if auto_start: # explore restarts a stalled engine itself, clutch in so the interlock allows it
+		_clutch_held = true
+		_digital_clutch = true
 
 	_sim.audio_enabled = _sound_on
 	_sound.audio_enabled = _sound_on
@@ -779,7 +916,7 @@ func _process(delta: float) -> void:
 		# the starter button and the touch pad crank the engine; the throttle keys do not, so opening the throttle
 		# on a stopped engine winds it over instead of starting it. The starter only turns in neutral or with the
 		# clutch pulled in, as the interlock on a modern bike.
-		var wants_start := _touch_starter or _panel_starter or KeyboardControls.starter(typing) or Gamepad.starter(pad)
+		var wants_start := auto_start or _touch_starter or _panel_starter or KeyboardControls.starter(typing) or Gamepad.starter(pad)
 		var in_neutral_or_pulled := _sim.gear.gear == 0 or _clutch_held
 		if wants_start and not in_neutral_or_pulled:
 			_hud.flash("PULL CLUTCH OR SHIFT TO NEUTRAL TO START")
@@ -1471,6 +1608,8 @@ func _apply_start_mode() -> void:
 		var index: int = _panel._preset_ids.find(TUTORIAL_SCRIPT.PRESET)
 		if index >= 0:
 			PanelPresets.select_preset(_panel, index)
+	elif mode == "explore":
+		_start_explore()
 	elif mode == "builds":
 		_set_setup_open(true)
 		_panel.builds_toggle.button_pressed = true
@@ -1478,13 +1617,58 @@ func _apply_start_mode() -> void:
 		start_tutorial.call_deferred()
 
 
+# Explore mode rides a ready-made motorcycle: the one on the panel, or the default bike if that is a car or a blank engine.
+func _start_explore() -> void:
+	var picked: int = _panel._preset_button.selected
+	var id: String = _panel._preset_ids[picked] if picked >= 0 and picked < _panel._preset_ids.size() else ""
+	if id == "" or id == "new_engine" or str(_panel._vehicle_settings.get("vehicle_type", "motorcycle")) == "car":
+		var index: int = _panel._preset_ids.find(EXPLORE_SCRIPT.DEFAULT_BIKE)
+		if index >= 0:
+			PanelPresets.select_preset(_panel, index)
+	var explore: Node = EXPLORE_SCRIPT.new()
+	add_child(explore)
+	if not explore.setup(self):
+		explore.queue_free()
+		_hud.flash("MAP FILE MISSING: UPDATE THE GAME")
+		return
+	_explore = explore
+	_set_setup_open(false)
+	_stats.visible = false
+	_spl_rig.visible = false
+	for child in get_children():
+		if child is Ground:
+			child.visible = false
+		elif child is WorldEnvironment:
+			var env: Environment = child.environment
+			env.background_color = Color(0.45, 0.62, 0.8)
+			env.fog_enabled = true # hides where the streets end
+			env.fog_light_color = env.background_color
+			env.fog_mode = Environment.FOG_MODE_DEPTH
+			env.fog_depth_begin = 1500.0
+			env.fog_depth_end = 4000.0
+	# chase view from behind: the bike points along +Z
+	_orbit.yaw = PI
+	_orbit.pitch = 0.3
+	_orbit.target = Vector3(0.0, 2.0, 0.0)
+	_orbit.distance = 34.0
+
+
 # Back to the title screen. The engine on screen is dropped (saved builds and the last chosen engine stay).
 func _return_to_menu() -> void:
+	_slow_tab = false
+	_slow_pad = false
 	Engine.time_scale = 1.0 # a held slow-motion key must not carry over
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
 func _set_paused(on: bool) -> void:
+	if not on and _setup_open:
+		_setup_open = false
+		_panel.set_pad_navigation(false)
+		_set_setup_open(_panel_before_setup)
+		if _slow_pad:
+			_slow_pad = false
+			_apply_time_scale()
 	_paused = on
 	_sound.stream_paused = on or not _sound_on
 	_pause.visible = on
@@ -1601,7 +1785,7 @@ func _rebuild_scene() -> void:
 	var is_car := spec.vehicle_type == "car"
 	_drivetrain.visible = not is_car
 	_clutch.visible = not is_car
-	_spl_rig.visible = not is_car # the meter reads a tailpipe, and a car has none
+	_spl_rig.visible = not is_car and _explore == null # the meter reads a tailpipe; a car has none, a street has no stand
 	_gearbox.visible = not is_car
 	_tank.visible = not is_car
 	_fuel_line.visible = not is_car
@@ -1616,9 +1800,11 @@ func _rebuild_scene() -> void:
 				tank_scene = load(asset_path) as PackedScene
 		_tank.set_shell_scene(tank_scene)
 		_tank.set_capacity(spec.fuel_capacity_l)
-		_tank.place(_model.highest_y() + 0.4, (_model.crank_position().z + _model.throttle_position().z) * 0.5)
+		_tank.place(_model.highest_y() + 0.4, (_model.crank_position().z + _model.throttle_position().z) * 0.5, spec.tank_back_mm)
 		_tank.fit_zx25r(_model.intake_envelope())
 		var engine_bounds := _model.chassis_envelope()
+		if selected_id == EngineModel.EngineR1M.PRESET:
+			_tank.fit_r1m(BikeChassis.swingarm_pivot(GearboxModel.countershaft_position(_model.crank_position(), spec), engine_bounds, Vector3(0.0, spec.pivot_rise_mm, -spec.pivot_back_mm) * Units.MM_TO_SCENE))
 		var frame_half_width := maxf(0.85, maxf(absf(engine_bounds.position.x), absf(engine_bounds.end.x)) + 0.25)
 		_drivetrain.airbox = _model.intake_envelope()
 		_drivetrain.tank_box = BikeSeat.tank_box(_tank)
@@ -1670,6 +1856,8 @@ func _reroute_exhaust() -> ExhaustLayout:
 		if ResourceLoader.exists(muffler_path, "PackedScene"):
 			muffler_scene = load(muffler_path) as PackedScene
 	_exhaust.build(layout, muffler_scene)
+	if spec.vehicle_type != "car":
+		ExhaustMounts.attach(_exhaust, layout, _drivetrain, _selected_preset_id)
 	_apply_parts()
 	_tail_tip = _tailpipe_tip(layout)
 	# Both the pipe response and the outlet velocity depend on cross-section.

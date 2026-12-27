@@ -230,8 +230,87 @@ func _init() -> void:
 			var m := _model(id)
 			check(m.boost_model == null, "%s has no turbo or blower to draw" % id)
 			m.queue_free()
+	await _check_supra_intercooler()
 	print("boost_attach_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(1 if _fails > 0 else 0)
+
+
+# The 1997 US Supra's charge cooler is a side-mount in the RH front fender, not the generic cooler above the engine. The manual
+# (EG-160, TC-21) places it there and shows the end tanks top and bottom; the core is 235 x 264 x 127 mm overall from the
+# owner measurements. The game model adds 20% tank length and 10% tank depth, hence the 196 x 264 x 116 mm core parameters.
+# The waypoints are drawing-only: the turbo pipe stays above and inboard of the front tyre until it is ahead of it; the outlet
+# pipe crosses the front of the engine and comes back along the left side, clear of the tyre and above the intake plenum. See
+# docs/toyota_supra_2jz_references.md. This test pins the placement, orientation, size and the no-tyre-intersection rule.
+func _check_supra_intercooler() -> void:
+	var id := "toyota_supra_2jz_gte"
+	var spec := EngineSpec.new()
+	for k in Presets.PRESETS[id]:
+		spec.set(k, Presets.PRESETS[id][k])
+	var engine := EngineModel.new()
+	root.add_child(engine)
+	engine.build(spec, id)
+	var car := CarModel.new()
+	root.add_child(car)
+	car.build(spec, Ground.Y, engine)
+	var layout := ExhaustLayout.build(spec, engine.exhaust_ports(), engine.crank_position(), Ground.Y, car.rear_axle, engine.exhaust_port_directions(), 0.0, car)
+	engine.place_boost_on_exhaust(layout)
+	await process_frame
+	var loop := engine.get_node_or_null("ChargeLoop")
+	var cooler := loop.get_node_or_null("Intercooler") as Node3D if loop != null else null
+	check(cooler != null, "Supra: the charge cooler is drawn")
+	if cooler == null:
+		car.queue_free()
+		engine.queue_free()
+		return
+	var car_point: Vector3 = car.transform.affine_inverse() * cooler.global_position
+	var front_r: float = spec.front_wheel_radius_m * Units.M_TO_SCENE
+	check(car_point.x < 0.0, "Supra: the cooler is on the RH side of the car (x %.2f)" % car_point.x)
+	check(car_point.z > car.front_axle.z + front_r, "Supra: the cooler is ahead of the front tyre (z %.2f > %.2f)" % [car_point.z, car.front_axle.z + front_r])
+	var half_width := spec.vehicle_width_mm * Units.MM_TO_SCENE * 0.5
+	check(absf(car_point.x) + 1.32 <= half_width + 0.001, "Supra: the cooler fits inside the car width")
+	check(car_point.y > Ground.Y and car_point.y < Ground.Y + spec.vehicle_height_mm * Units.MM_TO_SCENE, "Supra: the cooler is between the ground and the roof line")
+	check(cooler.basis.x.dot(Vector3.DOWN) > 0.999, "Supra: the end-tank axis (model X) is vertical with the inlet at the top")
+	check(absf(cooler.basis.z.dot(Vector3.RIGHT)) > 0.999, "Supra: the core face normal (model Z) points fore-aft, so the core faces the windstream")
+	var inlet: Vector3 = cooler.transform * (cooler.get_meta("inlet") as Vector3)
+	var outlet: Vector3 = cooler.transform * (cooler.get_meta("outlet") as Vector3)
+	check(inlet.y > outlet.y, "Supra: the inlet is the top tank and the outlet the bottom tank")
+	var core := cooler.get_node("core") as MeshInstance3D
+	var size: Vector3 = (core.mesh as BoxMesh).size
+	check(absf(size.x - 1.96) < 0.001 and absf(size.y - 2.64) < 0.001 and absf(size.z - 1.16) < 0.001, "Supra: the core is 196 x 264 x 116 mm (overall 235 x 264 x 128 mm with tanks)")
+	var to_cooler := loop.get_node_or_null("ToCooler0") as MeshInstance3D
+	var from_cooler := loop.get_node_or_null("CoolerToPlenum0") as MeshInstance3D
+	check(to_cooler != null and from_cooler != null, "Supra: the two charge pipes are drawn")
+	if to_cooler == null or from_cooler == null:
+		car.queue_free()
+		engine.queue_free()
+		return
+	var to_path: PackedVector3Array = to_cooler.get_meta("path")
+	var from_path: PackedVector3Array = from_cooler.get_meta("path")
+	var turbo := engine.boost_model.get_child(0) as Node3D
+	var compressor: Vector3 = turbo.transform * (turbo.get_meta("compressor_outlet") as Vector3)
+	check(to_path[0].distance_to(compressor) < 0.001, "Supra: the turbo pipe leaves the compressor outlet")
+	check(to_path[-1].distance_to(inlet) < 0.001, "Supra: the turbo pipe reaches the top-tank inlet")
+	check(from_path[0].distance_to(outlet) < 0.001, "Supra: the outlet pipe leaves the bottom tank")
+	var feed := loop.get_node("Plenum0End0") as Node3D
+	check(feed != null and from_path[-1].distance_to(feed.position) < 0.001, "Supra: the outlet pipe reaches the plenum")
+	var right_wheel := {}
+	for info in car._wheel_info:
+		if info.front and info.side < 0:
+			right_wheel = info
+			break
+	check(not right_wheel.is_empty(), "Supra: the RH front wheel is present")
+	if not right_wheel.is_empty():
+		var wheel_local: Vector3 = engine.global_transform.affine_inverse() * car.world_point(right_wheel.centre)
+		var wheel_r: float = right_wheel.radius
+		var wheel_half: float = right_wheel.width * 0.5
+		for path in [to_path, from_path]:
+			var inside := 0
+			for p in path:
+				if absf(p.x - wheel_local.x) < wheel_r + 0.2 and absf(p.y - wheel_local.y) < wheel_r + 0.2 and absf(p.z - wheel_local.z) < wheel_half + 0.2:
+					inside += 1
+			check(inside == 0, "Supra: no charge-pipe point enters the front tyre envelope (%d hits)" % inside)
+	car.queue_free()
+	engine.queue_free()
 
 
 # Every intake mouth ends inside a plenum, and every plenum has its own feed.

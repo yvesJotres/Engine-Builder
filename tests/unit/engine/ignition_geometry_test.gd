@@ -2,6 +2,7 @@ extends SceneTree
 
 # Every preset: plug tip at the chamber roof, a coil or cap on the plug, leads for lead coils, and the trigger air gap.
 const Ignition := preload("res://scripts/model/engine/ignition_hardware.gd")
+const Wiring := preload("res://scripts/model/electrical/ignition_wiring.gd")
 var _failed := 0
 
 
@@ -21,7 +22,7 @@ func _init() -> void:
 			if spec.stroke_type != "two_stroke":
 				var chamber: Dictionary = model._chambers[i]
 				check(tip.distance_to(Vector3(chamber.x, chamber.roof, 0)) < 0.02, id, "plug %d tip at the chamber roof" % i)
-			if Ignition.LEAD_COILS.has(id):
+			if Wiring.LEAD_COILS.has(id):
 				var cap := model.get_node_or_null("Ignition/PlugCap%d" % i)
 				check(cap != null and model.has_node("Ignition/Lead%d" % i), id, "cap and lead on plug %d" % i)
 			else:
@@ -33,12 +34,12 @@ func _init() -> void:
 			var gap: float = pickup.position.z - (pickup.mesh as BoxMesh).size.z * 0.5 - float(pickup.get_meta("rotor_radius"))
 			check(gap > 0.005 and gap < 0.015 and is_equal_approx(rotor.position.x, pickup.position.x), id, "pickup air gap %.3f" % gap)
 		var ecu := model.get_node_or_null("Ignition/Ecu") as Node3D
-		check((ecu != null) == (id in Ignition.ECU_PRESETS), id, "ECU where sourced")
+		check((ecu != null) == (id in Wiring.ECU_PRESETS), id, "ECU where sourced")
 		if ecu != null:
 			var lid := 0.0
 			for p in model._high_points:
 				lid = maxf(lid, p.y)
-			check(ecu.position.y - Ignition.ECU_SIZE.y * 0.5 > lid, id, "ECU clears the intake")
+			check(ecu.position.y - Wiring.ECU_SIZE.y * 0.5 > lid, id, "ECU clears the intake")
 			for i in model._banks.size():
 				check(model.has_node("Ignition/CoilWire%d" % i), id, "ECU wire to coil %d" % i)
 			check(model.has_node("Ignition/PickupLoom"), id, "pickup wired to the ECU")

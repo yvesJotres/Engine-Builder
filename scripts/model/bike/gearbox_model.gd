@@ -14,7 +14,7 @@ const MODULE := 0.015 # scene units, 1.5 mm tooth module, estimate
 const GEAR_WIDTH := 0.035 # scene units, estimate
 const PAIR_SPACING := 0.12 # scene units between gear pairs along the shafts, estimate
 const SHAFT_RADIUS := 0.03 # scene units, estimate
-const SHAFT_GAP := 0.375 # scene units, centre distance = module × (main + counter) / 2
+const SHAFT_GAP := 0.375 # scene units, centre distance = module × (main + counter) / 2, unless the spec places the shafts
 const PRIMARY_DRIVE_TEETH := 23 # crank gear, estimate; the driven gear on the clutch has teeth × primary ratio
 const FIRST_PAIR_X := -0.3 # scene units, where the first gear pair's face ends along the shafts
 const HUB_RADIUS := SHAFT_RADIUS * 1.6 # hub the gear is keyed to, estimate
@@ -66,12 +66,21 @@ static func pair_teeth(spec: EngineSpec, i: int) -> Vector2i:
 	return Vector2i(main_teeth, counter_teeth)
 
 
+# A spec that states where its shafts sit has them stacked, the clutch above the output shaft (2015 YZF-R1, docs/engine_block_references.md).
+static func stacked(spec: EngineSpec) -> bool:
+	return spec.mainshaft_back_mm > 0.0 and spec.output_shaft_back_mm > 0.0
+
+
+static func shaft_gap(spec: EngineSpec) -> float:
+	return mainshaft_position(Vector3.ZERO, spec).distance_to(countershaft_position(Vector3.ZERO, spec)) if stacked(spec) else SHAFT_GAP
+
+
 # Tip radius of the biggest gear on the countershaft, scene units (the same pairs, the output side).
 static func counter_tip_radius(spec: EngineSpec) -> float:
 	var tip := 0.12
 	for i in spec.gear_ratios.size():
 		var teeth := pair_teeth(spec, i)
-		var pair_module := SHAFT_GAP * 2.0 / (teeth.x + teeth.y)
+		var pair_module := shaft_gap(spec) * 2.0 / (teeth.x + teeth.y)
 		tip = maxf(tip, pair_module * (teeth.y * 0.5 + 1.0))
 	return tip
 
@@ -81,7 +90,7 @@ static func main_tip_radius(spec: EngineSpec) -> float:
 	var tip := 0.12
 	for i in spec.gear_ratios.size():
 		var teeth := pair_teeth(spec, i)
-		var pair_module := SHAFT_GAP * 2.0 / (teeth.x + teeth.y)
+		var pair_module := shaft_gap(spec) * 2.0 / (teeth.x + teeth.y)
 		tip = maxf(tip, pair_module * (teeth.x * 0.5 + 1.0))
 	return tip
 
@@ -90,6 +99,8 @@ static func main_tip_radius(spec: EngineSpec) -> float:
 # estimated module gives, and far enough that the gear stack and the case round it (CASE_GAP and CASE_WALL either side of the
 # biggest main gear) stand behind the crankcase, counterweights and cast bosses included.
 static func primary_distance(spec: EngineSpec) -> float:
+	if stacked(spec):
+		return Vector2(spec.mainshaft_rise_mm, spec.mainshaft_back_mm).length() * Units.MM_TO_SCENE
 	var t := primary_teeth(spec)
 	var by_module := MODULE * (t.x + t.y) * 0.5
 	var clear_of_crankcase := EngineModel.crankcase_reach(spec) + main_tip_radius(spec) + CASE_GAP + CASE_WALL
@@ -108,11 +119,15 @@ static func primary_module(spec: EngineSpec) -> float:
 
 # Mainshaft position behind the crank, where the clutch sits. centre: crank centre in world space.
 static func mainshaft_position(centre: Vector3, spec: EngineSpec) -> Vector3:
+	if stacked(spec):
+		return centre + Vector3(-centre.x, spec.mainshaft_rise_mm, -spec.mainshaft_back_mm) * Vector3(1, Units.MM_TO_SCENE, Units.MM_TO_SCENE)
 	return Vector3(0.0, centre.y, centre.z - primary_distance(spec))
 
 
 # Countershaft position, further back again, where the front sprocket sits. centre: crank centre in world space.
 static func countershaft_position(centre: Vector3, spec: EngineSpec) -> Vector3:
+	if stacked(spec):
+		return centre + Vector3(-centre.x, spec.output_shaft_rise_mm, -spec.output_shaft_back_mm) * Vector3(1, Units.MM_TO_SCENE, Units.MM_TO_SCENE)
 	return mainshaft_position(centre, spec) + Vector3(0.0, 0.0, -SHAFT_GAP)
 
 
@@ -125,6 +140,13 @@ static func bearing_xs(spec: EngineSpec) -> Vector2:
 	return Vector2(_gear_x(0) - GEAR_WIDTH - BEARING_LENGTH * 0.5 - 0.01, last)
 
 
+# Outer radius of the clutch basket's boss over its needle bearing; 0 where no bearing size is sourced.
+static func clutch_boss_radius(spec: EngineSpec) -> float:
+	if spec.clutch_bearing_mm.size() < 3:
+		return 0.0
+	return spec.clutch_bearing_mm[1] * 0.5 * Units.MM_TO_SCENE + 0.025 # 2.5 mm boss wall, estimate
+
+
 # The mainshaft's two ends: one inside the clutch hub, the other past the far bearing, where a long push rod comes out.
 static func mainshaft_span(spec: EngineSpec, primary_x: float) -> Vector2:
 	var clutch_end := primary_x + (0.25 if primary_x >= 0.0 else -0.25)
@@ -135,10 +157,29 @@ static func mainshaft_span(spec: EngineSpec, primary_x: float) -> Vector2:
 # Rear edge and underside of the case, including the selector below the gears.
 static func lower_rear_corner(centre: Vector3, spec: EngineSpec) -> Vector2:
 	var tip := counter_tip_radius(spec)
+	if stacked(spec): # the selector is above the gears
+		var output := countershaft_position(centre, spec)
+		return Vector2(output.y, output.z) - Vector2.ONE * (tip + CASE_GAP + CASE_WALL)
 	var drop := maxf(maxf(main_tip_radius(spec), tip) + CASE_GAP, DRUM_RISE + DRUM_RADIUS + 0.03 + CASE_GAP * 0.5)
 	var counter := countershaft_position(centre, spec)
 	drop = maxf(drop, Linkage.spindle_drop(Drivetrain.drive_sweep(spec)) + 0.046)
 	return Vector2(counter.y - drop - CASE_WALL, counter.z - tip - CASE_GAP - CASE_WALL)
+
+
+# Stacked shafts only: the case's inner top and front walls about the crank (y, z), and how far each runs before the corner between
+# them, which leans with the cylinder deck, is cut off: [top y, front z, front edge of the top wall, top edge of the front wall].
+static func stacked_case(spec: EngineSpec) -> Array[float]:
+	var main := yz(mainshaft_position(Vector3.ZERO, spec))
+	var counter := yz(countershaft_position(Vector3.ZERO, spec))
+	var top := Selector.drum_yz(main, counter).x + DRUM_RADIUS + CASE_GAP
+	var front := main.y + main_tip_radius(spec) + CASE_GAP
+	var lean := deg_to_rad(spec.slant_deg)
+	var deck := EngineModel.crankcase_radius(spec) - 0.05 # under the cylinder deck, with the casting's own wall between
+	return [top, front, minf(front, (deck - top * cos(lean)) / sin(lean)), minf(top, (deck - front * sin(lean)) / cos(lean))]
+
+
+static func yz(at: Vector3) -> Vector2:
+	return Vector2(at.y, at.z)
 
 
 # Builds the primary drive and the gearbox behind the crank. centre: crank centre in world space.
@@ -150,14 +191,22 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float, drive_x := NAN, 
 		c.queue_free()
 	var steel := Materials.steel()
 	var gear_mat := Materials.named("gear")
-	var main_z := mainshaft_position(centre, spec).z
-	var counter_z := countershaft_position(centre, spec).z
+	var main := mainshaft_position(centre, spec)
+	var counter := countershaft_position(centre, spec)
 
 	# primary drive: the crank gear drives the gear on the clutch, in one plane
 	var teeth := primary_teeth(spec)
 	var primary_mod := primary_module(spec)
 	_primary_crank = _gear(teeth.x, Vector3(primary_x, centre.y, centre.z), gear_mat, primary_mod)
-	_primary_clutch = _gear(teeth.y, Vector3(primary_x, centre.y, main_z), gear_mat, primary_mod)
+	_primary_clutch = _gear(teeth.y, Vector3(primary_x, main.y, main.z), gear_mat, primary_mod)
+	if clutch_boss_radius(spec) > 0.0:
+		var bore := CSGCylinder3D.new() # the gear is riveted round the boss that holds the clutch bearing
+		bore.operation = CSGShape3D.OPERATION_SUBTRACTION
+		bore.radius = clutch_boss_radius(spec)
+		bore.height = GEAR_WIDTH * 3.0
+		bore.sides = 48
+		bore.rotation.x = PI / 2.0
+		_primary_clutch.add_child(bore)
 	_primary_crank_angle = 0.0
 	_primary_clutch_angle = 0.0
 	_mainshaft_angle = 0.0
@@ -172,11 +221,11 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float, drive_x := NAN, 
 	var main_span := mainshaft_span(spec, primary_x)
 	var main_min := main_span.x
 	var main_max := main_span.y
-	_shaft(Vector3((main_min + main_max) * 0.5, centre.y, main_z), main_max - main_min, steel)
+	_shaft(Vector3((main_min + main_max) * 0.5, main.y, main.z), main_max - main_min, steel)
 	var drive_end := drive_x if is_finite(drive_x) else Drivetrain.drive_plane(spec)
 	var shaft_min := minf(minf(-0.4, drive_end - 0.15), bearing_first - BEARING_LENGTH)
 	var shaft_max := maxf(maxf(0.4, drive_end + 0.15), bearing_last + BEARING_LENGTH)
-	_shaft_named("Countershaft", Vector3((shaft_min + shaft_max) * 0.5, centre.y, counter_z), shaft_max - shaft_min, SHAFT_RADIUS, steel)
+	_shaft_named("Countershaft", Vector3((shaft_min + shaft_max) * 0.5, counter.y, counter.z), shaft_max - shaft_min, SHAFT_RADIUS, steel)
 	# Other vehicles do not necessarily use the K45R tooth counts. Use the
 	# known ratio to estimate a same-centre-distance pair for display only.
 	for i in spec.gear_ratios.size():
@@ -186,36 +235,36 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float, drive_x := NAN, 
 		var main_teeth := teeth_of_pair.x
 		var counter_teeth := teeth_of_pair.y
 		# Each pair shares a module and reaches the same two shaft centres.
-		var pair_module := SHAFT_GAP * 2.0 / (main_teeth + counter_teeth)
-		var input_gear := _gear(main_teeth, Vector3(x, centre.y, main_z), gear_mat, pair_module)
-		var output_gear := _gear(counter_teeth, Vector3(x, centre.y, counter_z), gear_mat, pair_module)
+		var pair_module := shaft_gap(spec) * 2.0 / (main_teeth + counter_teeth)
+		var input_gear := _gear(main_teeth, Vector3(x, main.y, main.z), gear_mat, pair_module)
+		var output_gear := _gear(counter_teeth, Vector3(x, counter.y, counter.z), gear_mat, pair_module)
 		_gear_pairs.append({"input": input_gear, "output": output_gear, "ratio": float(counter_teeth) / main_teeth,
 			"input_angle": 0.0, "output_angle": 0.0, "free_on_counter": true, "receiver": null})
-		_gear_pairs[i].input_hub = _hub(x, centre.y, main_z, steel)
-		_gear_pairs[i].output_hub = _hub(x, centre.y, counter_z, steel)
+		_gear_pairs[i].input_hub = _hub(x, main.y, main.z, steel)
+		_gear_pairs[i].output_hub = _hub(x, counter.y, counter.z, steel)
 	var race_mat := _mat(Color(0.34, 0.36, 0.40), 0.27)
 	var ball := SphereMesh.new()
 	ball.radial_segments = 12
 	ball.rings = 6
 	ball.radius = (BEARING_RADIUS - SHAFT_RADIUS) * 0.29
 	ball.height = ball.radius * 2.0
-	for z in [main_z, counter_z]:
-		_bearing(Vector3(bearing_first, centre.y, z), race_mat, steel, ball)
-		_bearing(Vector3(bearing_last, centre.y, z), race_mat, steel, ball)
+	for shaft: Vector3 in [main, counter]:
+		_bearing(Vector3(bearing_first, shaft.y, shaft.z), race_mat, steel, ball)
+		_bearing(Vector3(bearing_last, shaft.y, shaft.z), race_mat, steel, ball)
 	# the end walls hold the bearings: the case's inner faces are the bearings' inner faces
 	var inner_min := bearing_first + BEARING_LENGTH * 0.5
 	var inner_max := bearing_last - BEARING_LENGTH * 0.5
 	_selector = Selector.new()
-	_selector.build(self, _gear_pairs, Vector3(0, centre.y, main_z), Vector3(0, centre.y, counter_z),
+	_selector.build(self, _gear_pairs, main, counter,
 		inner_min, inner_max, GEAR_WIDTH, SHAFT_RADIUS, BEARING_LENGTH, steel, gear_mat)
 	_linkage = null
 	if gear_count > 0:
 		_linkage = Linkage.new()
-		_linkage.build(self, _selector, Vector3(0, centre.y, main_z), Vector3(0, centre.y, counter_z),
+		_linkage.build(self, _selector, main, counter,
 			inner_min, inner_max, BEARING_LENGTH, steel, gear_mat, Drivetrain.drive_sweep(spec))
 	_case_parts.clear()
 	if with_case:
-		_build_case(centre, main_z, counter_z, bearing_first, bearing_last, spec)
+		_build_case(centre, main, counter, bearing_first, bearing_last, spec)
 	_apply_primary_angles()
 	advance_transmission(0.0, 0.0, 0, spec.final_drive)
 
@@ -224,20 +273,33 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float, drive_x := NAN, 
 # in it), and a top, bottom, front and back wall around the gears, drum and guide rod with CASE_GAP to spare. Sized from the
 # gears actually built, so a wider-ratio box gets a bigger case. Translucent so the gears can be inspected; set_case_visible()
 # hides it. Estimate: wall thicknesses and clearances are not measured casting values.
-func _build_case(centre: Vector3, main_z: float, counter_z: float, bearing_first: float, bearing_last: float, spec: EngineSpec) -> void:
+func _build_case(centre: Vector3, main: Vector3, counter: Vector3, bearing_first: float, bearing_last: float, spec: EngineSpec) -> void:
 	_case_parts.clear()
 	var main_tip := 0.12
 	var counter_tip := 0.12
 	for pair in _gear_pairs:
 		main_tip = maxf(main_tip, float(pair.input.get_meta("tip_radius")))
 		counter_tip = maxf(counter_tip, float(pair.output.get_meta("tip_radius")))
-	var drum_z := (main_z + counter_z) * 0.5
+	var drum_z := (main.z + counter.z) * 0.5
 	var guide_z := drum_z + 0.22
 	var corner := lower_rear_corner(centre, spec)
 	var y_max := centre.y + maxf(main_tip, counter_tip) + CASE_GAP
 	var y_min := corner.x + CASE_WALL
 	var z_min := corner.y + CASE_WALL
-	var z_max := maxf(main_z + main_tip, guide_z + GUIDE_RADIUS * 1.7 + 0.03) + CASE_GAP
+	var z_max := maxf(main.z + main_tip, guide_z + GUIDE_RADIUS * 1.7 + 0.03) + CASE_GAP
+	var top_front := z_max
+	var front_top := y_max
+	var top_back := z_min
+	var back_top := y_max
+	if stacked(spec):
+		var walls := stacked_case(spec)
+		y_max = centre.y + walls[0]
+		z_max = centre.z + walls[1]
+		top_front = centre.z + walls[2]
+		front_top = centre.y + walls[3]
+		# above the gears the case only has to hold the selector, so its back leans in over them
+		top_back = counter.z - Selector.DRUM_RADIUS - CASE_GAP - 0.08
+		back_top = counter.y + counter_tip + CASE_GAP
 	var x_min := bearing_first + BEARING_LENGTH * 0.5
 	var x_max := bearing_last - BEARING_LENGTH * 0.5
 	var mat := StandardMaterial3D.new()
@@ -250,10 +312,10 @@ func _build_case(centre: Vector3, main_z: float, counter_z: float, bearing_first
 	var height := y_max - y_min + 2.0 * w
 	var depth := z_max - z_min + 2.0 * w
 	for wall in [
-			["CaseTop", Vector3((x_min + x_max) * 0.5, y_max + w * 0.5, (z_min + z_max) * 0.5), Vector3(inner_x, w, z_max - z_min)],
+			["CaseTop", Vector3((x_min + x_max) * 0.5, y_max + w * 0.5, (top_back + top_front) * 0.5), Vector3(inner_x, w, top_front - top_back)],
 			["CaseBottom", Vector3((x_min + x_max) * 0.5, y_min - w * 0.5, (z_min + z_max) * 0.5), Vector3(inner_x, w, z_max - z_min)],
-			["CaseFront", Vector3((x_min + x_max) * 0.5, (y_min + y_max) * 0.5, z_max + w * 0.5), Vector3(inner_x, y_max - y_min + 2.0 * w, w)],
-			["CaseBack", Vector3((x_min + x_max) * 0.5, (y_min + y_max) * 0.5, z_min - w * 0.5), Vector3(inner_x, y_max - y_min + 2.0 * w, w)]]:
+			["CaseFront", Vector3((x_min + x_max) * 0.5, (y_min + front_top) * 0.5, z_max + w * 0.5), Vector3(inner_x, front_top - y_min + 2.0 * w, w)],
+			["CaseBack", Vector3((x_min + x_max) * 0.5, (y_min + back_top) * 0.5, z_min - w * 0.5), Vector3(inner_x, back_top - y_min + 2.0 * w, w)]]:
 		var box := MeshInstance3D.new()
 		var mesh := BoxMesh.new()
 		mesh.size = wall[2]
@@ -273,13 +335,13 @@ func _build_case(centre: Vector3, main_z: float, counter_z: float, bearing_first
 		plate.material = mat
 		end.add_child(plate)
 		var seats: Array[Vector3] = [
-			Vector3(centre.y, main_z, BEARING_RADIUS),
-			Vector3(centre.y, counter_z, BEARING_RADIUS),
+			Vector3(main.y, main.z, BEARING_RADIUS),
+			Vector3(counter.y, counter.z, BEARING_RADIUS),
 		]
 		if is_instance_valid(_selector.drum):
 			seats.append(Vector3(_selector.drum.position.y, _selector.drum.position.z, Selector.DRUM_JOURNAL_RADIUS))
 			seats.append(Vector3(_selector.guide.position.y, _selector.guide.position.z, GUIDE_RADIUS))
-			var spindle_at := Linkage.spindle_yz(centre.y, main_z, counter_z, Drivetrain.drive_sweep(spec))
+			var spindle_at := Linkage.spindle_yz(yz(main), yz(counter), Drivetrain.drive_sweep(spec))
 			seats.append(Vector3(spindle_at.x, spindle_at.y, Linkage.SPINDLE_RADIUS))
 		for seat in seats:
 			var hole := CSGCylinder3D.new()
@@ -290,6 +352,19 @@ func _build_case(centre: Vector3, main_z: float, counter_z: float, bearing_first
 			hole.rotation.z = PI / 2.0 # along X
 			hole.position = Vector3(0.0, seat.x - end.position.y, seat.y - end.position.z)
 			end.add_child(hole)
+		var cuts := [] # the corners the walls stop short of
+		if top_front < z_max:
+			cuts.append(PackedVector2Array([Vector2(-top_front - w, y_max + w), Vector2(-z_max - w, front_top + w), Vector2(-z_max - 1.0, y_max + 1.0)]))
+		if top_back > z_min:
+			cuts.append(PackedVector2Array([Vector2(-top_back + w, y_max + w), Vector2(-z_min + 1.0, y_max + 1.0), Vector2(-z_min + w, back_top + w)]))
+		for cut: PackedVector2Array in cuts:
+			var corner_cut := CSGPolygon3D.new()
+			corner_cut.operation = CSGShape3D.OPERATION_SUBTRACTION
+			corner_cut.polygon = cut
+			corner_cut.depth = BEARING_LENGTH + 0.02
+			corner_cut.rotation.y = PI / 2.0 # its x runs back along the bike, its depth along X
+			corner_cut.position = Vector3(-corner_cut.depth * 0.5, 0, 0) - Vector3(0, end.position.y, end.position.z)
+			end.add_child(corner_cut)
 		add_child(end)
 		_case_parts.append(end)
 

@@ -63,6 +63,9 @@ func _init() -> void:
 	check(ice.speed < grip.speed, "less grip, less speed (%.2f vs %.2f m/s)" % [ice.speed, grip.speed])
 	check(ice.axle.carrier_omega() * ice.axle.radius_m > ice.speed, "the spinning wheels run faster than the road")
 
+	# the dogs feel what the clutch really carries: a spinning tyre takes little, not the clutch's whole capacity
+	var cap := ice.clutch_capacity(_spec(true))
+	check(absf(ice.gearbox_load) < cap * 0.5, "spinning on ice the gearbox load is the tyre's, %.0f of %.0f N.m capacity" % [ice.gearbox_load, cap])
 	var open := _launch(_spec(true, "open"), 1.0, 2.0, 1.0, 0.1)
 	var locked := _launch(_spec(true, "locked"), 1.0, 2.0, 1.0, 0.1)
 	check(open.axle.omega[1] > open.axle.omega[0] * 1.2, "open, split grip: the slippery side spins up (%.1f vs %.1f rad/s)" % [open.axle.omega[1], open.axle.omega[0]])

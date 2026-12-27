@@ -35,7 +35,7 @@ func _init() -> void:
 	var tank_scene := load("res://assets/models/%s/tank.glb" % PRESET) as PackedScene
 	tank.set_shell_scene(tank_scene)
 	tank.set_capacity(spec.fuel_capacity_l)
-	tank.place(engine.highest_y() + 0.4, (engine.crank_position().z + engine.throttle_position().z) * 0.5)
+	tank.place(engine.highest_y() + 0.4, (engine.crank_position().z + engine.throttle_position().z) * 0.5, spec.tank_back_mm)
 	var bike := Drivetrain.new()
 	world.add_child(bike)
 	var bounds := engine.chassis_envelope()

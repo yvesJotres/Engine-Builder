@@ -35,8 +35,10 @@ func _envelope(clutch: Clutch) -> AABB:
 	var first := true
 	for n in clutch.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if mi.name == "ClutchCover":
+		if mi.name in ["ClutchCover", "CrankEndCover"]:
 			continue # the cover closes over the crank nose by design; it is checked against the frame and exhaust below
+		if mi.get_parent().name == &"CoverFittings":
+			continue # bolts and filler on that cover, checked with it
 		if clutch._release != null and clutch._release.is_ancestor_of(mi):
 			continue # stands still, and reaches past the pack or through the mainshaft: clutch_path_test checks it part by part
 		var world_box := mi.global_transform * mi.get_aabb()
@@ -154,6 +156,16 @@ func _init() -> void:
 			var cover_others: Array = []
 			for parent in [bike, exhaust]:
 				TriBox.collect(parent, cover_others, cover_box.grow(0.02))
+			for fitting: MeshInstance3D in clutch.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return n.get_parent().name == &"CoverFittings"):
+				var at := fitting.global_transform * fitting.get_aabb()
+				var near: Array = []
+				for parent in [bike, exhaust]:
+					TriBox.collect(parent, near, at.grow(0.02))
+				for entry in near:
+					for i in range(0, entry.faces.size() - 2, 3):
+						if TriBox.intersects(entry.xf * entry.faces[i], entry.xf * entry.faces[i + 1], entry.xf * entry.faces[i + 2], at.get_center(), at.size * 0.5 - Vector3.ONE * EPS):
+							check(false, "%s: %s touches %s on the clutch cover" % [id, entry.name, fitting.name])
+							break
 			for entry in cover_others:
 				var faces: PackedVector3Array = entry.faces
 				var xf: Transform3D = entry.xf

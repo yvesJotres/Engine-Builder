@@ -24,6 +24,7 @@ const DIFF_HALF := 1.5 # the differential housing's half length across the car
 const HUB_R := 0.9
 const HUB_LEN := 1.0 # how far the hub reaches in from the wheel's centre plane
 const DISC_IN := 0.9 # the disc's plane, inboard of the wheel's centre plane
+const UPRIGHT_IN := 0.45 # the upright's inner face, further inboard of the disc plane
 const DISC_OF_RIM := 0.72 # disc radius as a share of the rim radius
 const CALIPER_SCALE := 1.6 # the bike's caliper, sized up
 const OVERLAP := 0.03 # parts that bolt together overlap by this much, so they touch
@@ -185,7 +186,7 @@ func _brake(info: Dictionary, steel: Material, dark: Material) -> void:
 	var angle := deg_to_rad(BikeBrakes.CALIPER_ANGLE_DEG)
 	var radial := Vector3(0.0, sin(angle), cos(angle))
 	var centre: Vector3 = info.centre
-	var inboard_x := centre.x - side * (DISC_IN + 0.45)
+	var inboard_x := centre.x - side * (DISC_IN + UPRIGHT_IN)
 	var from := Vector3(inboard_x, centre.y, centre.z)
 	var to := Vector3(inboard_x, centre.y, centre.z) + radial * disc_r
 	_cyl(name_stem + "Upright", from, to, 0.28, dark)

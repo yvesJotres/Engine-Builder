@@ -17,9 +17,7 @@ func _init() -> void:
 	var saved := FileAccess.get_file_as_string(CFG) if had_cfg else ""
 
 	# leave the app as if it had been closed on this bike
-	var cfg := ConfigFile.new()
-	cfg.set_value("engine", "last_preset", BIKE)
-	check(cfg.save(CFG) == OK, "the last engine can be remembered")
+	check(_remember(BIKE), "the last engine can be remembered")
 
 	var main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -38,6 +36,17 @@ func _init() -> void:
 	check(shown_id == BIKE, "the dropdown shows the engine that runs (%s)" % shown_id)
 
 	main.free()
+
+	# a remembered bike an update removed: the one the dropdown shows instead must also be the one that runs
+	_remember("a_bike_that_was_removed")
+	main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	for i in 4:
+		await process_frame
+	shown_id = str(main._panel._preset_ids[main._panel._preset_button.selected])
+	want = Presets.PRESETS[shown_id]
+	check(is_equal_approx(main.spec.idle_target_rpm, float(want["idle_target_rpm"])), "%s idles at its own %.0f rpm, not the generic %.0f" % [shown_id, want["idle_target_rpm"], main.spec.idle_target_rpm])
+	main.free()
 	# put this machine's own choice back, so the test leaves no trace
 	if had_cfg:
 		var out := FileAccess.open(CFG, FileAccess.WRITE)
@@ -49,6 +58,12 @@ func _init() -> void:
 
 	print("RESULT: " + ("PASS" if _fails == 0 else "FAIL"))
 	quit(1 if _fails > 0 else 0)
+
+
+func _remember(id: String) -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("engine", "last_preset", id)
+	return cfg.save(CFG) == OK
 
 
 func check(ok: bool, message: String) -> void:

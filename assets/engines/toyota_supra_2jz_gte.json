@@ -1,0 +1,173 @@
+{
+  "display_name": "Toyota Supra Turbo 2JZ-GTE (1997)",
+  "geometry": {
+    "cylinders": 6,
+    "displacement_cc": 2997,
+    "bore_mm": 86,
+    "stroke_mm": 86,
+    "rod_ratio": 1.651,
+    "layout": "inline",
+    "block_model": "bank_casting",
+    "rod_model": "split_shell",
+    "cylinder_pitch_factor": 1.081,
+    "compression_ratio": 8.5,
+    "twin_pin_deg": 360,
+    "split_pin_v4": false,
+    "crossplane": false,
+    "fire_deg": [
+      0,
+      480,
+      240,
+      600,
+      120,
+      360
+    ],
+    "vehicle_kg": 1590,
+    "vehicle_mass_includes_rider": false,
+    "tyre_kg": 11,
+    "rim_kg": 10,
+    "slant_deg": 0,
+    "piston_kg": 0.46,
+    "rod_kg": 0.76,
+    "rod_big_fraction": 0.42,
+    "balancer_kg": 0,
+    "flywheel_kg": 8.5,
+    "flywheel_radius_mm": 120,
+    "wheel_radius_m": 0.3179,
+    "front_tire_width_mm": 235,
+    "front_tire_aspect": 0.45,
+    "front_rim_in": 17,
+    "rear_tire_width_mm": 255,
+    "rear_tire_aspect": 0.4,
+    "rear_rim_in": 17,
+    "throttle_bore_mm": 65,
+    "throttle_count": 1,
+    "individual_throttles": false
+  },
+  "valvetrain": {
+    "header_primary_mm": 41.0,
+    "intake_valve_mm": 33.5,
+    "exhaust_valve_mm": 29.0,
+    "intake_centre_deg": 474.0,
+    "intake_duration_deg": 233,
+    "intake_lift_mm": 8.25,
+    "exhaust_centre_deg": 246.0,
+    "exhaust_duration_deg": 236,
+    "exhaust_lift_mm": 8.4,
+    "cam_layout": "dohc",
+    "cam_drive_style": "belt"
+  },
+  "drivetrain": {
+    "electrical_load_w": 220.0,
+    "redline_rpm": 6800,
+    "primary_ratio": 1,
+    "final_drive": 3.133,
+    "gear_ratios": [
+      3.827,
+      2.36,
+      1.685,
+      1.312,
+      1.0,
+      0.793
+    ],
+    "header": "stock",
+    "fuel": "ron98",
+    "idle_target_rpm": 650,
+    "ve_scale": 1,
+    "lambda_target": null,
+    "ignition_offset_deg": 0,
+    "clutch_capacity_nm": 600,
+    "drag_area_m2": 0.58,
+    "max_boost_ratio": 1.74,
+    "intercooler_effectiveness": 0.65,
+    "intercooler_pressure_drop": 0.1,
+    "intercooler_placement": {
+      "position_mm": [
+        1000,
+        128,
+        750
+      ],
+      "rotation_deg": [
+        0,
+        90,
+        -90
+      ],
+      "size_mm": [
+        196,
+        264,
+        116
+      ],
+      "inlet_route_mm": [
+        [
+          -410,
+          500,
+          378
+        ],
+        [
+          950,
+          500,
+          378
+        ],
+        [
+          950,
+          500,
+          750
+        ]
+      ],
+      "outlet_route_mm": [
+        [
+          1000,
+          -13,
+          550
+        ],
+        [
+          1000,
+          500,
+          550
+        ],
+        [
+          1000,
+          500,
+          -352
+        ],
+        [
+          -303,
+          500,
+          -352
+        ]
+      ]
+    },
+    "wastegate_type": "internal",
+    "wastegate_pressure_ratio": 1.74,
+    "vehicle_type": "car",
+    "engine_position": "front",
+    "drive_wheels": "rwd",
+    "gearbox_housing": "manual",
+    "transmission_type": "manual",
+    "engine_offset_mm": 500,
+    "speed_limit_enabled": true,
+    "speed_limit_kmh": 250,
+    "front_wheel_radius_m": 0.32165,
+    "wheelbase_mm": 2550,
+    "vehicle_length_mm": 4516,
+    "vehicle_width_mm": 1811,
+    "vehicle_height_mm": 1265,
+    "front_track_mm": 1519,
+    "rear_track_mm": 1524,
+    "fuel_capacity_l": 70,
+    "has_abs": true,
+    "abs_enabled": true,
+    "has_traction_control": true,
+    "traction_control_enabled": true
+  },
+  "ecu": {
+    "binary_path": ""
+  },
+  "metadata": {
+    "revision": 1,
+    "source": "1997 US Toyota Supra Turbo (JZA80, 2JZ-GTE, V160 6-speed); Toyota 1997 Supra repair manual RM502U, Toyota USA, period specifications and specialist 2JZ-GTE references. Full source and estimate ledger: docs/toyota_supra_2jz_references.md",
+    "year": 1997,
+    "region": "US",
+    "notes": "Model year 1997, US market, Supra Turbo with the non-VVT-i 2JZ-GTE and V160 6-speed manual. Sourced: 86 x 86 mm, 2,997 cc, 8.5:1, firing order 1-5-3-6-2-4 (Wikipedia Toyota JZ engine, Ziptek), DOHC belt-driven 24-valve (Wikipedia); 320 hp at 5,600 rpm and 315 lb-ft at 4,000 rpm (Automotive News/Edmunds data reproduced by toyota-supra.info and KBB); 6800 rpm tachometer redline (1997 car listings); 650 +/- 50 rpm idle (1997 repair manual DI-153); V160 ratios 3.827, 2.360, 1.685, 1.312, 1.000, 0.793 with 3.133 final drive (1997 repair manual NCF-125); 2,550 mm wheelbase, 4,516 x 1,811 x 1,265 mm, 1,519/1,524 mm tracks, 70 L tank, 235/45ZR17 front and 255/40ZR17 rear tyres, 17x8 and 17x9.5 wheels, 1,590 kg curb mass (3505 lb, 1997 listings; Toyota's period figure for the manual is 3,450 lb), electronically limited 155 mph/250 kmh (Toyota USA chronology), ABS and traction control standard (1997 period reviews). 2JZ-GTE USDM cam data: 233 deg intake duration, 8.25 mm lift, IVO 3 deg BTDC, IVC 50 deg ABDC; 236 deg exhaust duration, 8.4 mm lift, EVO 52 deg BBDC, EVC 4 deg ATDC; valve diameters 33.5/29.0 mm; centres derived from those events as 473.5 deg and 246.0 deg; the panel's 1 deg spin button stores 474.0, the nearest selectable intake centre. 65 mm single throttle body. 142 mm rod (Tomei/Wiseco) gives rod_ratio 1.651. 93 mm bore spacing (DSPORT) gives cylinder_pitch_factor 1.081. 41.0 mm header primary is DERIVED from two 29 mm exhaust valves (29 x sqrt 2), following the shipped presets' convention. Boost ceiling 1.74 absolute is DERIVED from the 1997 workshop manual's 61-75 kPa gauge turbocharging pressure (75 kPa above atmosphere). ESTIMATES: piston_kg 0.46 (Tomei 326 g piston + 133 g pin; OEM unverified), rod_kg 0.76 (owner-measured stock 2JZ-GTE rods, 758-763 g), rod_big_fraction 0.42, flywheel_kg 8.5, flywheel_radius_mm 120, tyre_kg 11, rim_kg 10, drag_area_m2 0.58 (Cd 0.32 x estimated 1.81 m2 frontal area), engine_offset_mm 800, electrical_load_w 220, clutch_capacity_nm 600, intercooler_effectiveness 0.65, intercooler_pressure_drop 0.10, wastegate_pressure_ratio 1.74 (assumed equal to the boost ceiling), fuel ron98 (US premium unleaded), block_model bank_casting, rod_model split_shell, cam_drive_style belt. engine_offset_mm 500 (revised from 800 after the in-game top view showed the block sitting too far back; 500 puts the engine front about 116 mm behind the front axle. The CarExhaust front-wheel bypass now keeps the front-most exhaust primary inboard of the front wheel assembly until it is behind the tyre, so the 500 mm setting clears the car drivetrain test. Still a visual ESTIMATE because the manual gives no dimension). NOT SOURCED, left at simulator defaults: runner_length_m (0.25 m), runner_bore_mm (0, legacy 29 mm-equivalent runner), valve seat diameters, cam lobe profiles and ramp angles, ignition offset. LIMITATIONS: the game models the sequential twin CT12B system as one lumped boost source and draws one turbo for a single-bank engine; the standard Torsen limited-slip differential is not modelled (differential_type left open); the removable Sport Roof, car body shell and VVT-i (not fitted to the 1997 US 2JZ-GTE) are not represented. INTERCOOLER: the charge cooler is placed in the RH front fender per the 1997 repair manual EG-160/TC-21, EG-216 and EG-217, not above the engine; its overall size is 235 x 264 x 127 mm from owner measurements (DSM Tuners). The position [1000, 128, 750] mm, 196 x 264 x 116 mm core parameters, rotation [0, 90, -90] and the charge-pipe waypoints are visual ESTIMATES, with the CAC duct, brackets and hoses not modelled; see docs/toyota_supra_2jz_references.md for the source/estimate ledger and saved reference pages. Sources: https://en.wikipedia.org/wiki/Toyota_JZ_engine , https://www.toyota-supra.info/supra/mk4/service-specs/ , https://www.toyota-supra.info/supra/mk4/us-supra-turbo/ , https://www.theautochannel.com/vehicles/new/reviews/1997/russ092697.html , https://pressroom.toyota.com/supra-chronology/ , https://ziptekautoparts.com/new/Toyota-2JZ-GE-GTE-FSE-Engine-Specs-Problems-Reliability.html , https://dsportmag.com/the-tech/dart-iron-eagle-2jz-vs-oem-2jz/ , https://www.tomeiusa.com/manuals/TA201-TY03A.pdf , https://www.supraforums.com/threads/na-t-using-tt-intake-cam-and-na-exhaust-cam-on-a-na-head.578612/ , https://garagewhifbitz.co.uk/powerhouse-racing-74mm-bosch-drive-by-wire-throttle-body-adapter-for-2jz-gte , https://www.manualzz.com/doc/65251478 , https://www.cars.com/research/toyota-supra-1997/specs/104340/ , https://www.mkivsupra.net/topic/158372-weight-of-2jzgte-engine-parts/ . See docs/toyota_supra_2jz_references.md for the row-by-row ledger."
+  }
+}

@@ -298,6 +298,12 @@ func trigger_quickshifter(spec: EngineSpec) -> bool:
 	_qs_timer = maxf(_get_qs_cut_time(spec, _current_gear), cycle_degrees / 6.0 / maxf(_current_rpm, ACTIVE_RPM))
 	return true
 
+# The gear-engagement sensor: a running cut is not ended while the dogs still refuse the new gear (KTM Quickshifter+ restores
+# injection on a second sensor, ktm.com/tech-guide/quickshifter). The lever press running out ends the attempt, and so the cut.
+func hold_quickshifter_cut(dt: float) -> void:
+	if _qs_active:
+		_qs_timer = maxf(_qs_timer, 2.0 * dt)
+
 # Quickshifter downshift: call when rider requests downshift with quickshifter enabled
 # Returns true if blip was initiated
 func trigger_quickshifter_downshift(spec: EngineSpec) -> bool:

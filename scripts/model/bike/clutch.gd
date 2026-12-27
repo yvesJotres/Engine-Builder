@@ -29,6 +29,7 @@ extends Node3D
 # The assembly is built along an "outward" axis u (u grows away from the gear) and mapped to X by _out, which is +1 when the clutch
 # is on the +X side of the bike and -1 on the -X side, so the springs always face outboard and the basket back always faces the gear.
 
+const EngineR1M = preload("res://scripts/model/engine/engine_r1m.gd")
 const SideCover = preload("res://scripts/model/engine/side_cover.gd")
 const Release = preload("res://scripts/model/bike/clutch_release.gd")
 const Revolved = preload("res://scripts/model/parts/revolved_mesh.gd")
@@ -52,16 +53,21 @@ const HUB_WEB_U := 0.02 # outer face of that web
 const JOURNAL_RADIUS := 0.11 # mainshaft at the clutch: 21.98 mm on the MC14 (service manual, section 10)
 const INNER_PLATE_SHIFT := 0.03 # how far the pack moves out to make room for an inner pressure plate
 const SPLINES := 24
+const ROLLERS := 24 # needle rollers in the basket bearing, estimate
+const CAGE_RING := 0.015 # end rings of the roller cage, estimate
 const PLATE_U := 0.165 # pressure plate centre, engaged: just past the last steel plate
 const PLATE_THICKNESS := 0.04
 const POST_RADIUS := 0.17 # spring circle
 const POST_CAP_U := 0.295 # centre of the cap on each post; the spring's fixed end is the cap's underside
 const POST_CAP_THICKNESS := 0.02
 const COVER_MARGIN := 0.07 # cover wall outside the basket
+const CRANK_COVER := 0.535 # radius of the separate round cover on the crank end of a stacked gearbox: 107 mm across on a 2015 YZF-R1
 const COIL_LENGTH := 0.1 # length of the shared coil mesh along its axis, scale 1
 
 var _basket: Node3D # turns with the primary gear
 var _inner: Node3D # turns with the gearbox input shaft
+var _cage: Node3D # needle cage and rollers; null where no bearing size is sourced
+var _cage_share := 0.5
 var _pressure: Node3D # slides along the shaft
 var _springs: Array[MeshInstance3D] = []
 var _release_rod: Node3D
@@ -69,6 +75,7 @@ var _release: Release
 var _cover: MeshInstance3D
 var _casting: Array[StandardMaterial3D] = [] # cover and release housing, see-through in the inspection view
 var _out := 1.0
+var _traced_cover := false
 var _plate_dir := 1.0 # which way the pressure plate leaves the pack: +1 outward, -1 toward the gear
 var _spring_fixed := 0.0 # u of the spring end that stays put
 var _spring_seat := 0.0 # u of the end that moves with the plate, engaged
@@ -94,7 +101,9 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	_springs.clear()
 	_casting.clear()
 	_release = null
+	_cage = null
 	_out = 1.0 if primary_x >= 0.0 else -1.0
+	_traced_cover = GearboxModel.stacked(spec) and _out < 0.0 # shortcut: the R1M is the only stacked gearbox, ask for the preset when a second one comes
 	var steel := Materials.steel()
 	var dark := Materials.named("dark")
 	var cork := Materials.cork()
@@ -114,11 +123,21 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	add_child(_inner)
 
 	# basket: back web, the boss to the primary driven gear, and the fingers round the pack
-	_add_disc(_basket, BASKET_RADIUS + 0.01, 0.035, dark, _out * BACK_WEB_U)
 	var gear_x := primary_x - GearboxModel.GEAR_WIDTH * 0.5 - position.x # the gear's centre, in this node's X
-	var back_x: float = _out * BACK_WEB_U
-	var boss := _add_disc(_basket, 0.145, absf(gear_x - back_x) + 0.035, steel, (gear_x + back_x) * 0.5)
-	boss.name = "PrimaryDriveBoss"
+	var boss_radius := GearboxModel.clutch_boss_radius(spec)
+	var hub_start := 0.004 if inner_plate else HUB_START_U
+	var bearing_start := INF
+	var washer_start := INF # where the guide ends and the shaft steps down to the washer's bore
+	if boss_radius > 0.0:
+		var thickness: float = spec.clutch_washer_mm[2] * Units.MM_TO_SCENE
+		hub_start = maxf(hub_start, BACK_WEB_U + 0.0175 + thickness) # the washer fits between the basket and the hub
+		washer_start = hub_start - thickness
+		bearing_start = _build_needle_bearing(spec, boss_radius, out_u(gear_x), washer_start, steel, dark)
+	else: # no sourced bearing size for this bike: a solid boss
+		_add_disc(_basket, BASKET_RADIUS + 0.01, 0.035, dark, _out * BACK_WEB_U)
+		var back_x: float = _out * BACK_WEB_U
+		var boss := _add_disc(_basket, 0.145, absf(gear_x - back_x) + 0.035, steel, (gear_x + back_x) * 0.5)
+		boss.name = "PrimaryDriveBoss"
 	var finger_start := BACK_WEB_U + 0.0175
 	var finger_end := PLATE_U + PLATE_THICKNESS * 0.5 + 0.015 # the fingers reach just past the pressure plate
 	for i in FINGERS:
@@ -133,14 +152,17 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 		_basket.add_child(finger)
 
 	# inner hub: a cup, with its splines, on the mainshaft's journal, held by a washer and the lock nut
-	var hub_start := 0.004 if inner_plate else HUB_START_U
 	var hub_end := HUB_END_U + shift
 	var web_u := HUB_WEB_U + shift
 	var hub_length := hub_end - hub_start
 	_add_disc(_inner, HUB_RADIUS, web_u - hub_start, steel, _out * (hub_start + web_u) * 0.5).name = "HubWeb"
 	_add_mesh(_inner, _ring_mesh(HUB_RADIUS, HUB_RADIUS - HUB_WALL, hub_length), steel, _out * (hub_start + hub_end) * 0.5, "HubWall")
-	var journal_u := out_u(gear_x) - GearboxModel.GEAR_WIDTH * 0.5 - 0.03
-	_add_disc(_inner, JOURNAL_RADIUS, web_u - journal_u, steel, _out * (journal_u + web_u) * 0.5).name = "MainshaftJournal"
+	var journal_u := minf(out_u(gear_x) - GearboxModel.GEAR_WIDTH * 0.5 - 0.03, bearing_start)
+	var journal_end := minf(web_u, washer_start)
+	_add_disc(_inner, JOURNAL_RADIUS, journal_end - journal_u, steel, _out * (journal_u + journal_end) * 0.5).name = "MainshaftJournal"
+	if journal_end < web_u:
+		_add_disc(_inner, spec.clutch_washer_mm[0] * 0.5 * Units.MM_TO_SCENE, web_u - journal_end, steel,
+			_out * (journal_end + web_u) * 0.5).name = "MainshaftStep"
 	_add_disc(_inner, 0.065, 0.095, steel, _out * (web_u + 0.0475)).name = "MainshaftThread"
 	_add_disc(_inner, 0.125, 0.012, steel, _out * (web_u + 0.006)).name = "LockWasher"
 	var nut := _add_disc(_inner, 0.118, 0.055, steel, _out * (web_u + 0.0395))
@@ -197,6 +219,37 @@ func build(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 		_build_release(centre, spec, primary_x, kind, bearing_u)
 	set_cover_assembled(true)
 	update(0.0, 1.0)
+
+
+# The basket rides the mainshaft on a guide sleeve and caged needle rollers, with a thrust washer before the hub
+# (Honda parts book E-8). Sizes: spec.clutch_bearing_mm and clutch_washer_mm. Returns the u where the guide starts.
+func _build_needle_bearing(spec: EngineSpec, boss_radius: float, gear_u: float, end: float, steel: Material, dark: Material) -> float:
+	var inner: float = spec.clutch_bearing_mm[0] * 0.5 * Units.MM_TO_SCENE
+	var outer: float = spec.clutch_bearing_mm[1] * 0.5 * Units.MM_TO_SCENE
+	var width: float = spec.clutch_bearing_mm[2] * Units.MM_TO_SCENE
+	var start := end - width
+	_add_mesh(_basket, _ring_mesh(BASKET_RADIUS + 0.01, boss_radius, 0.035), dark, _out * BACK_WEB_U, "BasketWeb")
+	var from := minf(start, gear_u - GearboxModel.GEAR_WIDTH * 0.5)
+	_add_mesh(_basket, _ring_mesh(boss_radius, outer, end - from), steel, _out * (from + end) * 0.5, "PrimaryDriveBoss")
+	_add_mesh(_inner, _ring_mesh(inner, JOURNAL_RADIUS, width), steel, _out * (start + end) * 0.5, "ClutchOuterGuide")
+	var thickness: float = spec.clutch_washer_mm[2] * Units.MM_TO_SCENE
+	_add_mesh(_inner, _ring_mesh(spec.clutch_washer_mm[1] * 0.5 * Units.MM_TO_SCENE, spec.clutch_washer_mm[0] * 0.5 * Units.MM_TO_SCENE,
+		thickness), steel, _out * (end + thickness * 0.5), "ThrustWasher")
+
+	_cage = Node3D.new()
+	_cage.name = "ClutchBearing"
+	add_child(_cage)
+	_cage_share = outer / (inner + outer)
+	var roller := (outer - inner) * 0.5 # radius: the rollers fill the gap and ride on the guide and the boss bore
+	var pitch := inner + roller
+	var ring := _ring_mesh(pitch + roller * 0.5, pitch - roller * 0.5, CAGE_RING)
+	_add_mesh(_cage, ring, dark, _out * (start + CAGE_RING * 0.5), "CageRingInner")
+	_add_mesh(_cage, ring, dark, _out * (end - CAGE_RING * 0.5), "CageRingOuter")
+	for i in ROLLERS:
+		var angle := TAU * i / ROLLERS
+		_add_disc(_cage, roller, width - CAGE_RING * 2.0, steel, _out * (start + end) * 0.5,
+			Vector3(0.0, cos(angle), sin(angle)) * pitch).name = "Roller%d" % (i + 1)
+	return start
 
 
 # The usual motorcycle pack: springs on hub posts press the outer plate in. Returns the u of the bearing face the rod works on.
@@ -326,7 +379,8 @@ func _build_release(centre: Vector3, spec: EngineSpec, primary_x: float, kind: S
 	if _cover != null:
 		var plate_u := POST_CAP_U + 0.08
 		cover = {"depth": plate_u + float(_cover.get_meta("release_height")), "face": plate_u + SideCover.FACE_STEP,
-			"wall": SideCover.outline(Vector2.ZERO, BASKET_RADIUS + 0.01, Vector2(centre.y - position.y, centre.z - position.z), _crank_gear_radius(spec), COVER_MARGIN)}
+			"wall": EngineR1M.release_wall(_mainshaft_mm(centre)) if _traced_cover else SideCover.outline(Vector2.ZERO, _cover_radius(spec), Vector2.ZERO, 0.0, COVER_MARGIN) if GearboxModel.stacked(spec)
+				else SideCover.outline(Vector2.ZERO, BASKET_RADIUS + 0.01, Vector2(centre.y - position.y, centre.z - position.z), _crank_gear_radius(spec), COVER_MARGIN)}
 	var casting := Materials.alu().duplicate() as StandardMaterial3D
 	if spec.casting_profile == "ribbed_primary":
 		casting.albedo_color = SideCover.GRAPHITE
@@ -334,12 +388,21 @@ func _build_release(centre: Vector3, spec: EngineSpec, primary_x: float, kind: S
 	_release = Release.new()
 	_release.name = "ClutchRelease"
 	add_child(_release)
-	_release.build(kind, _out, bearing_u, LIFT, _plate_dir, cover, far, casting)
+	if _traced_cover:
+		_release.basis = EngineR1M.release_basis()
+	_release.build(kind, -_out if _traced_cover else _out, bearing_u, LIFT, _plate_dir, cover, far, casting)
 	_release_rod = _release.rod
 
 
 func _crank_gear_radius(spec: EngineSpec) -> float:
 	return (GearboxModel.primary_teeth(spec).x * 0.5 + 1.0) * GearboxModel.primary_module(spec)
+
+
+# Under the cover's margin. A stacked gearbox's cover is one round drum the size of the driven gear; the others taper in to the basket.
+func _cover_radius(spec: EngineSpec) -> float:
+	if GearboxModel.stacked(spec):
+		return (GearboxModel.primary_teeth(spec).y * 0.5 + 1.0) * GearboxModel.primary_module(spec) + 0.03 - COVER_MARGIN
+	return BASKET_RADIUS + 0.01
 
 
 # u of an x in this node.
@@ -363,12 +426,54 @@ func _build_cover(centre: Vector3, spec: EngineSpec, primary_x: float) -> void:
 	var gear_face := primary_x - position.x + _out * (GearboxModel.GEAR_WIDTH + 0.025)
 	var material := Materials.alu().duplicate() as StandardMaterial3D
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_cover = SideCover.build(Vector2.ZERO, BASKET_RADIUS + 0.01,
+	var stacked := GearboxModel.stacked(spec)
+	if _traced_cover:
+		_build_traced_cover(centre, spec, end_face, gear_face, crank_gear, driven_tip, material)
+		return
+	_cover = SideCover.build(Vector2.ZERO, _cover_radius(spec),
 		Vector2(centre.y - position.y, centre.z - position.z), crank_gear,
-		end_face - position.x, _out * (POST_CAP_U + 0.08), COVER_MARGIN, 0.03, material, driven_tip, gear_face, spec.casting_profile == "ribbed_primary")
+		end_face - position.x, _out * (POST_CAP_U + 0.08), COVER_MARGIN, 0.03, material, driven_tip, gear_face, spec.casting_profile == "ribbed_primary", stacked)
 	_cover.name = "ClutchCover"
 	add_child(_cover)
 	_casting.append(_cover.material_override as StandardMaterial3D)
+	if stacked:
+		var crank := Vector2(centre.y - position.y, centre.z - position.z)
+		var radius := CRANK_COVER - COVER_MARGIN
+		var end := SideCover.build(crank, radius, crank, radius, gear_face + _out * 0.02, gear_face + _out * 0.14, COVER_MARGIN, 0.03, material)
+		end.name = "CrankEndCover"
+		add_child(end)
+		_casting.append(end.material_override as StandardMaterial3D)
+
+
+# The 2015 YZF-R1's clutch and crank end covers, traced from a side photograph.
+func _build_traced_cover(centre: Vector3, spec: EngineSpec, end_face: float, gear_face: float, crank_gear: float, driven_tip: float, material: StandardMaterial3D) -> void:
+	var main := _mainshaft_mm(centre)
+	var base := SideCover.outline(Vector2.ZERO, _cover_radius(spec), Vector2(centre.y - position.y, centre.z - position.z), crank_gear, COVER_MARGIN)
+	var gear_u := out_u(gear_face)
+	var top_u := POST_CAP_U + 0.08
+	var crank_u := gear_u + 0.19 # over the drawn crank's end
+	_cover = _add_casting("ClutchCover", EngineR1M.clutch_cover(main, base, out_u(end_face - position.x), gear_u, top_u, (driven_tip + 0.03) / Units.MM_TO_SCENE), material)
+	_cover.set_meta("release_height", 0.02)
+	_add_casting("CrankEndCover", EngineR1M.crank_end_cover(main, gear_u, crank_u), material)
+	var fittings := Node3D.new()
+	fittings.name = "CoverFittings"
+	add_child(fittings)
+	EngineR1M.clutch_cover_fittings(fittings, main, gear_u, top_u, crank_u, material)
+	_casting.append(material)
+
+
+func _add_casting(label: String, mesh: Mesh, material: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.name = label
+	node.mesh = mesh
+	node.material_override = material
+	add_child(node)
+	return node
+
+
+# The mainshaft from the crank: millimetres ahead and up.
+func _mainshaft_mm(centre: Vector3) -> Vector2:
+	return Vector2(position.z - centre.z, position.y - centre.y) / Units.MM_TO_SCENE
 
 
 # Assembled: the cover is opaque. Inspection: it turns see-through so the clutch and primary drive show, as the engine's own covers do.
@@ -399,8 +504,13 @@ func control_direction() -> Vector3:
 func update(crank_deg: float, engage: float, input_deg := NAN) -> void:
 	if _basket == null:
 		return
-	_basket.rotation.x = deg_to_rad(crank_deg)
-	_inner.rotation.x = deg_to_rad(input_deg if is_finite(input_deg) else crank_deg)
+	var basket_angle := deg_to_rad(crank_deg)
+	var input_angle := deg_to_rad(input_deg if is_finite(input_deg) else crank_deg)
+	if _cage != null: # rolling without slip on the guide (hub side) and the boss bore (basket side)
+		_cage.rotation.x = fposmod(_cage.rotation.x + lerpf(wrapf(input_angle - _inner.rotation.x, -PI, PI),
+			wrapf(basket_angle - _basket.rotation.x, -PI, PI), _cage_share), TAU)
+	_basket.rotation.x = basket_angle
+	_inner.rotation.x = input_angle
 	var pull := 1.0 - clampf(engage, 0.0, 1.0)
 	_pressure.position.x = _out * _plate_dir * LIFT * pull
 	_seat_springs(LIFT * pull)

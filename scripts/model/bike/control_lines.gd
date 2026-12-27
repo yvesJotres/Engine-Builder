@@ -5,6 +5,7 @@ extends RefCounted
 # 6x22 bolts, lever on a pivot bolt with a flange nut, adjusting bolt with its fixing nut), the hydraulic one the H2R radial master.
 # The release at the engine end is clutch_release.gd.
 
+const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
 const Release := preload("res://scripts/model/bike/clutch_release.gd")
 const SHEATH_RADIUS := 0.026
 const HOSE_RADIUS := 0.034
@@ -147,7 +148,7 @@ static func _clutch_route(bike: Drivetrain, engine: Node3D, clutch: Node3D, boun
 	# first the way past the steering, then the way down to the clutch
 	var start := PackedVector3Array()
 	var fewest := 1 << 30
-	for crossing in [-0.02, -0.25, -0.45]: # above the steering head, between the yokes
+	for crossing in [-0.02, -0.25, -0.45, 0.12, -0.12, -0.35, -0.60]: # above the steering head, between the yokes
 		var column := BikeForks.steer_point(bike, crossing)
 		var tried := PackedVector3Array([perch[0], perch[0] + perch[1] * 0.30, Vector3(leg_x + 0.45, column.y, head.z - 0.30)])
 		if side < 0.0:
@@ -158,6 +159,13 @@ static func _clutch_route(bike: Drivetrain, engine: Node3D, clutch: Node3D, boun
 		if hits < fewest:
 			fewest = hits
 			start = tried
+	if end_dir.y < -0.1: # a lever under the clutch cover: in low from the front, as photographed on the 2015 YZF-R1
+		var crank := bike.to_local(engine.crank_position())
+		var low := start.duplicate()
+		for p: Array in EngineR1M.CLUTCH_CABLE:
+			low.append(crank + Vector3(-p[0], p[2], p[1]) * Units.MM_TO_SCENE)
+		low.append_array([leave, end])
+		return _hang(low)
 	var best := PackedVector3Array()
 	fewest = 1 << 30
 	for back: float in [0.0, 0.9, 1.5, 2.2]: # 0 is one straight run down to the clutch, the way a cable hangs
@@ -242,7 +250,7 @@ static func _obstacles(bike: Drivetrain, engine: Node3D, clutch: Node3D, end: Ve
 		if node.name in [&"CrankcaseCover", &"ClutchCover"] and node.get_aabb().has_point(node.global_transform.affine_inverse() * bike.global_transform * end):
 			continue
 		var line: PackedVector3Array = node.get_meta("route", PackedVector3Array())
-		if not line.is_empty() or node.get_parent().name == &"Chassis" or node.name in [&"Teeth", &"AlternatorCover", &"CrankcaseCover", &"ClutchCover", &"TimingTunnel"] or String(node.name).begins_with("TimingChainGuide"):
+		if not line.is_empty() or node.get_parent().name == &"Chassis" or node.name in [&"Teeth", &"BottomYoke", &"AlternatorCover", &"CrankcaseCover", &"ClutchCover", &"TimingTunnel"] or String(node.name).begins_with("TimingChainGuide"):
 			found.append([node.global_transform.affine_inverse() * bike.global_transform, node.get_aabb().grow(HOSE_RADIUS + 0.02), node.mesh, line, node.get_meta("sheath_radius", HOSE_RADIUS), null])
 	return found
 

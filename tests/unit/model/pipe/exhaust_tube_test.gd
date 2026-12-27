@@ -62,15 +62,19 @@ func _init() -> void:
 		if mesh_instance == null:
 			continue
 		tubes += 1
-		var i: int = pipe.pts.size() / 2
-		var here: Vector3 = pipe.pts[i]
-		var tangent: Vector3 = (pipe.pts[i] - pipe.pts[maxi(i - 1, 0)]).normalized()
+		# a header whose end is eased into a merge is measured on the line it was drawn along
+		var line: PackedVector3Array = exhaust.drawn[pipe][0] if exhaust.drawn.has(pipe) else pipe.pts
+		var radii: PackedFloat32Array = exhaust.drawn[pipe][1] if exhaust.drawn.has(pipe) else pipe.outer_radii()
+		# a secondary's S-bend crosses its own mid-section plane again, so it is measured in the straight run at its socket
+		var i: int = line.size() - 3 if exhaust.drawn.has(pipe) and pipe.kind == "secondary" else line.size() / 2
+		var here: Vector3 = line[i]
+		var tangent: Vector3 = (line[i] - line[maxi(i - 1, 0)]).normalized()
 		var bore_mesh_node := exhaust.get_node_or_null("Pipe_%s_Bore" % pipe.name.replace(" ", "")) as MeshInstance3D
 		var sources: Array = [mesh_instance.mesh]
 		if bore_mesh_node != null:
 			sources.append(bore_mesh_node.mesh)
 		var s := _section(sources, here, tangent)
-		var want: float = pipe.outer_radii()[i]
+		var want: float = radii[i]
 		check(absf(s["outer"] - want) < 0.01, "%s: outer %.3f, the layout says %.3f" % [pipe.name, s["outer"], want])
 		var thickness: float = s["outer"] - s["inner"]
 		check(thickness > WALL * 0.35,

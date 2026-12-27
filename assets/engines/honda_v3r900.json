@@ -26,7 +26,8 @@
     "intake_lift_mm": 6.0,
     "exhaust_centre_deg": 255.0,
     "exhaust_duration_deg": 230.0,
-    "exhaust_lift_mm": 5.0
+    "exhaust_lift_mm": 5.0,
+    "catalyst_length_mm": 60.0
   },
   "drivetrain": {
     "frame_style": "trellis",

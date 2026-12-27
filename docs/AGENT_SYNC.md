@@ -187,5 +187,17 @@ Newest first. Format: `date — agent — what — what it needs — who`.
 - 2026-11-12 — the golden trace fixture is a self-consistency gate, not a physics check. It was regenerated after the
   physics changed. The `kawasaki_zx25r` torque column flips sign and magnitude between fixtures (+190 vs −188 N m at
   16k rpm) and looks like an inertia artifact; it is recorded, not endorsed.
+- 2026-12-23 — golden trace regenerated: it was stale, all three bikes (the test's early `break` showed only
+  `honda_cbr150r`). Last pass `c6809d1..0134876`. Proven first drift (CBR150R): `233b20e` neutral gearbox input shaft;
+  `df54691` quintic seat ramps, in-solve port loss (`port_valve_flow`), runner volume = area x length, and the
+  fuel-cut/wall-film path. Reverting these five in `0290c78` reproduces `0134876`'s script trace on all 456 frames.
+  Later drift, by commit only (not split per term): `943eed7` combustion scatter, `5cec013`, `3ac52a2`. The ZX-25R
+  rows also depend on `CLUTCH_SAFETY_FACTOR` (`engine_sim.gd`, uncommitted on this date): commit it with the fixture.
+- 2026-12-24 — script and native traces differ (CBR150R over 1e-6 from frame 172): rounding, not a parity bug, and
+  old (native already differs in the last bit at `0290c78`; `5cec013` did not introduce it). Godot's `sin`/`cos`/`pow`
+  and the MSVC DLL's round differently (up to 4 ulp; `sin` on ~3% of inputs, `sqrt` never). One `Cylinder.advance`
+  from the same state differs by at most 2.3e-10 relative (three golden bikes, crank angle path; `StepLoop` and pipes
+  not covered). Cycle-to-cycle feedback grows that: script against itself, nudged by 7e-11 at frame 122, passes 1e-6
+  at frame 174 and peaks at 0.47% (native against script: 172, 0.46%). Compare the two per step, not over a long run.
 - 2026-11-12 — geometry rebuilds are debounced (`main.REBUILD_DELAY = 0.12 s`). A test that wants the new geometry now
   calls `main.flush_rebuild()` instead of waiting a fixed number of frames.

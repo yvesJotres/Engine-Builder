@@ -13,6 +13,8 @@ const SPECIAL_SPIN := {
 	"cyl": "int",           # int() conversion
 	"qs_cut_base": "/1000", # milliseconds to seconds
 	"qs_blip_time": "/1000",# milliseconds to seconds
+	"front_tire_aspect": "/100", # shown as the percent on the sidewall
+	"rear_tire_aspect": "/100",
 }
 const SPECIAL_OPTION := {
 	"twin": "custom",       # custom_pin if "Custom", else the item text as float
@@ -84,6 +86,8 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 					value = int(value)
 				elif mode == "/1000":
 					value = value / 1000.0
+				elif mode == "/100":
+					value = value / 100.0
 			spec.set(spec_field, value)
 		elif (def.type == "option"):
 			var option: OptionButton = control as OptionButton

@@ -442,3 +442,35 @@ Open:
 - The two-strokes get none: their expansion chamber ends without a tailpipe or silencer.
 
 `Engine volume` in the pause menu's Options (-20 to +30 dB, default 0) scales the engine, the throttle clank and the gear clash together, before the limiter. The dash sound meter ignores it.
+
+## ZX-25R recordings against the sim (2026-12-23)
+
+Seven recordings were compared with the ZX-25R SE at the same rpm. The harmonics are close. Between them the real bike has far more sound: 41 % of the energy
+at a steady 11,300 rpm against 1 % in the sim. It is Gaussian, with about 3 dB of swing over a firing.
+
+Tried and removed the same day: random noise for the engine casing, at the level in EPA 550/9-74-001A. It closed most of the gap on paper (33 %) and the owner
+rejected it by ear as fake. Do not fill this gap with a noise generator; it has to come out of the simulated engine.
+
+Open:
+- The valvetrain, mechanical and structure layers kept levels set for a full scale of 1 when the mix went to pascals, so they play 29.5 dB lower than they were set.
+  Those levels were set by ear, so converting them back would not make them right.
+- The intake reads 57 dB(A) at 1.8 m at full throttle near the redline; the EPA report's typical figure is 97.5. The airbox dimensions are estimates.
+
+### Intake duct (2026-12-23)
+
+The air drawn through the ZX-25R SE's throttles was recorded in a full-throttle pull and sent through a duct with pipe waves (box as an air spring, open unflanged mouth)
+instead of the 3 cm stub `airbox_acoustics.gd` had. dB(A) at 1.8 m:
+
+| rpm | Exhaust | Intake now | Wave duct, 50 mm x 0.55 m, 1.9 L box | No airbox (upper limit) |
+|---:|---:|---:|---:|---:|
+| 6,440 | 96.7 | 73.4 | 78.5 | 92.8 |
+| 9,690 | 100.6 | 75.6 | 98.7 | 95.3 |
+| 12,930 | 100.1 | 78.9 | 86.3 | 103.1 |
+| 16,170 | 101.0 | 66.6 | 78.9 | 95.0 |
+
+- The waves give a howl where the firing note meets the duct's resonance. Its rpm and strength follow the duct and box size, and no source gives them for this bike. The drawn duct
+  is about 0.79 m long and 28 mm wide, an estimate; the 0.55 m, 50 mm and 1.9 L above are trial values.
+- In the game since the same day, for the two ZX-25Rs, with those trial sizes at the owner's choice (ESTIMATES; the box formula gives 2.05 L). `airbox_acoustics.gd` solves the duct as two travelling waves and
+  agrees with the exact line equations within 1.4 dB from 100 to 1,200 Hz (`live_tail_test.gd`). The full mix changes by +1.5 dB near 9,700 rpm at full throttle and by at most 0.6 dB elsewhere. The drawn duct was not resized.
+- Replace the sizes when someone measures a bike: duct length and inside width, box length, width and height.
+- At 12 % throttle the plates choke the pulses: the firing note is 34 dB at 11,300 rpm even with no airbox, so the intake does not explain the part-throttle recordings.

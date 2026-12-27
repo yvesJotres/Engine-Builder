@@ -13,6 +13,24 @@ const BOSS_HALF := 0.24 # half the width of the axle boss
 const BOSS_RADIUS := 0.23
 
 
+# These four are heights above the steering head, as world Y.
+static func top_yoke(host: Node3D) -> float:
+	return _above_head(host, FrontR1M.TOP_YOKE, TOP_YOKE)
+
+
+static func lower_yoke(host: Node3D) -> float:
+	return _above_head(host, FrontR1M.LOWER_YOKE, LOWER_YOKE)
+
+
+static func clip_on(host: Node3D) -> float:
+	return _above_head(host, FrontR1M.CLIP_ON, 0.26)
+
+
+static func _above_head(host: Node3D, along_leg_mm: float, usual: float) -> float:
+	var parts: BikeRunningGear = host._running_gear
+	return host.front_axle.y + along_leg_mm * 0.01 * cos(deg_to_rad(parts.rake_deg)) - host._head.y if parts.ohlins_fork else usual
+
+
 # How far the steering axis lies behind the legs, square to them.
 static func steer_offset(parts: BikeRunningGear, tyre_radius: float) -> float:
 	if parts.fork_trail <= 0.0:
@@ -32,7 +50,7 @@ static func head_position(front: Vector3, parts: BikeRunningGear, tyre_radius: f
 static func leg(host: Node3D, side: float) -> PackedVector3Array:
 	var parts: BikeRunningGear = host._running_gear
 	var bottom: Vector3 = host.front_axle + Vector3(side * (host._front_half + parts.fork_leg_offset()), 0.0, 0.0)
-	var rise: float = host._head.y + TOP_ABOVE_HEAD - bottom.y
+	var rise: float = host._head.y + _above_head(host, FrontR1M.LEG, TOP_ABOVE_HEAD) - bottom.y
 	return PackedVector3Array([bottom, bottom + Vector3(0.0, rise, -rise * tan(deg_to_rad(parts.rake_deg)))])
 
 
@@ -55,6 +73,10 @@ static func steer_point(host: Node3D, above_head: float) -> Vector3:
 
 static func add_leg(host: Node3D, parent: Node3D, side: int, steel: Material, dark: Material) -> void:
 	var parts: BikeRunningGear = host._running_gear
+	if parts.ohlins_fork:
+		FrontR1M.add_leg(host, parent, side, steel)
+		_add_fender_stays(host, parent, side, dark)
+		return
 	var ends := leg(host, side)
 	var bottom := ends[0]
 	var top := ends[1]
@@ -89,9 +111,15 @@ static func add_leg(host: Node3D, parent: Node3D, side: int, steel: Material, da
 	for i in 2:
 		var at := clamp_at - axis * 0.03 + Vector3((i - 0.5) * 0.22, 0.0, 0.0)
 		BikeChassis.add_member(parent, "ForkPinchBolt%d_%d" % [side, i], at - frame.z * 0.17, at + frame.z * 0.20, 0.045, steel)
-	# the mudguard rides with the wheel, so it hangs off the unsprung half of the leg
+	_add_fender_stays(host, parent, side, dark)
+
+
+# The mudguard rides with the wheel, so it hangs off the unsprung half of the leg.
+static func _add_fender_stays(host: Node3D, parent: Node3D, side: int, dark: Material) -> void:
+	var parts: BikeRunningGear = host._running_gear
+	var ends := leg(host, side)
 	var fender_x: float = side * (host._front_half + 0.12)
-	var from := bottom + axis * (FOOT_TOP - 0.32 if parts.fork == BikeRunningGear.Fork.INVERTED else 2.70)
+	var from := ends[0] + leg_basis(ends).y * (FOOT_TOP - 0.32 if parts.fork == BikeRunningGear.Fork.INVERTED else 2.70)
 	for lean: float in [-0.70, 0.10]:
 		var reach: float = host._front_tire_radius + 0.12 - BikeChassis.FENDER_LIP * 0.5 # the middle of its side
 		var to: Vector3 = host.front_axle + Vector3(fender_x, reach * cos(lean), reach * sin(lean))
@@ -100,6 +128,8 @@ static func add_leg(host: Node3D, parent: Node3D, side: int, steel: Material, da
 
 # Along the leg from the axle to the sliding seal. Whichever tube slides, the bare stanchion left is the bike's full travel.
 static func seal_height(parts: BikeRunningGear, tyre_radius: float) -> float:
+	if parts.ohlins_fork:
+		return FrontR1M.SEAL * 0.01
 	if parts.fork == BikeRunningGear.Fork.INVERTED:
 		return FOOT_TOP + parts.fork_travel + 0.10
 	return tyre_radius + BUMP_CLEARANCE - 0.18

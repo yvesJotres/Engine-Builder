@@ -39,6 +39,14 @@ const TYPES := {
 		"spar": [["H+", "H-"], [Vector2(0.88, 0.17), Vector2(0.82, -0.06)], [Vector2(0.74, 0.215), Vector2(0.67, 0.0)],
 			[Vector2(0.58, 0.24), Vector2(0.52, 0.06)], [Vector2(0.38, 0.245), Vector2(0.35, 0.095)], [Vector2(0.19, 0.225), Vector2(0.21, 0.11)]],
 		"arms": [[[Vector2(0.72, 0.07), Vector2(0.84, 0.0)], [Vector2(0.66, -0.06), Vector2(0.76, -0.12)], ["Ma", "Mb"]]]},
+	# Yamaha YZF-R1 / R1M, 2015 on: traced off the bare 2015 R1, scaled by its wheelbase. "mount" is the front engine bolt there,
+	# "foot" how far ahead of the pivot the spar's rear end reaches, in units; "rear" its half width there, off the 2020 R1M's top view
+	"deltabox_r1": {"color": ALU, "thick": 0.32, "rear": 1.45, "mount": Vector2(0.607, -0.167), "foot": 0.20,
+		"spar": [["H+", "H-"], [Vector2(0.936, 0.223), Vector2(0.808, -0.032)], [Vector2(0.786, 0.251), Vector2(0.627, 0.053)],
+			[Vector2(0.617, 0.266), Vector2(0.499, 0.074)], [Vector2(0.432, 0.279), Vector2(0.396, 0.152)], [Vector2(0.300, 0.285), Vector2(0.295, 0.176)],
+			[Vector2(0.176, 0.299), Vector2(0.215, 0.178)], [Vector2(0.092, 0.279), Vector2(0.156, 0.166)]],
+		"arms": [[[Vector2(0.559, 0.087), Vector2(0.815, -0.010)], [Vector2(0.543, -0.007), Vector2(0.742, -0.090)],
+			[Vector2(0.572, -0.090), Vector2(0.669, -0.160)], [Vector2(0.573, -0.180), Vector2(0.621, -0.200)]]]},
 	# Honda CBR250 FOUR: constant-section extruded beams, 75 mm deep in Honda's brochure
 	"beam": {"color": ALU, "thick": 0.30, "depth": 0.75,
 		"line": [Vector2(0.97, 0.0), Vector2(0.84, 0.05), Vector2(0.68, 0.12), Vector2(0.50, 0.175), Vector2(0.34, 0.20)],
@@ -62,6 +70,15 @@ const TYPES := {
 		"tubes": [["H-", Vector2(0.78, -0.03), Vector2(0.54, 0.035), "P"]],
 		"braces": [[Vector2(0.90, 0.10), Vector2(0.82, -0.045)], [Vector2(0.82, -0.045), Vector2(0.70, 0.15)], [Vector2(0.70, 0.15), Vector2(0.60, 0.02)],
 			[Vector2(0.60, 0.02), Vector2(0.48, 0.195)], [Vector2(0.48, 0.195), "P"]],
+		"arms": [[[Vector2(0.70, 0.01), Vector2(0.82, -0.03)], [Vector2(0.64, -0.08), Vector2(0.73, -0.13)], ["Ma", "Mb"]]]},
+	# CBR250RR MC51 only: the press-kit steel tube truss has more triangulation and a longer braced tail than the
+	# generic CBR150R truss. Traced by eye from docs/reference_images/frame/honda_cbr250rr/factbook_p08_img0.jpeg.
+	"truss_cbr250rr": {"color": BLACK, "tube": 0.125, "plate": Vector2(0.30, 0.19), "tail_brace": true,
+		"top": ["H+", Vector2(0.80, 0.16), Vector2(0.62, 0.21), Vector2(0.42, 0.24), "B"],
+		"tubes": [["H-", Vector2(0.80, -0.03), Vector2(0.62, 0.03), "P"]],
+		"braces": [[Vector2(0.90, 0.10), Vector2(0.82, -0.045)], [Vector2(0.82, -0.045), Vector2(0.72, 0.18)], [Vector2(0.72, 0.18), Vector2(0.62, 0.02)],
+			[Vector2(0.62, 0.02), Vector2(0.52, 0.21)], [Vector2(0.52, 0.21), Vector2(0.44, 0.04)], [Vector2(0.44, 0.04), Vector2(0.36, 0.24)],
+			[Vector2(0.36, 0.24), "P"]],
 		"arms": [[[Vector2(0.70, 0.01), Vector2(0.82, -0.03)], [Vector2(0.64, -0.08), Vector2(0.73, -0.13)], ["Ma", "Mb"]]]},
 	# Yamaha RD350 YPVS: the classic twin-loop steel cradle
 	"double_cradle": {"color": BLACK, "cradle": true, "leg": 0.13, "tube": 0.13,
@@ -97,10 +114,13 @@ var _steel: Material
 var _head: Vector3
 var _pivot: Vector3
 var _waist: float
+var _rear: float # half width at the spars' rear end, the waist unless the type narrows behind the cylinders
 var _shoulder: float
 var _airbox: AABB # empty where the airbox is not drawn
 var _seat: Dictionary # Seat.plan(), empty without a tank
 var _twin := false # twin rear shocks
+var _traced := false # the R1M's frame, whose seat and tank bolt on where the photos show it
+var _tail_brace := false # the CBR250RR tail carries a diagonal stay from the lower frame to the seat rail
 var _marks := {} # the named points, on the +X side
 var _shell := PackedVector3Array() # the drawn tank's triangles, empty when there is no tank to touch
 
@@ -108,16 +128,25 @@ var _shell := PackedVector3Array() # the drawn tank's triangles, empty when ther
 # The closed cam-chain tunnels stand out of the engine's side, some where a frame narrows to the pivot. Filled by engine_boxes().
 # Each is [box in the bike's space, bike to part, box in the part]: a tunnel leans with its cylinder, so its upright box is far too big.
 static var _tunnels: Array = []
+static var _crankcase := PackedVector3Array() # its triangles, in bike space
+static var _castings: Array = [] # the cylinder castings, each [part to bike, size]: what a front mount's lug grows from
 
 
 # The engine's parts as boxes in the bike's space, for the frame to hug.
 static func engine_boxes(engine: EngineModel) -> Array[AABB]:
 	var boxes: Array[AABB] = []
 	_tunnels = []
+	_castings = []
+	_crankcase = PackedVector3Array()
+	for node in engine.find_children("Casting", "CSGBox3D", true, false):
+		if str(node.get_parent().name).begins_with("CylinderCover") or str(node.get_parent().name).ends_with("CylinderCasting"):
+			_castings.append([(node as CSGBox3D).global_transform, (node as CSGBox3D).size])
 	for node in engine.find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
 		if part.mesh != null:
 			boxes.append(part.global_transform * part.get_aabb())
+			if part.name == "CrankcaseCover":
+				_crankcase = part.global_transform * part.mesh.get_faces()
 			if str(part.name).begins_with("TimingTunnel"):
 				_tunnels.append([boxes[-1], part.global_transform.affine_inverse(), part.get_aabb()])
 	# a tunnel and the chain gear inside it don't set the frame's width: the frame bends round them locally
@@ -142,6 +171,18 @@ static func _past_tunnels(at: Vector3, radius: float) -> Vector3:
 		if away < RAMP:
 			out = maxf(out, lerpf(outer + radius + 0.08, out, smoothstep(0.0, RAMP, away)))
 	return Vector3(out * side, at.y, at.z)
+
+
+# Where the crankcase's back starts, going forward from `z` at this half width between two heights; INF where it is not that wide.
+static func _case_behind(half: float, low: float, high: float, z: float) -> float:
+	var nearest := INF
+	for i in range(0, _crankcase.size(), 3):
+		for k in 5:
+			for side: int in [-1, 1]:
+				var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3(side * half, lerpf(low, high, k / 4.0), z), Vector3.BACK, _crankcase[i], _crankcase[i + 1], _crankcase[i + 2])
+				if hit != null:
+					nearest = minf(nearest, (hit as Vector3).z)
+	return nearest
 
 
 # The widest of those boxes between two heights that reaches back past `behind_z`; 0 where there is none.
@@ -173,6 +214,8 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 		engine_bounds: AABB, tank_bottom: Vector3, steel: Material) -> Dictionary:
 	_parent = chassis
 	_steel = steel
+	_traced = type.has("mount")
+	_tail_brace = type.get("tail_brace", false)
 	_pivot = pivot
 	_head = BikeForks.steer_point(host, -0.24)
 	var alu: bool = type.color == ALU
@@ -186,11 +229,14 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 	# hug the engine, never wider than the covers' share
 	var covers := maxf(width * 0.8, 1.35)
 	_waist = clampf(above + clear, 1.2, covers) if above > 0.0 else covers
-	var shoulder := lerpf(pivot_half + SHOULDER_OUT, _waist, SHOULDER_SHARE)
+	_rear = minf(type.rear, _waist) if type.has("rear") and host.seat_id == "yamaha_yzf_r1m" else _waist # another engine is wider there
+	var shoulder := lerpf(pivot_half + SHOULDER_OUT, _rear, SHOULDER_SHARE)
 	_shoulder = shoulder
 	var leg_top := LEG_RISE + (0.5 if host._running_gear.rear_suspension == "twin_shock" else 0.0)
 	var front_z: float = engine_bounds.end.z if engine_bounds.has_volume() else pivot.z + 3.2
 	var mount := Vector3(_waist, pivot.y + CASE_RISE + 0.35, front_z - 0.1)
+	if type.has("mount"):
+		mount = _at(type.mount)
 	var heads := Vector3(_waist, tank_bottom.y - 0.75 if tank_bottom.is_finite() else pivot.y + 3.0, pivot.z + 1.7)
 	var in_head := Vector3(HEAD_X, 0, 0)
 	var plate_z: float = pivot.z - (host._running_gear.pivot_plate_setback + 0.1 if host._running_gear.pivot_plate_setback > 0.0 else 0.0)
@@ -200,7 +246,7 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 		"K": Vector3(_narrowed(0.35), pivot.y + RearSuspension.SHOULDER_RISE + 0.2, lerpf(plate_z, pivot.z, 0.3) - 0.2),
 		"L": Vector3(_narrowed(0.75), pivot.y + lerpf(RearSuspension.SHOULDER_RISE, leg_top, 0.45), lerpf(plate_z, pivot.z, 0.45)),
 		"P": Vector3(_narrowed(0.85), pivot.y + lerpf(RearSuspension.SHOULDER_RISE, leg_top, 0.6), pivot.z + 0.25),
-		"B": Vector3(_waist, pivot.y + leg_top, pivot.z),
+		"B": Vector3(_rear, pivot.y + leg_top, pivot.z),
 		"M": mount,
 		"M-": mount + Vector3(0, -0.22, 0.05),
 		"Ma": mount + Vector3(0, 0.05, -0.29), "Mb": mount + Vector3(0, -0.29, 0.05), "Mr": mount + Vector3(0, -0.2, -0.22), "Mf": mount + Vector3(0, -0.2, 0.2),
@@ -209,7 +255,7 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 	for mark: String in ["K", "L", "P", "B"]:
 		var at: Vector3 = _marks[mark]
 		var need := _half_width(host.engine_boxes, at.y - 0.8, at.y + 1.0, at.z + 0.3)
-		_marks[mark].x = clampf(need + clear, at.x, _waist) if need > 0.0 else at.x
+		_marks[mark].x = clampf(need + clear, at.x, maxf(at.x, _rear)) if need > 0.0 else at.x
 	var tube: float = type.get("tube", TUBE)
 	var thick: float = type.get("thick", 0.24)
 	var leg: float = type.get("leg", 0.0)
@@ -227,8 +273,14 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 			_marks.L = _marks.K + Vector3(0, 0.15, -0.2)
 			var foot: Vector3 = _marks.S
 			var ahead := 0.1 if host._running_gear.pivot_plate_setback > 0.0 else 0.5 # a set-back pivot keeps clear of the airbox
-			rows.append([_marks.K + Vector3(0.0, 0.3, -0.45), _marks.K + Vector3(0.0, 0.0, ahead)])
-			rows.append([foot + Vector3(0.0, -0.04, -0.62), foot + Vector3(0.0, -0.04, minf(ahead, 0.35))])
+			ahead = type.get("foot", ahead - 0.25) + 0.25
+			var knee: Vector3 = _marks.K + Vector3(0.0, 0.0, ahead)
+			var toe := foot + Vector3(0.0, -0.04, type.get("foot", minf(ahead, 0.35)))
+			var case_z := _case_behind(foot.x - thick * 0.5, toe.y, knee.y, minf(foot.z, _marks.K.z)) - 0.08
+			knee.z = minf(knee.z, case_z)
+			toe.z = minf(toe.z, case_z)
+			rows.append([_marks.K + Vector3(0.0, 0.3, -0.45), knee])
+			rows.append([foot + Vector3(0.0, -0.04, -0.62), toe])
 			leg_line = rows.map(func(row): return _at(row[0]).lerp(_at(row[1]), 0.5))
 			_plate("FrameSpar%d" % side, rows, thick, side)
 		elif type.has("spar_to_heads"):
@@ -263,8 +315,9 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 			_flat_ends(chassis.get_node("FrameBoss%d_%d" % [i, side]))
 		if type.has("cradle"):
 			_cradle(host, tube, engine_bounds, side)
-		elif mount.is_finite():
+		elif mount.is_finite() and not type.has("mount"): # FrameR1M builds the traced one, once the legs stand
 			_bolt("FrameMountBolt%d" % side, mount + Vector3(0, -0.05, 0), side)
+			_mount_lug(mount + Vector3(0, -0.05, 0), side)
 		if type.has("backbone"):
 			var over := tank_bottom.y - (0.1 if _twin else 0.14) if tank_bottom.is_finite() else pivot.y + 3.6
 			if _airbox.has_volume():
@@ -294,7 +347,7 @@ func _build(host: Node3D, chassis: Node3D, type: Dictionary, color: Color, pivot
 			if tank_bottom.is_finite():
 				_line("ShockStrut%d" % side, [_side(end, side), _side(Seat.under(_seat, 0.7, Seat.bottom(_seat, 0.7) + 0.02, 0.42), side)], 0.08)
 		mount_z = eye.z
-	return {"shoulder": shoulder, "foot_front": plate_z - pivot.z + 0.1, "paint": _paint, "half": shock_at.x,
+	return {"shoulder": shoulder, "foot_front": type.get("foot", plate_z - pivot.z + 0.1), "paint": _paint, "half": shock_at.x,
 		"z": func(y: float) -> float: return minf(_at_height(leg_line, y).z, mount_z)}
 
 
@@ -315,12 +368,13 @@ func _at(point) -> Vector3:
 	var up := Vector3(0.0, along.z, -along.y)
 	var at: Vector3 = _pivot + along * point.x + up * point.y
 	at.x = lerpf(HEAD_X, _waist, smoothstep(-0.12, 0.32, 1.0 - point.x) if point.x < 0.97 else 0.0)
+	at.x = minf(at.x, lerpf(_rear, _waist, smoothstep(0.1, 0.42, point.x)))
 	return at
 
 
 # A half width between the pivot shoulder's (0) and the engine's (1): the rear legs curve in over these.
 func _narrowed(share: float) -> float:
-	return lerpf(_shoulder, _waist, share)
+	return lerpf(_shoulder, _rear, share)
 
 
 static func _side(at: Vector3, side: int) -> Vector3:
@@ -450,6 +504,20 @@ func _bolt(part: String, at: Vector3, side: int) -> void:
 	BikeChassis.add_member(_parent, part, centre - out * 0.1, centre + out * 0.22, 0.09, _steel) # short inside: the engine is close
 
 
+# The lug between that bolt and the outer cylinder's casting: in ahead of the cam tunnel, then back to the block. ESTIMATE
+func _mount_lug(at: Vector3, side: int) -> void:
+	var bolt := _past_tunnels(_side(at, side), 0.15)
+	var end := Vector3.INF
+	for casting in _castings:
+		var place: Transform3D = casting[0]
+		var half: Vector3 = casting[1] * 0.5 - Vector3.ONE * 0.01 # stops at the wall, clear of what is inside
+		var near := place * (place.affine_inverse() * bolt).clamp(-half, half)
+		if near.distance_to(bolt) < end.distance_to(bolt):
+			end = near
+	if end.is_finite():
+		_line("FrameMountLug%d" % side, [bolt, Vector3(end.x, bolt.y, bolt.z), end], 0.07)
+
+
 # Rails under the tank, hung from the main frame, and the seat subframe.
 # The rubber block the tank sits on: from a mount's end straight up to the shell. Nothing where the end already meets it.
 func _cushion(end: Vector3, side: int) -> void:
@@ -470,6 +538,9 @@ func _carry_tank_and_seat(top: Array, tank_bottom: Vector3, side: int) -> void:
 	for dz: float in [-0.8, 0.8]:
 		var rail := Vector3(0.6, y + 0.04, tank_bottom.z + dz)
 		var near := _on_line(top, rail.z)
+		if _traced and dz < 0.0:
+			near = FrameR1M.add_tab(_parent, "Tank", "FrameSpar", _pivot, FrameR1M.TANK, side, _steel, _paint, Materials.tyre())
+			near.x = absf(near.x)
 		ends.append(rail)
 		if dz < 0.0 and box.has_volume(): # up beside the airbox and in over its lid to the tank's flank, past the ECU
 			if near.y > box.end.y and near.x < box.end.x: # a spine already over the lid: straight out to the tank's flank
@@ -495,11 +566,19 @@ func _carry_tank_and_seat(top: Array, tank_bottom: Vector3, side: int) -> void:
 	var crown: Vector3 = _marks.B
 	var on_heads: bool = top[-1] == _marks.Hr # no spar reaches the rear leg: the seat hangs off the cylinder heads and the leg
 	var from: Vector3 = _marks.Hs if on_heads else crown
+	var stay: Vector3 = crown if on_heads else _marks.L
+	if _traced:
+		var bolts := FrameR1M.SEAT.map(func(p: Vector2) -> Vector3: return FrameR1M.add_tab(_parent, "Seat%d" % FrameR1M.SEAT.find(p), "FrameSpar", _pivot, p, side, _steel, _paint).abs())
+		from = Vector3(bolts[0].x, bolts[0].y, FrameR1M.at(_pivot, 0.0, FrameR1M.SEAT[0]).z)
+		stay = Vector3(bolts[1].x, bolts[1].y, FrameR1M.at(_pivot, 0.0, FrameR1M.SEAT[1]).z)
 	# back past the engine and its airbox before closing in under the seat
 	var knee := Vector3(from.x, lerpf(from.y, tail.y, 0.6), _pivot.z - 0.45)
-	_line("SeatRail%d" % side, [_side(from, side), _side(knee, side), _side(Vector3(rider.x, rider.y, minf(rider.z, knee.z - 0.5)), side), _side(tail, side)], 0.09)
+	var upper := Vector3(rider.x, rider.y, minf(rider.z, knee.z - 0.5))
+	_line("SeatRail%d" % side, [_side(from, side), _side(knee, side), _side(upper, side), _side(tail, side)], 0.09)
 	if not _twin: # twin shocks have their own rail and strut
-		_line("Subframe%d" % side, [_side(crown if on_heads else _marks.L, side), _side(tail + Vector3(0.02, -0.02, 0.35), side)], 0.08)
+		_line("Subframe%d" % side, [_side(stay, side), _side(tail + Vector3(0.02, -0.02, 0.35), side)], 0.08)
+		if _tail_brace:
+			_line("SubframeBrace%d" % side, [_side(stay, side), _side(upper, side)], 0.075)
 
 
 # The point of a top-to-bottom line at this height.

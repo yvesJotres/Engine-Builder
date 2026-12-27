@@ -380,6 +380,12 @@ func _on_button() -> void:
 		_root.visible = false
 
 
+# The pad's R3 on an open dyno: stop a running pull, or close the finished screen. main.gd routes it here while this
+# screen is up, so a controller-only player is not stuck behind a mouse-only Stop/Close button.
+func main_action() -> void:
+	_on_button()
+
+
 func _fill(r: Dictionary, wheel := false) -> void:
 	var gears: Array = r.gears
 	var has_curve: bool = not r.curve.is_empty()

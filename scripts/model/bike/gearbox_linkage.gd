@@ -12,6 +12,7 @@ const PEDAL_ARM_INSET := 0.1 # pedal arm, inboard of the pedal pivot's centre
 const SPINDLE_RADIUS := 0.022
 const SPINDLE_DROP := 0.51 # spindle axis below the gear shafts
 const SPINDLE_BACK := 0.14 # spindle axis behind the drum axis
+const STACK_SPINDLE := Vector2(1.30, -0.10) # (up, forward) of the output shaft on a stacked gearbox, from the same cutaways as the drum
 # The star cam's outline, proportions taken from the owner's reference photos (not measured parts): six rounded
 # lobes, a valley per gear, and a narrow neutral notch cut into the tip between 1st and 2nd.
 const STAR_TIP := 0.092
@@ -46,8 +47,11 @@ static func spindle_drop(drive_sweep: float) -> float:
 	return maxf(SPINDLE_DROP, drive_sweep + SPINDLE_RADIUS + 0.005)
 
 
-static func spindle_yz(main_y: float, main_z: float, counter_z: float, drive_sweep := 0.0) -> Vector2:
-	return Vector2(main_y - spindle_drop(drive_sweep), (main_z + counter_z) * 0.5 - SPINDLE_BACK)
+# Shaft places are (y, z).
+static func spindle_yz(main: Vector2, counter: Vector2, drive_sweep := 0.0) -> Vector2:
+	if not is_equal_approx(main.x, counter.x):
+		return counter + STACK_SPINDLE
+	return Vector2(main.x - spindle_drop(drive_sweep), (main.y + counter.y) * 0.5 - SPINDLE_BACK)
 
 
 # x_min, x_max: the end walls' inner faces; wall: their thickness.
@@ -58,7 +62,7 @@ func build(parent: Node3D, selector: Selector, main: Vector3, counter: Vector3, 
 	_steel = steel
 	var drum: Node3D = selector.drum
 	_drum_yz = Vector2(drum.position.y, drum.position.z)
-	_spindle_yz = spindle_yz(main.y, main.z, counter.z, drive_sweep)
+	_spindle_yz = spindle_yz(Vector2(main.y, main.z), Vector2(counter.y, counter.z), drive_sweep)
 	var outer := x_max + wall
 	# from the wall out: stopper arm, then the claw among the pins, then the star on their far ends
 	var star_x := outer + 0.030

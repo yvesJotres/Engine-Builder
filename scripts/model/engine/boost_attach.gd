@@ -183,7 +183,8 @@ static func _f1_turbo_position(m: Node3D, crank: Vector3, flow: Vector3) -> Vect
 
 # The compressed-air side: a pipe from each compressor outlet to the intercooler (only when the spec has one), from there into the plenums
 # over the intake mouths, and so through the drawn throttles to the ports; without a cooler the outlet pipes run straight to the plenums. Each
-# leaves the compressor upward, the way its outlet points. The cooler's place is a guess, above the engine.
+# leaves the compressor upward, the way its outlet points. Without an intercooler_placement override the cooler's place is a guess,
+# above the engine; the override can give a real position, size, rotation and charge-pipe waypoints.
 # shortcut: a plenum is a plain pipe over a row of mouths, not the maker's manifold; model that when its drawings are sourced.
 static func build_charge_loop(m: Node3D) -> void:
 	var old := m.get_node_or_null("ChargeLoop")
@@ -197,27 +198,100 @@ static func build_charge_loop(m: Node3D) -> void:
 	var pipe_mat := BoostHardware._material(Color(0.6, 0.62, 0.66), 0.8, 0.35)
 	var feeds := _plenums(m, loop, pipe_mat) # the -X end of each
 	var turbos: int = m.boost_model.get_child_count()
+	var placement: Dictionary = m._spec.intercooler_placement
+	var origin := _placement_origin(m)
 	if m._spec.intercooler_effectiveness > 0.0:
-		var cooler := BoostHardware.make_intercooler(3.0, 1.3, 0.6)
-		var throttle: Vector3 = m._throttle_local
-		var top := throttle.y + 1.8
-		for feed in feeds:
-			top = maxf(top, feed.y + 1.3) # clear of the plenums
-		cooler.position = Vector3(throttle.x, top, throttle.z + 1.4)
+		var size := Vector3(3.0, 1.3, 0.6)
+		var size_mm := _placement_vec(placement, "size_mm")
+		if size_mm != Vector3.INF:
+			size = size_mm * MM
+		var cooler := BoostHardware.make_intercooler(size.x, size.y, size.z)
+		var position_mm := _placement_vec(placement, "position_mm")
+		cooler.position = origin + position_mm * MM if position_mm != Vector3.INF else _generic_cooler_position(m, feeds)
+		var rotation := _placement_vec(placement, "rotation_deg")
+		if rotation != Vector3.INF:
+			cooler.rotation_degrees = rotation
 		loop.add_child(cooler)
-		var from: Vector3 = cooler.position + (cooler.get_meta("outlet") as Vector3)
-		for i in feeds.size():
-			charge_pipe(loop, "CoolerToPlenum%d" % i, PackedVector3Array([from, Vector3(feeds[i].x - 0.5, feeds[i].y, lerpf(from.z, feeds[i].z, 0.7)), feeds[i]]), 0.2, pipe_mat)
-		var inlet: Vector3 = cooler.position + (cooler.get_meta("inlet") as Vector3)
-		for k in turbos:
-			_outlet_pipe(loop, "ToCooler%d" % k, m.boost_model.get_child(k) as Node3D, inlet, pipe_mat)
+		var inlet: Vector3 = cooler.transform * (cooler.get_meta("inlet") as Vector3)
+		var outlet: Vector3 = cooler.transform * (cooler.get_meta("outlet") as Vector3)
+		var route_out := _placement_route(placement, "outlet_route_mm", origin)
+		if not route_out.is_empty() and feeds.size() == 1:
+			var points := PackedVector3Array([outlet])
+			points.append_array(route_out)
+			points.append(feeds[0])
+			charge_pipe(loop, "CoolerToPlenum0", points, 0.2, pipe_mat)
+		else:
+			for i in feeds.size():
+				charge_pipe(loop, "CoolerToPlenum%d" % i, PackedVector3Array([outlet, Vector3(feeds[i].x - 0.5, feeds[i].y, lerpf(outlet.z, feeds[i].z, 0.7)), feeds[i]]), 0.2, pipe_mat)
+		var route_in := _placement_route(placement, "inlet_route_mm", origin)
+		if not route_in.is_empty() and turbos == 1:
+			var points := PackedVector3Array([_turbo_outlet(m.boost_model.get_child(0) as Node3D)])
+			points.append_array(route_in)
+			points.append(inlet)
+			charge_pipe(loop, "ToCooler0", points, 0.2, pipe_mat)
+		else:
+			for k in turbos:
+				_outlet_pipe(loop, "ToCooler%d" % k, m.boost_model.get_child(k) as Node3D, inlet, pipe_mat)
 	else:
 		for k in maxi(turbos, feeds.size()):
 			_outlet_pipe(loop, "ToPlenum%d" % k, m.boost_model.get_child(k % turbos) as Node3D, feeds[k % feeds.size()], pipe_mat)
 
 
+# The crank's position in the engine model's own space. Placement positions and route waypoints are given from the crank, the same
+# reference the exhaust anchors use, so a preset does not depend on the model's build origin.
+static func _placement_origin(m: Node3D) -> Vector3:
+	return m._crank_node.position if m._crank_node != null else Vector3.ZERO
+
+
+static func _generic_cooler_position(m: Node3D, feeds: Array[Vector3]) -> Vector3:
+	var throttle: Vector3 = m._throttle_local
+	var top := throttle.y + 1.8
+	for feed in feeds:
+		top = maxf(top, feed.y + 1.3) # clear of the plenums
+	return Vector3(throttle.x, top, throttle.z + 1.4)
+
+
+# One [x, y, z] entry from a visual placement dictionary, or Vector3.INF when it is absent or malformed. The value is returned as
+# written: the caller multiplies lengths by MM and keeps rotation in degrees.
+static func _placement_vec(placement: Dictionary, key: String) -> Vector3:
+	if not placement.has(key):
+		return Vector3.INF
+	var value: Variant = placement[key]
+	if not (value is Array) or (value as Array).size() != 3:
+		return Vector3.INF
+	var a: Array = value
+	for v in a:
+		if not (v is float or v is int):
+			return Vector3.INF
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+
+# Waypoints for a charge-pipe route, in scene units in the engine model's space. An empty result (or malformed data) keeps the
+# generic elbow.
+static func _placement_route(placement: Dictionary, key: String, origin: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if not placement.has(key):
+		return out
+	var value: Variant = placement[key]
+	if not (value is Array):
+		return out
+	for item in value:
+		if not (item is Array) or (item as Array).size() != 3:
+			return PackedVector3Array()
+		var a: Array = item
+		for v in a:
+			if not (v is float or v is int):
+				return PackedVector3Array()
+		out.append(origin + Vector3(float(a[0]), float(a[1]), float(a[2])) * MM)
+	return out
+
+
+static func _turbo_outlet(turbo: Node3D) -> Vector3:
+	return turbo.transform * (turbo.get_meta("compressor_outlet") as Vector3)
+
+
 static func _outlet_pipe(loop: Node3D, pipe_name: String, turbo: Node3D, to: Vector3, mat: Material) -> void:
-	var outlet: Vector3 = turbo.transform * (turbo.get_meta("compressor_outlet") as Vector3)
+	var outlet := _turbo_outlet(turbo)
 	charge_pipe(loop, pipe_name, PackedVector3Array([outlet, Vector3(outlet.x, lerpf(outlet.y, to.y, 0.7), outlet.z), to]), 0.2, mat)
 
 
@@ -266,9 +340,10 @@ static func charge_pipe(parent: Node3D, pipe_name: String, points: PackedVector3
 		side = (Quaternion(dir, next) * side).normalized() # carried along the path, so the tube does not twist
 		dir = next
 		rings.append(Basis(side, dir, side.cross(dir)))
-	BoostHardware._mesh_node(pipe_name, BoostHardware._grid(path.size() - 1, 20, func(i: int, j: int) -> Vector3:
+	var node := BoostHardware._mesh_node(pipe_name, BoostHardware._grid(path.size() - 1, 20, func(i: int, j: int) -> Vector3:
 		var a := TAU * float(j) / 20.0
 		return path[i] + rings[i] * Vector3(cos(a), 0.0, sin(a)) * radius), mat, parent)
+	node.set_meta("path", path)
 
 
 # Turns a turbo's drawn wheels with shaft_rpm, capped (DRAWN_RPM_CAP).

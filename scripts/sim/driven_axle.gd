@@ -89,7 +89,7 @@ func advance(dt: float, speed: float, axle_torque: float) -> float:
 		stuck = [false, false]
 		force_each = [_tyre_force(s, grip[0] * load_n[0]), _tyre_force(s, grip[1] * load_n[1])]
 		var f: float = force_each[0] + force_each[1]
-		var w: float = maxf(omega[0] + (axle_torque - f * r) / (2.0 * inertia_kgm2) * dt, 0.0)
+		var w: float = maxf(omega[0] + (axle_torque - f * r) / (2.0 * inertia_kgm2) * dt / _stiffness(dt, speed, omega[0], grip[0] * load_n[0] + grip[1] * load_n[1], 2.0 * inertia_kgm2), 0.0)
 		omega = [w, w]
 		return f
 	for i in 2:
@@ -105,10 +105,21 @@ func advance(dt: float, speed: float, axle_torque: float) -> float:
 		else:
 			stuck[i] = false
 			var f: float = _tyre_force(s, grip[i] * load_n[i])
-			omega[i] = maxf(omega[i] + (t - f * r) / inertia_kgm2 * dt, 0.0)
+			omega[i] = maxf(omega[i] + (t - f * r) / inertia_kgm2 * dt / _stiffness(dt, speed, omega[i], grip[i] * load_n[i], inertia_kgm2), 0.0)
 			force_each[i] = f
 			force += f
 	return force
+
+
+# At a crawl the tyre is far stiffer than a physics step can follow (its slip is taken against almost no speed), and the
+# wheel then jumped between spinning and locked every step. This is how many times over the step is, 1 when it is
+# stable: dividing the change by it keeps the same balance point and takes the wheel there without overshooting.
+func _stiffness(dt: float, speed: float, wheel_omega: float, effective_load: float, inertia: float) -> float:
+	if not Wheel.pacejka_enabled():
+		return 1.0 # the legacy curve stays bit-identical to its captured trace
+	var ref := maxf(maxf(wheel_omega * radius_m, speed), 0.5)
+	var slope: float = float(_tyre.pacejka_coeffs.PKX1) * effective_load # N per unit slip, the curve's steepest
+	return maxf(dt * slope * radius_m * radius_m / (ref * maxf(inertia, 1e-6)), 1.0)
 
 
 # Longitudinal tyre force from one side, N, signed in slip. Flag OFF: the legacy arithmetic verbatim,

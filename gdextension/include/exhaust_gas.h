@@ -53,6 +53,10 @@ public:
     static constexpr double CORE_OPEN = 0.257;
     static constexpr double CORE_HOLE_M = 0.00249;
     static constexpr double CORE_WALL_M = 0.0009;
+    // Conductivity of glass fibre wrap, W/(m K): 0.057 at 150 C and 0.081 at 250 C (GLT Radial Wrap data sheet); ORNL/TM-2003/98 finds over 0.100 at 400 C.
+    static constexpr double PACK_K = 0.057;
+    static constexpr double PACK_K_AT = 423.15;
+    static constexpr double PACK_K_PER_K = 2.4e-4;
     static constexpr int RINGS = 3;
     static constexpr double CFL = 0.9;
     static constexpr double END_CORRECTION = 0.6133; // radii, unflanged open pipe
@@ -134,7 +138,8 @@ private:
     // Glass fibre between a perforated core and its case: rings of gas round each core cell, small pressure changes only.
     struct Packing {
         int first = 0, cells = 0;
-        double dx = 0.0, core_r = 0.0, ring = 0.0, temp = 300.0; // m, m, m, K
+        double dx = 0.0, core_r = 0.0, ring = 0.0; // m
+        double temp[RINGS] = { T0, T0, T0 };     // K, in the middle of each ring
         std::vector<double> p, in, along; // pressure above the outside air, and flow speed inward from the next ring out and towards the outlet
     };
     std::vector<Packing> _packs;
@@ -153,6 +158,7 @@ private:
     void _clamp_cell(int cell);
     void _burn(double dt);
     void _packing(double dt);
+    double _through_packing(const Packing &pack, double tw, double *case_k = nullptr) const;
     void _wall_heat(double dt);
     double _pressure(int cell) const;
     double _velocity(int cell) const;

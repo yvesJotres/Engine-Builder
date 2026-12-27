@@ -24,20 +24,37 @@ extends Resource
 @export var fork_travel_mm := 0.0
 @export var rake_deg := 0.0 # from vertical
 @export var trail_mm := 0.0
+# Fitment, model only: moves and turns parts away from where the builder puts them. 0 everywhere leaves a bike as built.
+# Gearbox shafts measured from the crank, model only: back and up. 0 leaves them side by side behind the crank, at its height.
+@export var mainshaft_back_mm := 0.0
+@export var mainshaft_rise_mm := 0.0
+@export var output_shaft_back_mm := 0.0
+@export var output_shaft_rise_mm := 0.0
+@export var engine_rise_mm := 0.0 # the whole engine and gearbox, up
+@export var pivot_rise_mm := 0.0 # the swingarm pivot, up from its place on the gearbox
+@export var pivot_back_mm := 0.0 # and back
+@export var tank_back_mm := 0.0 # the tank, back from its place over the engine
+@export var frame_leg_tilt_deg := 0.0 # an outboard frame leg about the pivot; positive leans its top back
 @export var front_brake_model := "twin_330"
+@export var front_master_model := "generic" # visual option: generic or cbr250rr_axial
 @export var rear_brake_model := "standard_220"
 @export var wheel_model := "five_spoke"
+@export var tyre_model := "sport_v" # the tread drawn on both tyres
 @export var final_drive_chain_links := 102 # Visual chain length in links.
 @export var final_drive_chain_size := 520 # 428, 520, 525 or 530
 @export var front_sprocket_teeth := 0 # 0: estimated from final_drive; else used with rear_sprocket_teeth
 @export var block_model := "separate_jackets"
 @export var cylinder_pitch_factor := CYLINDER_PITCH_FACTOR
+@export var crank_ends_mm := SHAFT_LENGTH * 1000.0 # drawn crank beyond the outer cylinder centres, both ends together
+@export var cam_drive_side := "left" # the end of the engine that carries the cam chain
 @export var casting_profile := "standard"
 @export var rod_model := "auto" # visual option: auto | split_shell | pressed_roller
 @export var throttle_link_model := "pull_cable"
 @export var clutch_link_model := "clutch_cable"
 @export var clutch_release_model := "cover_pull" # drawing only: how the cable moves the pressure plate, see clutch_release.gd; "automatic" has no hand lever
 @export var clutch_spring_count := 6 # drawing only
+@export var clutch_bearing_mm: Array = [] # drawing only: basket needle bearing bore, outside diameter, width; empty: not sourced
+@export var clutch_washer_mm: Array = [] # drawing only: thrust washer in front of the hub, bore, outside diameter, thickness
 @export var chain_side := "left" # visual option: RIDER's side the chain, the swingarm and (single-sided) the rear brake sit on. "left" is world +X (the bike faces +Z) and is what the model has always drawn; "right" mirrors the plane. The engine's own crank stubs do not move.
 @export var cam_drive_style := "chain" # visual option for four-stroke engines
 @export var desmo_play_mm := 0.0 # sound only: total play between a desmo valve's two rockers; 0 means spring valves
@@ -100,6 +117,11 @@ extends Resource
 # boost pressure rise the cooler loses (a simplification: the real drop grows with the flow squared). Both are per-car data or labelled estimates.
 @export var intercooler_effectiveness := 0.0
 @export var intercooler_pressure_drop := 0.0
+# Visual only: where the intercooler is drawn. Empty keeps the generic position above the engine. Keys are
+# position_mm [x, y, z] and size_mm [length, height, depth] in engine-local millimetres (origin at the crank), rotation_deg
+# [x, y, z] in the Node3D convention, and optional inlet_route_mm / outlet_route_mm lists of engine-local waypoints.
+# A route is used only when the engine has one drawn turbo (inlet) or one intake plenum (outlet); otherwise the generic pipe runs.
+@export var intercooler_placement: Dictionary = {}
 @export var intake_area_scale := 1.0
 @export var throttle_bore_mm := 30.0 # fallback estimate; override only with a source
 @export var throttle_count := 1 # physical butterfly count feeding the lumped manifold
@@ -121,6 +143,7 @@ extends Resource
 @export var header := "4-2-1" # stock | 4-1 | 4-2-1
 @export var header_primary_mm := 0.0 # primary pipe diameter. 0 uses the generic 32 mm tube; per-bike values are sourced or similar-bike estimates
 @export var muffler_style := "stock" # ExhaustLayout.CANS: stock | sport | short | chambered | straight | megaphone | none; approximate dimensions, four-stroke only
+@export var silencer_core := "" # inside of the stock silencer: "" one packed core or empty box | three_chamber (MT-07) | two_chamber (Panigale V4 box); docs/exhaust_references.md
 @export var exhaust_route := "side" # side | underbody
 @export var exhaust_outlets := "by_count" # by_count (two for a six) | single | twin (inline bikes): ExhaustLayout.twin_outlets
 @export var collector_mm := 0.0 # collector and mid-pipe diameter, 0: scaled from the primary

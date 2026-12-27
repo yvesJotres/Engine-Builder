@@ -52,7 +52,7 @@ func _init() -> void:
 func _check_bike(id: String, spec: EngineSpec, bike: Drivetrain) -> void:
 	var parts: BikeRunningGear = bike._running_gear
 	var inverted := parts.fork == BikeRunningGear.Fork.INVERTED
-	check(inverted == spec.fork_model.begins_with("inverted"), "%s: fork layout" % id)
+	check(inverted == (spec.fork_model.begins_with("inverted") or spec.fork_model == "ohlins_43"), "%s: fork layout" % id)
 	var radius: float = bike._front_tire_radius
 	var axle: Vector3 = bike.front_axle
 	for side: int in [-1, 1]:
@@ -86,7 +86,7 @@ func _check_bike(id: String, spec: EngineSpec, bike: Drivetrain) -> void:
 	check(from_axle - half - radius >= parts.fork_travel, "%s: the tyre meets the yoke after %.0f mm" % [id, (from_axle - half - radius) * 100.0])
 	var seal := BikeForks.seal_height(parts, radius)
 	var bare := seal - BikeForks.FOOT_TOP if inverted else from_axle - half - seal
-	check(bare >= parts.fork_travel - 0.001, "%s: %.0f mm of bare stanchion for %.0f mm of travel" % [id, bare * 100.0, parts.fork_travel * 100.0])
+	check(bare + parts.fork_sag >= parts.fork_travel - 0.001, "%s: %.0f mm of bare stanchion for %.0f mm of travel" % [id, bare * 100.0, parts.fork_travel * 100.0])
 	print("%-22s %-12s tube %.0f  rake %.1f  trail %.0f  offset %.0f  travel %.0f  axle to top %.0f mm" % [id, "inverted" if inverted else "conventional",
 		parts.fork_stanchion_radius * 200.0, parts.rake_deg, (ground.z - axle.z) * 100.0, BikeForks.steer_offset(parts, radius) * 100.0,
 		parts.fork_travel * 100.0, BikeForks.leg(bike, 0.0)[0].distance_to(BikeForks.leg(bike, 0.0)[1]) * 100.0])

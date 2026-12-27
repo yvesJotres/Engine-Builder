@@ -7,6 +7,12 @@ extends Node3D
 # measurement was found (docs/frame_references.md).
 const BASE_SIZE := Vector3(2.8, 2.15, 5.3)
 
+# The 2015 YZF-R1M's tank and airbox cover as one shell, rear to front: mm ahead of the swingarm pivot, half width, top and bottom
+# above the pivot. Outline off the 2020 R1M's top view, heights off the 2015 R1M's left side (docs/frame_references.md).
+const R1M := [[-106, 90, 412, 372], [-77, 110, 429, 371], [-27, 118, 484, 380], [33, 137, 535, 388], [93, 166, 560, 384], [153, 198, 562, 376],
+	[213, 218, 556, 366], [263, 227, 547, 370], [333, 207, 535, 403], [398, 188, 522, 433], [453, 130, 510, 451], [479, 55, 474, 455]]
+const R1M_CAP := [203, 57] # ahead of the pivot, radius
+
 var size := BASE_SIZE * pow(FuelTank.TANK_LITRES / 12.0, 1.0 / 3.0)
 
 var _level: MeshInstance3D
@@ -45,6 +51,7 @@ func _ready() -> void:
 	cap.name = "FillerCap"
 	for i in 6:
 		var bolt := MeshInstance3D.new()
+		bolt.name = "CapBolt%d" % i
 		var bolt_mesh := CylinderMesh.new()
 		bolt_mesh.top_radius = 0.018
 		bolt_mesh.bottom_radius = 0.018
@@ -154,11 +161,9 @@ func _loft(rings: Array[PackedVector3Array]) -> ArrayMesh:
 # read off photos and the OEM Fuel Tank diagram (docs/fuel_system_references.md), not measured.
 func fit_zx25r(keep_out: AABB) -> void:
 	var shell := get_node("TankShell") as MeshInstance3D
-	var cap := get_node("FillerCap") as Node3D
 	var outlet := get_node("TankOutlet") as Node3D
 	if is_instance_valid(_pump):
 		_pump.free()
-	var was := cap.position.y
 	_underside = []
 	var cap_y := size.y * 0.42
 	if keep_out.size == Vector3.ZERO:
@@ -209,10 +214,48 @@ func fit_zx25r(keep_out: AABB) -> void:
 		outlet.position = _pump.position + Vector3(0, 0.3, 0) # unused here: parked inside the tank
 		_bottom = _underside[6][1] + 0.05 # the gauge stays above the raised floor
 	_gauge.scale.y = _gauge_scale
-	_gauge.position = Vector3(_gauge_x, _bottom + size.y * 0.15 * _gauge_scale, _gauge.position.z)
-	for child in get_children():
-		if child is MeshInstance3D and child != shell and absf(child.position.y - was) < 0.05:
-			child.position.y += cap_y - was
+	_gauge.position = Vector3(_gauge_x, _bottom + size.y * 0.15 * _gauge_scale, -size.z * 0.2)
+	_move_cap(Vector3(0, cap_y, size.z * 0.06), 1.0, 0.0)
+
+
+# The filler cap with its bolts.
+func _move_cap(to: Vector3, across: float, tilt: float) -> void:
+	var turn := Basis(Vector3.RIGHT, tilt)
+	for i in 6:
+		var bolt := get_node("CapBolt%d" % i) as Node3D
+		var a := TAU * i / 6.0
+		bolt.transform = Transform3D(turn, to + turn * Vector3(cos(a) * size.x * 0.12, 0.032, sin(a) * size.x * 0.12))
+	(get_node("FillerCap") as Node3D).transform = Transform3D(turn * Basis.from_scale(Vector3(across, 1.0, across)), to)
+
+
+# The R1M's traced shell. pivot: the swingarm pivot in the tank's parent space. Call after fit_zx25r().
+func fit_r1m(pivot: Vector3) -> void:
+	var from := (pivot - position) / _size_factor
+	var mm := Units.MM_TO_SCENE / _size_factor
+	var rings: Array[PackedVector3Array] = []
+	_underside = []
+	for i in R1M.size() - 1:
+		for j in 3 if i < R1M.size() - 2 else 4:
+			var s: Array = []
+			for c in 4:
+				s.append(cubic_interpolate(R1M[i][c], R1M[i + 1][c], R1M[maxi(i - 1, 0)][c], R1M[mini(i + 2, R1M.size() - 1)][c], j / 3.0) * mm)
+			var ring := PackedVector3Array()
+			var waist := lerpf(s[3], s[2], 0.4) # widest below the middle: the knees grip under a rounded shoulder
+			for vertex in 32:
+				var a := TAU * vertex / 32.0
+				var up := sin(a)
+				ring.append(from + Vector3(signf(cos(a)) * pow(absf(cos(a)), 0.75) * s[1],
+					waist + (pow(up, 0.85) * (s[2] - waist) if up > 0.0 else -pow(-up, 0.6) * (waist - s[3])), s[0]))
+			rings.append(ring)
+			_underside.append([from.z + s[0], from.y + s[3]])
+	(get_node("TankShell") as MeshInstance3D).mesh = _loft(rings)
+	_move_cap(Vector3(0, from.y + 557.0 * mm, from.z + R1M_CAP[0] * mm), R1M_CAP[1] * mm / (size.x * 0.16), atan(0.136)) # the slope of R1M's top there
+	if is_instance_valid(_pump):
+		_pump.position = Vector3(0, _underside[15][1], _underside[15][0])
+	# the sight gauge stands on the right flank
+	_gauge_x = -R1M[4][1] * mm
+	_bottom = from.y + 420.0 * mm
+	_gauge.position = Vector3(_gauge_x, _bottom + size.y * 0.15 * _gauge_scale, from.z + R1M[4][0] * mm)
 
 
 # The pump module's flange bolted into the floor at the rear, with the hose nipple under it.
@@ -255,8 +298,8 @@ func set_capacity(litres: float) -> void:
 	scale = Vector3.ONE * _size_factor
 
 
-func place(bottom_y: float, centre_z: float) -> void:
-	position = Vector3(0.0, bottom_y + size.y * 0.46 * _size_factor, minf(centre_z, 0.0)) # never ahead of the crank: the steering head is there
+func place(bottom_y: float, centre_z: float, back_mm := 0.0) -> void:
+	position = Vector3(0.0, bottom_y + size.y * 0.46 * _size_factor, minf(centre_z, 0.0) - back_mm * Units.MM_TO_SCENE) # never ahead of the crank: the steering head is there
 
 
 func outlet_position() -> Vector3:
@@ -267,7 +310,7 @@ func outlet_position() -> Vector3:
 func update(fraction: float, colour: Color) -> void:
 	var h := maxf(clampf(fraction, 0.0, 1.0), 0.001) * size.y * 0.3 * _gauge_scale
 	_level_mesh.height = h
-	_level.position = Vector3(_gauge_x - 0.025, _bottom + h * 0.5, -size.z * 0.2)
+	_level.position = Vector3(_gauge_x - 0.025, _bottom + h * 0.5, _gauge.position.z)
 	_level_material.albedo_color = Color(0.45, 0.38, 0.22).lerp(colour, 0.15)
 
 

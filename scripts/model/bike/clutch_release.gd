@@ -110,8 +110,9 @@ func _build_in_cover(out: float, rod_u: float, cover: Dictionary, casting: Mater
 		_arm.position = Vector3(out * shaft_u, 0, -throw - ROD_RADIUS * 0.6)
 	else:
 		_arm.position = Vector3(out * shaft_u, 0, throw if kind == "cover_push" else -throw)
-	member(self, "ClutchReleaseHousing", _arm.position + Vector3(0, -0.15, 0), _arm.position + Vector3(0, COVER_TOP, 0), 0.090, casting, 0.105)
-	_lever_shaft(COVER_TOP, steel)
+	var top := maxf(COVER_TOP, _wall_top(cover.wall, 0.0) + 0.04) # a bigger cover carries its arm higher
+	member(self, "ClutchReleaseHousing", _arm.position + Vector3(0, -0.15, 0), _arm.position + Vector3(0, top, 0), 0.090, casting, 0.105)
+	_lever_shaft(top, steel)
 
 	if kind == "cover_rack":
 		var pitch := TAU * throw / PINION_TEETH
@@ -142,7 +143,7 @@ func _build_in_cover(out: float, rod_u: float, cover: Dictionary, casting: Mater
 		member(rod, "LifterPin", Vector3(out * (rod_u - 0.03), 0, 0), Vector3(out * end_u, 0, 0), ROD_RADIUS, steel)
 		member(rod, "LifterPinFlange", Vector3(out * rod_u, 0, 0), Vector3(out * (rod_u + 0.012), 0, 0), 0.06, steel)
 
-	_eye = _arm.position + _arm_dir * _length + Vector3(0, COVER_TOP + 0.065, STAY)
+	_eye = _arm.position + _arm_dir * _length + Vector3(0, top + 0.065, STAY)
 	var lugs: Array[Vector3] = []
 	for dz in [-0.22, 0.12]:
 		lugs.append(Vector3(_eye.x, _wall_top(cover.wall, _eye.z + dz) - 0.01, _eye.z + dz))

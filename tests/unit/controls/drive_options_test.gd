@@ -29,7 +29,7 @@ func _init() -> void:
 	panel._controls["cam_drive_style"].select(1)
 	# t_44a38d68: the rear-layout controls are real controls now — exercise the same save/load path
 	panel._controls["swingarm_style"].select(1)
-	panel._controls["frame_style"].select(12)
+	panel._controls["frame_style"].select(PanelSchema.CONTROLS["frame_style"]["items"].find("monocoque"))
 	panel._controls["chain_side"].select(1)
 	panel._controls["block_model"].select(2)
 	panel._controls["rod_model"].select(2)

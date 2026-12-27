@@ -30,5 +30,20 @@ func _init() -> void:
 		assert(centre - half <= minf(gear_x, basket_x))
 		assert(centre + half >= maxf(gear_x, basket_x))
 		positioned.free()
+	var spec := EngineSpec.new()
+	spec.clutch_bearing_mm = [28, 33, 16.8]
+	spec.clutch_washer_mm = [20, 40, 2]
+	var carried := Clutch.new()
+	root.add_child(carried)
+	carried.build(Vector3.ZERO, spec, -1.5)
+	carried.update(0.0, 1.0, 0.0)
+	carried.update(33.0, 0.0, 0.0) # hub still, basket turning: the cage follows at outer / (inner + outer) of the basket
+	assert(is_equal_approx(rad_to_deg(carried._cage.rotation.x), 33.0 * 33.0 / 61.0))
+	assert(carried._basket.get_node("PrimaryDriveBoss") != null and carried._cage.get_node("Roller24") != null)
+	var washer := carried._inner.get_node("ThrustWasher") as MeshInstance3D
+	var hub := carried._inner.get_node("HubWeb") as MeshInstance3D
+	var thickness := 2.0 * Units.MM_TO_SCENE
+	assert(absf(absf(hub.position.x - washer.position.x) - ((hub.mesh as CylinderMesh).height + thickness) * 0.5) < 0.0001) # touching
+	carried.free()
 	print("clutch release motion: PASS")
 	quit()

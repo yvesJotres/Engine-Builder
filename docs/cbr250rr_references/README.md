@@ -10,6 +10,11 @@ Everything gathered for the CBR250RR (MC51 / K64) work, in one place. Local file
 - **atg_source/**: the ATG source files we compared against (`fuel.cpp` for flame speed, `combustion_chamber.cpp` for friction and burn, `cylinder_head.cpp` for port flow, `gas_system.cpp` for flow equations). ATG has no heat-transfer code.
 - **photos/**: the camshaft photos you sent (`8.webp`, `9.png`, `10.png`, `5`–`7.png`). `10.png` is the parts listing with the part numbers.
 - **sim_graphs/**: the sim comparison graphs we have made so far.
+- **CBR250RR-Parts-Catalogue-2020.pdf**: Boonsiew Honda 2020 parts catalogue. Front brake master cylinder is section F-5-10 (PDF page 63); the 2020 master is 45510-K64-N01, the holder 45517-166-006 and the lever 53175-K64-N02. The exploded view shows the holder, lever, pivot bolt, oil bolts and washers as separate parts.
+- **201704_CBR250RR.pdf**: Honda 2017 CBR250RR press kit. Pages 7-8 are the chassis section: 1390 mm wheelbase, 790 mm seat, steel tube truss frame, aluminium GDC gull-arm swingarm and Pro-Link. The frame/swingarm CG is embedded as page-8 image 0.
+- **CBR250RR_sp_spec.pdf**: Honda CBR250RR spec sheet (dated 2025-02, type 8BK-MC51): 1390 mm wheelbase, 24°30′ rake, 92 mm trail, 2.781/3.000 final drive.
+- **2023_cbr250rr_release.pdf**: Honda 2023 CBR250RR release: 1390 mm wheelbase, 2.781/3.000 final drive, SFF-BP fork.
+- Frame and swingarm reference images are under `docs/reference_images/frame/honda_cbr250rr/`; the chassis sources/estimates are in `docs/frame_references.md`.
 
 ## Official and manufacturer data
 
@@ -61,7 +66,8 @@ Everything gathered for the CBR250RR (MC51 / K64) work, in one place. Local file
 
 ## Open issues
 
-1. **Power and torque lines are swapped in the stored reference below 11,250 rpm.** The file is unchanged. The relabelled reading obeys power = torque × rpm within about 3%.
+1. **The power and torque lines were swapped below 11,393 rpm in the digitized chart.** `assets/dyno/honda_cbr250rr_2020.json` was corrected on 2026-12-23: power = torque × rpm now holds within 3.4%. The copies in `local/dyno/` still have the swap.
 2. **Compression is 12.1 (Honda 2020) or 12.5 (Webike, Honda's later sheet).** We use 12.1.
 3. **Gear ratios and final drive differ by source.** Our preset uses the older factbook values; the 2020 spec sheet values are unverified.
 4. **Valve timing and lift for the 2020 K64/MC51 are not yet sourced.** Current values are estimates from the 2017 bike.
+5. **3D chassis pass 2026-12-24:** the three MC51 presets now use the CBR250RR truss, tail brace, aluminium gull arm, 112-link chain and 595 mm swingarm; sources and remaining estimates are in `docs/frame_references.md`. The 2023 SP QS preset still has 1385 mm wheelbase and 14/41 (2.928) final drive against the 2023 Honda release's 1390 mm and 2.781/3.000; that was left out of the 3D-only pass.

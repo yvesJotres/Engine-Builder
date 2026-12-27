@@ -49,7 +49,7 @@ estimate fitted to the existing layout.
 
 ## Known gaps and simplifications
 
-- The basket and driven gear turn on the mainshaft with no needle bearing or sleeve modelled. No verified size yet.
+- Basket bearing: only the CBR250RR (MC51, all three presets) has one (see below). Every other bike keeps a solid boss.
 - Friction lug length, steel plate bore: set to reach the drawn basket fingers and hub splines, not measured, no photo overlay.
 - The primary gears turn by their drawn tooth counts, which can be half a tooth off the preset ratio.
 - Cable and hose routing: only the CBR250RR's path past the steering head has a source. The rest is chosen by the router
@@ -77,3 +77,28 @@ estimate fitted to the existing layout.
 ## Panigale V4 hose behind the cam chain case (2026-12-23)
 
 No routing diagram or photo was consulted. The path (outside the frame, down, then in behind the leaning rear cam chain case) is chosen only so the hose clears the model. Treat it as unverified.
+
+## Basket needle bearing (2026-12-24)
+
+CBR250RR, clutch page E-8 of the 2017 Japan and 2020 Indonesia parts books (links above; 2020 page 54, drawing K64NE0800).
+
+| Part | Size | Label |
+|---|---|---|
+| Needle bearing 91012-KYJ-901 | 28 x 33 x 16.8 mm (bore, outside, width) | SOURCED, `clutch_bearing_mm` |
+| Thrust washer 90404-KVK-900, between outer and centre | 20 x 40 x 2 mm | SOURCED, `clutch_washer_mm` |
+| Guide, clutch outer 22116-K64-N00 | outside 28 mm from the bearing bore | layout sourced; length = bearing width, ESTIMATE |
+| Roller diameter | 2.5 mm, half of 33 - 28 | derived, assumes rollers run straight on the guide and boss bore |
+| Roller count (24), cage end rings (1.5 mm) | | ESTIMATE |
+| Boss outside radius over the bearing (19 mm), and the gear bore on it | | ESTIMATE |
+
+Axial position (washer between the basket web's inner face and the hub, the boss running 7.5 mm past the driven gear's
+gearbox-side face) is what the drawn gear and web allow, not measured. The drawing shows a flange on one end of the guide;
+its size is unsourced, so it is not drawn. The drawing is exploded and not to scale: the comparison
+(`tools/diagnostics/out/clutch_bearing_v1.png`) checks parts and order, not dimensions. The mainshaft journal's 21.98 mm is
+the MC14 manual's figure; the washer bore is 20 mm, so the shaft is drawn stepped down to 20 mm from the washer on. Where
+the step falls is an ESTIMATE.
+
+Searched and not found (one pass each, 2026-12-24): bearing sizes for the CBR250RR MC14 (its manual gives the guide bore 22 mm
+but no bearing size), CBR150R (parts book too large to fetch), Ninja 300, ZX-25R, H2R, Ninja 150RR, R1M, R6, MT-07, RD350,
+Panigale V4, Sportster and TRX520. A search snippet gives 35 x 39 x 22.5 mm for a 2026 CBR1000RR-R SP: not opened, another
+model year, position unconfirmed, so not used.

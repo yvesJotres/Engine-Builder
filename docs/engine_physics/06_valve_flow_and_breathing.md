@@ -176,6 +176,7 @@ ch. 14). Its pressure waves fill the cylinder (6.5), which the lumped runner and
   212.3/113.2, MT-07 53.3/61.0 to 55.4/60.8 (reference 66/62; its runner bore and cams come from an ATG file, not Yamaha), R1M
   110.8/82.8 to 114.7/80.7 (reference 178 hp), R6 81.5/51.5 to 84.3/50.0. The other presets with a dyno curve are unchanged. The V6 W17 and
   the two two-strokes give no curve with either model (the clutch take-up fails, on the committed version too).
+- **Later figures:** the valve flow and seat size changes since moved most presets; see `reports/sim_dyno/after_exhaust_all_presets.md` and its graph.
 - **CPU:** 75 to 100 ms per second of engine time for a four-cylinder at 9,000 rpm on the development PC (10 ms lumped), 40 ms for the MT-07,
   optimised build. Not measured on a phone.
 - **Not modelled:** the airbox between throttle and runners as a volume of its own, the taper of the runner, and heat from the port walls.

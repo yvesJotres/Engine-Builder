@@ -44,6 +44,7 @@ var inertia_kgm2 := 0.8 # wheel plus tyre: about 10 kg at a 0.4 m radius of gyra
 var omega := 0.0 # wheel angular speed, rad/s
 var brake_torque := 0.0 # N·m the caliper is applying this instant
 var load_n := 0.0 # vertical load on this wheel, N
+var grip := 1.0 # share of the tyre curve available (cornering, surface)
 var locked_time := 0.0 # s spent at more than twice the peak slip, for the HUD and the tests
 
 
@@ -109,7 +110,7 @@ func tyre_mu(kappa: float) -> float:
 
 # Grip force at the contact patch, N, opposing the direction of travel.
 func grip_force() -> float:
-	return tyre_mu(slip()) * load_n
+	return tyre_mu(slip()) * load_n * grip
 
 
 # Slip this wheel is running at, from the road speed of its last advance().
@@ -131,7 +132,7 @@ func advance(dt: float, speed: float, torque: float) -> void:
 	_speed = speed
 	brake_torque = torque
 	# the ground reaction slows the wheel by grip * radius; the brake slows it by its torque
-	var ground := tyre_mu(slip()) * load_n * radius_m
+	var ground := tyre_mu(slip()) * load_n * grip * radius_m
 	omega = maxf(omega + (ground - torque) / maxf(inertia_kgm2, 1e-6) * dt, 0.0)
 	if speed > MIN_SPEED and absf(slip()) > TYRE_SLIP_PEAK * 2.0:
 		locked_time += dt

@@ -19,7 +19,7 @@ const PLATES := ["PivotPlate-1", "PivotPlate1"]
 const ARMS := ["Swingarm-1", "Swingarm1"]
 const MONOSHOCK_PARTS := ["ShockBody", "ShockRod", "ShockSpring", "Rocker-1", "Rocker1", "LinkRod-1", "LinkRod1", "ShockCrossmember"]
 const TWIN_PARTS := ["ShockBody-1", "ShockBody1", "ShockRod-1", "ShockRod1", "ShockSpring-1", "ShockSpring1"]
-const SAMPLED_NAMES := ["Swingarm-1", "Swingarm1", "SwingarmBrace", "SwingarmYoke", "SwingarmPivot", "PivotPlate-1", "PivotPlate1"]
+const SAMPLED_NAMES := ["Swingarm-1", "Swingarm1", "SwingarmBrace", "SwingarmBridge", "SwingarmYoke", "SwingarmPivot", "PivotPlate-1", "PivotPlate1"]
 const SAMPLED_PREFIXES := ["Shock", "Rocker", "LinkRod", "LinkLug", "SwingarmLink"]
 
 var _fails := 0
@@ -109,9 +109,12 @@ func _check_bike(id: String, dt: Drivetrain, box: AABB) -> void:
 			continue
 		var low_outer := 0.0
 		for v in _vertices(plate):
-			if v.y <= pivot.y + 0.5:
+			if v.y <= pivot.y + (0.25 if dt._running_gear.windowed_swingarm else 0.5): # an outboard leg flares out just above the bolt
 				low_outer = maxf(low_outer, absf(v.x))
 				plate_inner = minf(plate_inner, absf(v.x))
+		if dt._running_gear.windowed_swingarm:
+			plate_outer = maxf(plate_outer, low_outer)
+			continue # its legs stand outside the chain: _check_chain_window
 		check(low_outer <= absf(dt._chain_x) - 0.1,
 			"%s: %s reaches |x| %.2f at the pivot, the chain runs at %.2f" % [id, plate_name, low_outer, absf(dt._chain_x)])
 		plate_outer = maxf(plate_outer, low_outer)
@@ -130,6 +133,9 @@ func _check_bike(id: String, dt: Drivetrain, box: AABB) -> void:
 					worst = maxf(worst, absf(v.x))
 			check(worst < plate_inner + 0.01,
 				"%s: %s at the pivot reaches |x| %.2f, inside the plates' inner face %.2f" % [id, arm_name, worst, plate_inner])
+
+	if dt._running_gear.windowed_swingarm:
+		_check_chain_window(id, dt, chassis, pivot)
 
 	# 3 and 5. tyre clearance, and nothing linkage-side ahead of the engine
 	var tyre_hits := 0
@@ -219,6 +225,34 @@ func _check_bike(id: String, dt: Drivetrain, box: AABB) -> void:
 						check(absf(root_end.z - cross.position.z) < 0.02 or absf((lug.position + half).z - cross.position.z) < 0.02,
 							"%s: the shock lug does not reach ShockCrossmember" % id)
 					check(reach < 0.02, "%s: the other shock eye is %.2f from its mount lug" % [id, reach])
+
+
+# The Yamaha R1's layout: the chain runs inside the frame's leg and through the arm, and its full section touches neither.
+func _check_chain_window(id: String, dt: Drivetrain, chassis: Node3D, pivot: Vector3) -> void:
+	var outer: float = dt._dims.outer_face
+	for v in _vertices(_part(chassis, "PivotPlate1")):
+		if v.y <= pivot.y + 0.5 and v.x < absf(dt._chain_x) + outer:
+			check(false, "%s: the frame leg reaches in to x %.2f, over the chain" % [id, v.x])
+			break
+	check(_part(chassis, "ChainSlider").get_aabb().get_center().x * dt._chain_x > 0.0, "%s: the chain slider is not on the chain's side" % id)
+	var links: Array = dt._link_points
+	for part_name in ["Swingarm1", "ChainSlider", "PivotPlate1", "SwingarmBrace", "SwingarmBridge", "LinkCrossmember", "RearsetBoss1", "RearsetBossUpper1"]:
+		var part := _part(chassis, part_name)
+		if part == null:
+			part = dt.find_child(part_name, true, false) as MeshInstance3D
+		check(part != null, "%s: %s is missing" % [id, part_name])
+		if part == null:
+			continue
+		var solid := part.mesh.generate_triangle_mesh()
+		var to_part := part.global_transform.affine_inverse()
+		var hits := 0
+		for i in links.size():
+			for x: float in [-outer, 0.0, outer]:
+				for y: float in [-0.07, 0.07]: # half a 525 side plate's height
+					var shift := Vector3(x, y, 0.0)
+					if not solid.intersect_segment(to_part * (links[i] + shift), to_part * (links[(i + 1) % links.size()] + shift)).is_empty():
+						hits += 1
+		check(hits == 0, "%s: the chain passes through %s (%d hits)" % [id, part_name, hits])
 
 
 func _part(chassis: Node, node_name: String) -> MeshInstance3D:

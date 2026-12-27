@@ -658,31 +658,50 @@ void ExhaustGas::_step(double dt, double ramp) {
 }
 
 // Sound that passes the holes of a silencer's core rubs against the fibre and stays there as heat. Each ring of packing holds gas that is
-// kept at the fibre's temperature (it squeezes isothermally) and is dragged by the fibre in proportion to its speed. The drag follows the gas's viscosity.
+// kept at the fibre's temperature (it squeezes isothermally) and is dragged by the fibre in proportion to its speed. The drag follows the gas's viscosity, so it falls from the hot core to the cooler case.
 void ExhaustGas::_packing(double dt) {
     for (Packing &pack : _packs) {
-        const double half = 0.5 * pack.ring, rho = P0 / (R * pack.temp), tr = pack.temp / 293.15;
-        const double drag = PACK_RESISTIVITY * tr * std::sqrt(tr) * (293.15 + 110.4) / (pack.temp + 110.4), mass = rho / PACK_POROSITY, stiff = P0 / PACK_POROSITY;
+        const double half = 0.5 * pack.ring, stiff = P0 / PACK_POROSITY;
+        const auto resistivity = [](double temp) { // Pa s/m2, with Sutherland's viscosity
+            const double tr = temp / 293.15;
+            return PACK_RESISTIVITY * tr * std::sqrt(tr) * (293.15 + 110.4) / (temp + 110.4);
+        };
+        double drag[RINGS], mass[RINGS], rho[RINGS]; // of the gas between a ring's middle and the next one in; the first lies against the core
+        double lightest = 1.0e9;
+        for (int k = 0; k < RINGS; k++) {
+            const double temp = k > 0 ? 0.5 * (pack.temp[k] + pack.temp[k - 1]) : pack.temp[0];
+            drag[k] = resistivity(temp);
+            rho[k] = P0 / (R * temp);
+            mass[k] = rho[k] / PACK_POROSITY;
+            lightest = mind(lightest, mass[k]);
+        }
         // the fastest motion here sets the step: a wave across the rings, or the plug of gas in the holes bouncing between core and packing
         const double plug = (CORE_WALL_M + 0.85 * CORE_HOLE_M) / CORE_OPEN;
         double spring = 0.0;
         for (int i = pack.first; i < pack.first + pack.cells; i++) {
-            spring = maxd(spring, 2.0 * GAMMA * _pressure(i) / (pack.core_r * (mass * half + double(_rho[i]) * plug)));
+            spring = maxd(spring, 2.0 * GAMMA * _pressure(i) / (pack.core_r * (mass[0] * half + double(_rho[i]) * plug)));
         }
-        const double fastest = std::sqrt(4.0 * stiff / mass * (1.0 / (pack.dx * pack.dx) + 1.0 / (pack.ring * pack.ring)) + spring);
+        const double fastest = std::sqrt(4.0 * stiff / lightest * (1.0 / (pack.dx * pack.dx) + 1.0 / (pack.ring * pack.ring)) + spring);
         const int parts = std::max(1, int(std::ceil(2.0 * dt * fastest))); // stable alone at a quarter of this; coupled to the core's own step, half of it still rang at 4.8 kHz
         const double h = dt / parts;
-        const double push = h / (mass + h * drag), hold = mass / (mass + h * drag);
+        double push[RINGS], hold[RINGS], push_along[RINGS], hold_along[RINGS];
+        for (int k = 0; k < RINGS; k++) {
+            push[k] = h / (mass[k] + h * drag[k]);
+            hold[k] = mass[k] / (mass[k] + h * drag[k]);
+            const double d = resistivity(pack.temp[k]), m = P0 / (R * pack.temp[k] * PACK_POROSITY);
+            push_along[k] = h / (m + h * d);
+            hold_along[k] = m / (m + h * d);
+        }
         for (int part = 0; part < parts; part++) {
             for (int c = 0; c < pack.cells; c++) {
                 const int cell = pack.first + c;
                 double *p = &pack.p[size_t(c) * RINGS], *in = &pack.in[size_t(c) * RINGS], *along = &pack.along[size_t(c) * RINGS];
                 // through the holes: the gas in and just around them moves as a plug (end correction 0.85 diameters), then half a ring of fibre
-                const double inert = mass * half + double(_rho[cell]) * plug;
-                in[0] = (in[0] * inert + h * (p[0] - (_pressure(cell) - P0))) / (inert + h * drag * half);
-                for (int k = 1; k < RINGS; k++) in[k] = in[k] * hold + push * (p[k] - p[k - 1]) / pack.ring;
+                const double inert = mass[0] * half + double(_rho[cell]) * plug;
+                in[0] = (in[0] * inert + h * (p[0] - (_pressure(cell) - P0))) / (inert + h * drag[0] * half);
+                for (int k = 1; k < RINGS; k++) in[k] = in[k] * hold[k] + push[k] * (p[k] - p[k - 1]) / pack.ring;
                 if (c > 0) {
-                    for (int k = 0; k < RINGS; k++) along[k] = along[k] * hold + push * (p[k - RINGS] - p[k]) / pack.dx;
+                    for (int k = 0; k < RINGS; k++) along[k] = along[k] * hold_along[k] + push_along[k] * (p[k - RINGS] - p[k]) / pack.dx;
                 }
             }
             for (int c = 0; c < pack.cells; c++) {
@@ -695,7 +714,7 @@ void ExhaustGas::_packing(double dt) {
                 }
                 const int cell = pack.first + c;
                 const double k = 2.0 * PI_D * pack.core_r * pack.dx * in[0] * h * double(_inv_v[cell]); // share of the cell's volume that came through the holes
-                const double m = k * (k > 0.0 ? rho : double(_rho[cell]));
+                const double m = k * (k > 0.0 ? rho[0] : double(_rho[cell]));
                 _re[cell] += float(k * GAMMA / (GAMMA - 1.0) * _pressure(cell));
                 if (k < 0.0) _ru[cell] += float(m * _velocity(cell));
                 _rho[cell] += float(m);
@@ -751,16 +770,44 @@ void ExhaustGas::_wall_heat(double dt) {
     _wall_t += dt;
     if (_wall_t < 0.005) return;
     for (int pipe = 0; pipe < _npipes; pipe++) {
+        const Packing *packed = nullptr;
+        for (const Packing &pack : _packs) {
+            if (pack.first == _pipe0[pipe]) packed = &pack;
+        }
         for (int i = _pipe0[pipe]; i < _pipe0[pipe] + _pipe_n[pipe]; i++) {
             const double surface = 2.0 * std::sqrt(PI_D * double(_area[i])) * double(_dx[i]);
             const double tw = _tw[i] + _wall_j[i] / _wall_c[i], tw2 = tw * tw;
-            const double lost = (OUTER_H * (tw - T0) + WALL_EMISSIVITY * STEFAN_BOLTZMANN * (tw2 * tw2 - T0 * T0 * T0 * T0)) * surface * _wall_t;
+            const double lost = (packed ? _through_packing(*packed, tw) * double(_dx[i])
+                    : (OUTER_H * (tw - T0) + WALL_EMISSIVITY * STEFAN_BOLTZMANN * (tw2 * tw2 - T0 * T0 * T0 * T0)) * surface) * _wall_t;
             _tw[i] = maxd(tw - lost / _wall_c[i], T0);
             _wall_j[i] = 0.0f;
         }
     }
-    for (Packing &pack : _packs) pack.temp = _tw[pack.first + pack.cells / 2]; // ESTIMATE: the fibre is as hot as its core
+    // steady conduction leaves the temperature falling with the logarithm of the radius
+    for (Packing &pack : _packs) {
+        const double tw = _tw[pack.first + pack.cells / 2], outer = pack.core_r + RINGS * pack.ring;
+        double tc = T0;
+        _through_packing(pack, tw, &tc);
+        for (int k = 0; k < RINGS; k++) {
+            pack.temp[k] = tc + (tw - tc) * std::log(outer / (pack.core_r + (k + 0.5) * pack.ring)) / std::log(outer / pack.core_r);
+        }
+    }
     _wall_t = 0.0;
+}
+
+// Heat a metre of packed core at tw loses, W/m: through the fibre to the case, and from the case to the outside air. Also gives the case's temperature.
+// shortcut: the fibre holds no heat of its own, add it if the warm-up of a cold silencer matters.
+double ExhaustGas::_through_packing(const Packing &pack, double tw, double *case_k) const {
+    const double outer = pack.core_r + RINGS * pack.ring, turn = 2.0 * PI_D / std::log(outer / pack.core_r);
+    double low = T0, high = maxd(tw, T0), flow = 0.0;
+    for (int n = 0; n < 16; n++) { // what arrives falls and what leaves grows with the case's temperature
+        const double tc = 0.5 * (low + high), tc2 = tc * tc;
+        flow = (PACK_K + PACK_K_PER_K * (0.5 * (tw + tc) - PACK_K_AT)) * turn * (tw - tc);
+        const double out = (OUTER_H * (tc - T0) + WALL_EMISSIVITY * STEFAN_BOLTZMANN * (tc2 * tc2 - T0 * T0 * T0 * T0)) * 2.0 * PI_D * outer;
+        (flow > out ? low : high) = tc;
+    }
+    if (case_k) *case_k = 0.5 * (low + high);
+    return flow;
 }
 
 void ExhaustGas::set_wall_temperature(double kelvin) {

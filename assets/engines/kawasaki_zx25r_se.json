@@ -41,6 +41,7 @@
       360.0
     ],
     "vehicle_kg": 182.0,
+    "vehicle_mass_includes_rider": false,
     "tyre_kg": 8.0,
     "rim_kg": 8.0,
     "slant_deg": 20.0,

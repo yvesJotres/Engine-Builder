@@ -63,6 +63,11 @@ endif()
 target_include_directories(engine_sim PRIVATE src include)
 target_link_libraries(engine_sim PRIVATE godot::cpp)
 
+# The phone library ships without debug symbols: 16 MB of them in the APK otherwise.
+if(ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    target_link_options(engine_sim PRIVATE -s)
+endif()
+
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(GD_BUILD "template_debug")
 else()

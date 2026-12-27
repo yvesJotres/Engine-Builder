@@ -14,6 +14,7 @@ const ENGINE_LOW := 0.75 # scene units, how far the lowest engine part hangs bel
 const BALANCER_WEIGHT_RADIUS := 0.12
 const BALANCE_TEETH := 24
 const IDLER_TEETH := 12
+const EngineR1M := preload("res://scripts/model/engine/engine_r1m.gd")
 const TIMING_LANE := 0.16 # room for both link plates, studs and running clearance
 
 
@@ -30,6 +31,11 @@ func _twin_crown() -> bool:
 
 func _timing_crank_radius(bore: float) -> float:
 	return 0.175 if _inclined_head() else bore * 0.10 # clears the 28 mm crank journal; the cams turn at twice this
+
+
+# The clutch's end of the engine carries the cam chain, outboard of the primary drive gear.
+func _chain_on_right() -> bool:
+	return _spec.cam_drive_side == "right" and _spec.layout == "inline"
 
 
 func _enclosed_timing() -> bool:
@@ -173,7 +179,7 @@ func build(spec: EngineSpec, preset_id := "") -> void:
 	# lean the whole engine about the crankshaft, which sits at its real height above the ground
 	var rot := Basis(Vector3.RIGHT, deg_to_rad(spec.slant_deg))
 	var c := _crank_node.position if _crank_node != null else Vector3.ZERO
-	transform = Transform3D(rot, Vector3(0.0, crank_world_y(), 0.0) - rot * c)
+	transform = Transform3D(rot, Vector3(0.0, crank_world_y() + spec.engine_rise_mm * MM, 0.0) - rot * c)
 
 
 # Forced-induction hardware (turbo or blower): the drawing, its seating on the exhaust, the charge loop and the wheel spin live in
@@ -222,6 +228,7 @@ func primary_gear_x() -> float:
 
 func _build_engine(spec: EngineSpec) -> void:
 	for c in get_children():
+		remove_child(c) # now, not at the end of the frame: the frame and exhaust measure what is under this node
 		c.queue_free()
 	_pistons.clear()
 	_rods.clear()
@@ -318,7 +325,7 @@ func _build_engine(spec: EngineSpec) -> void:
 		pin_of.append(pins.size() - 1)
 	var stations := ceili(n / 4.0) if is_w else pins.size()
 	_span = (stations - 1) * pitch
-	_shaft_len = _span + EngineSpec.SHAFT_LENGTH * Units.M_TO_SCENE
+	_shaft_len = _span + spec.crank_ends_mm * MM
 
 	var steel := _mat(Color(0.45, 0.45, 0.48), 0.4)
 	var iron := _mat(Color(0.2, 0.2, 0.22), 0.5)
@@ -331,12 +338,14 @@ func _build_engine(spec: EngineSpec) -> void:
 	var case_length := _shaft_len + bore * 0.5
 	var journal_hole := EngineSpec.MAIN_JOURNAL_RADIUS * Units.M_TO_SCENE + 0.02
 	var unit_case := spec.vehicle_type != "car" and not spec.gear_ratios.is_empty() and not GearboxModel.CASE_CONFLICTS.has(_preset_id)
-	if unit_case:
+	if _preset_id == EngineR1M.PRESET:
+		case.mesh = EngineR1M.crankcase(spec, _make_case_shell(case_length, case_radius, case_wall, journal_hole), case_length * 0.5)
+	elif unit_case:
 		var casting := preload("res://scripts/model/engine/transmission_casting.gd").new()
 		case.mesh = casting.build(spec, case_length, case_radius, case_wall, journal_hole, stations, pitch)
 	else:
 		case.mesh = _make_case_shell(case_length, case_radius, case_wall, journal_hole)
-	var light_casting := spec.casting_profile == "ribbed_primary" or _preset_id in CBR250RR_PRESETS
+	var light_casting := spec.casting_profile == "ribbed_primary" or _preset_id in CBR250RR_PRESETS or _preset_id == EngineR1M.PRESET
 	var case_material := (alu if light_casting else iron).duplicate() as StandardMaterial3D
 	case_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	case.material_override = case_material
@@ -363,11 +372,15 @@ func _build_engine(spec: EngineSpec) -> void:
 	# Give each bank its own lane between the case and the alternator.
 	# Extend only the flywheel end so the primary gear stays on the clutch plane.
 	var drive_banks := {}
-	if spec.stroke_type != "two_stroke":
+	if spec.stroke_type != "two_stroke" and not _chain_on_right():
 		for angle in alpha:
 			drive_banks[angle] = true
 	var cover_start := case_length * 0.5 + TIMING_LANE * drive_banks.size()
-	var extension := maxf(0.0, cover_start + 0.16 - (_shaft_len * 0.5 + STUB))
+	var extension := cover_start + 0.16 - (_shaft_len * 0.5 + STUB)
+	if _chain_on_right():
+		extension -= 0.06 # nothing turns between the case and the rotor on this side
+	else:
+		extension = maxf(0.0, extension)
 	crank.build(spec, crank_layout, pitch, _shaft_len * 0.5 + STUB, extension, _shaft_len * 0.5 + 0.01)
 	_crank_node = crank
 	_crank_node.position = Vector3(0, _crank_y, 0)
@@ -422,7 +435,10 @@ func _build_engine(spec: EngineSpec) -> void:
 				web.set_meta("journal_x", journal.position.x)
 				_inspection_shells.append(web)
 	if spec.stroke_type != "two_stroke" and not _preset_id in DRY_SUMP_PRESETS:
-		_build_oil_pan(bore, case_radius, alu)
+		if _preset_id == EngineR1M.PRESET:
+			EngineR1M.build(self, case_material)
+		else:
+			_build_oil_pan(bore, case_radius, alu)
 	if _preset_id in CBR250RR_PRESETS and spec.layout == "inline" and n == 2 and spec.stroke_type != "two_stroke":
 		_build_cbr250rr_oil_parts(bore, case_radius, alu, steel)
 
@@ -479,7 +495,7 @@ func _build_engine(spec: EngineSpec) -> void:
 			var bank_end := _pin_x[i]
 			for j in alpha.size():
 				if alpha[j] == alpha[i]:
-					bank_end = maxf(bank_end, _pin_x[j])
+					bank_end = minf(bank_end, _pin_x[j]) if _chain_on_right() else maxf(bank_end, _pin_x[j])
 			_build_timing_drive(bank, _pin_x[i], bore, bank_end, timing_banks.size(), steel)
 			timing_banks.append(alpha[i])
 	if not casting_banks.is_empty():
@@ -801,7 +817,7 @@ func _make_cam_cover(bank: Node3D, x: float, width: float, bore: float, deck: fl
 	if meets_tunnel:
 		# The bored inner wall of the tunnel closes this end of the head.
 		cavity.size.x += 0.04
-		cavity.position.x += 0.02
+		cavity.position.x += -0.02 if _chain_on_right() else 0.02
 	cover.add_child(cavity)
 	if twin_crown:
 		_cam_roof(cavity, size, _cam_base() + lift, (size.y - cavity.size.y) * 0.5 - cavity.position.y)
@@ -2150,7 +2166,8 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end:
 	if _side_pushrods():
 		return # driven by gears in the case, built once every cam has its pose
 	# Estimated common DOHC drive; dimensions are visual placeholders until a preset supplies measured hardware.
-	var x := _shaft_len * 0.5 + bore * 0.25 + (bank_index + 0.5) * TIMING_LANE
+	var side := -1.0 if _chain_on_right() else 1.0
+	var x := primary_gear_x() - 0.12 if side < 0.0 else _shaft_len * 0.5 + bore * 0.25 + (bank_index + 0.5) * TIMING_LANE
 	var first_cam: Node3D = _cams[_cams.size() - 2].node
 	var second_cam: Node3D = _cams[_cams.size() - 1].node
 	var cam_y := first_cam.position.y
@@ -2178,9 +2195,9 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end:
 		hub.rotation.z = PI * 0.5
 	for i in (1 if _sohc() else 2): # SOHC: the two cam nodes share one shaft, so one pulley
 		var cam: Node3D = _cams[_cams.size() - 2 + i].node
-		var shaft_end := bank_end + bore * _spec.cylinder_pitch_factor * 0.5
-		if x > shaft_end:
-			var extension := _add_cyl(cam, 0.06, x - shaft_end + 0.10, Vector3((shaft_end + x) * 0.5 - cylinder_x, 0.0, 0.0), material)
+		var shaft_end := bank_end + side * bore * _spec.cylinder_pitch_factor * 0.5
+		if side * (x - shaft_end) > 0.0:
+			var extension := _add_cyl(cam, 0.06, absf(x - shaft_end) + 0.10, Vector3((shaft_end + x) * 0.5 - cylinder_x, 0.0, 0.0), material)
 			extension.name = "TimingCamExtension"
 			extension.rotation.z = PI * 0.5
 		var pulley: Node3D
@@ -2190,7 +2207,7 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end:
 		else:
 			pulley = _timing_sprocket(cam, cam_r, 24, Vector3(x - cylinder_x, 0, 0), material)
 		pulley.name = "TimingCamPulley"
-		var retainer := _add_cyl(cam, minf(0.074, cam_r * 0.58), 0.024, Vector3(x - cylinder_x + 0.052, 0, 0), material)
+		var retainer := _add_cyl(cam, minf(0.074, cam_r * 0.58), 0.024, Vector3(x - cylinder_x + side * 0.052, 0, 0), material)
 		retainer.name = "CamRetainer"
 		retainer.rotation.z = PI * 0.5
 	if _spec.cam_drive_style == "belt":
@@ -2218,15 +2235,15 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end:
 			guide.name = "TimingChainGuide%d" % i
 			guide.rotation.x = atan2(segment.y, segment.x)
 			obstacles.append(guide)
-			var mount_x := bank_end + bore * 0.36
-			var stud_end := x + 0.075
+			var mount_x := bank_end + side * bore * 0.36
+			var stud_end := x + side * 0.075
 			if enclosed:
-				mount_x = x - TIMING_LANE * 0.5 + GearboxModel.CASE_WALL
-				stud_end = x + TIMING_LANE * 0.5 - GearboxModel.CASE_WALL
+				mount_x = x - side * (TIMING_LANE * 0.5 - GearboxModel.CASE_WALL)
+				stud_end = x + side * (TIMING_LANE * 0.5 - GearboxModel.CASE_WALL)
 			# Keep the upper pin below the flange fasteners on either bank.
 			for fraction in [-0.22, 0.22]:
 				var at := mid + segment * float(fraction)
-				var stud := _add_cyl(bank, 0.020, stud_end - mount_x, Vector3((mount_x + stud_end) * 0.5, at.x, at.y), material)
+				var stud := _add_cyl(bank, 0.020, absf(stud_end - mount_x), Vector3((mount_x + stud_end) * 0.5, at.x, at.y), material)
 				stud.name = "GuideStud%d%s" % [i, "A" if fraction < 0 else "B"]
 				stud.rotation.z = PI * 0.5
 			if not tensioner_added:
@@ -2235,7 +2252,7 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end:
 				tensioner.name = "TimingChainTensioner"
 				tensioner.rotation.x = atan2(normal.y, normal.x)
 				var anchor := mid + normal * 0.12
-				var support := _add_cyl(bank, 0.036, x - mount_x, Vector3((mount_x + x) * 0.5, anchor.x, anchor.y), material)
+				var support := _add_cyl(bank, 0.036, absf(x - mount_x), Vector3((mount_x + x) * 0.5, anchor.x, anchor.y), material)
 				support.name = "TensionerMount"
 				support.rotation.z = PI * 0.5
 				obstacles.append(tensioner)
@@ -2274,9 +2291,15 @@ func _build_timing_drive(bank: Node3D, cylinder_x: float, bore: float, bank_end:
 			wide += cam_r + 0.08 - GearboxModel.CASE_GAP - GearboxModel.CASE_WALL
 			var walls := PackedVector2Array([Vector2(deck, -wide), Vector2(deck, wide), Vector2(top, -wide), Vector2(top, wide)])
 			# one casting with the block and head: the walls start at their end face, not out beside the chain
-			var face := bank_end + bore * 0.62 - 0.01
-			var outer := x + TIMING_LANE * 0.5
-			shell.mesh = casting.timing_shell(path, obstacles, holes, (face + outer) * 0.5, (outer - face) * 0.5, pitch * 0.30, walls)
+			var face := absf(bank_end) + bore * 0.62 - 0.01
+			var outer := absf(x) + TIMING_LANE * 0.5
+			var floor_y := -INF
+			if side < 0.0: # stands on the primary drive's cover, so the crank does not pass through it
+				holes.remove_at(0)
+				walls.append_array(EngineR1M.block_end(self))
+				floor_y = _crank_y + EngineR1M.TUNNEL_FOOT * MM
+				shell.scale.x = -1.0
+			shell.mesh = casting.timing_shell(path, obstacles, holes, (face + outer) * 0.5, (outer - face) * 0.5, pitch * 0.30, walls, floor_y)
 			shell.material_override = _mat(Color(0.48, 0.5, 0.53), 0.48)
 			bank.add_child(shell)
 			_covers.append(shell)
@@ -2429,6 +2452,8 @@ func chassis_envelope() -> AABB:
 	var bounds := AABB()
 	var first := true
 	for part in parts:
+		if part.has_meta("traced"): # hangs below or stands beside the crankcase that the chassis is fitted to
+			continue
 		var box_node: Node3D = part.get_node_or_null("Casting") if part.has_meta("barrel_envelope") else part
 		if not (box_node is MeshInstance3D or box_node is CSGBox3D or box_node is CSGCylinder3D):
 			continue

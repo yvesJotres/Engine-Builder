@@ -29,6 +29,7 @@ func _init() -> void:
 	var sim := EngineSim.new()
 	sim.audio_enabled = false
 	sim.physics_dt = 1.0 / 2400.0
+	sim.set_audio_layout(ExhaustLayout.build(spec, [], Vector3(0.0, 2.0, 0.0), Ground.Y, Vector3(0.0, 3.0, -5.95)), spec.cylinders) # as the game runs it: with its exhaust
 	print("Honda CBR250RR MC51  %.0f cc  compression %.1f  redline %.0f" % [spec.displacement_cc, spec.compression_ratio, spec.redline_rpm])
 	var best_kw := 0.0
 	var best_kw_rpm := 0.0

@@ -6,7 +6,9 @@ extends CanvasLayer
 
 const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
 const Tutorial := preload("res://scripts/tutorial/tutorial.gd")
+const GamepadCalibration := preload("res://scripts/ui/gamepad_calibration.gd")
 
+signal setup_requested # Engine setup: main closes the pause plate and opens the panel with pad navigation on
 signal resume_requested
 signal quality_changed(index: int) # 0 = Low, 1 = High
 signal accuracy_changed(index: int) # index into PHYSICS_RATES (or PHYSICS_RATES.size() for custom)
@@ -38,6 +40,8 @@ var _probe_button: Button
 var has_unsaved: Callable # set by main: true when leaving would lose edits to the engine on screen
 var _plate: PanelContainer
 var _resume_button: Button
+var setup_button: Button # the plate's "Engine setup" command, emits setup_requested
+var _calibrate_button: Button # under Options: opens the controller calibration overlay
 
 # Diagnostic: the frame cost probe (tools/diagnostics/frame_phases.gd) times one frame of the
 # running app on this device, phase by phase, and writes user://frame_phases.txt. It is the only
@@ -59,6 +63,7 @@ func _save_setting(key: String, value: Variant) -> void:
 
 
 func _ready() -> void:
+	Gamepad.refresh_ui_mapping() # the pad reaches every button through the calibrated ui_* actions
 	_settings.load(settings_path)
 	visible = false
 	# R4: the dim has to be above every live surface to be a real scrim. The HUD, the pads and the stats card draw
@@ -102,6 +107,11 @@ func _ready() -> void:
 	hint.text = "Tap Resume to continue" if OS.has_feature("mobile") else "Esc, Start or Back to resume"
 	hint.theme_type_variation = "Muted"
 	box.add_child(hint)
+
+	# Engine setup is a top-level command on the plate (not inside _nav_box: that block is the Menu section); main
+	# answers it by hiding the plate and opening the settings panel with pad navigation on.
+	setup_button = _button("Engine setup", box, "")
+	setup_button.pressed.connect(func() -> void: setup_requested.emit())
 
 	var options := _button("Options", box, "")
 	var options_box := VBoxContainer.new()
@@ -251,6 +261,10 @@ func _ready() -> void:
 		fps_cap_changed.emit(i))
 	options_box.add_child(fps_cap)
 	_fps_cap = fps_cap
+	# Controller calibration: records what the pad's raw buttons and axes are, so a pad Godot has no mapping for
+	# still rides. It opens as its own overlay (scripts/ui/gamepad_calibration.gd).
+	_calibrate_button = _button("Calibrate controller", options_box, "")
+	_calibrate_button.pressed.connect(_open_controller_calibration)
 	# Diagnostic, not an option: it writes the numbers, it changes nothing. Under the Dashboard row so a
 	# player who never opens Options never sees it.
 	_probe_button = _button("Frame cost probe (writes a log)", options_box, "")
@@ -298,8 +312,8 @@ func _ready() -> void:
 		box.add_child(gap)
 		quit = _button("Quit", box, "DangerButton")
 		quit.pressed.connect(_on_quit_pressed.bind(quit))
-	# the order: Resume, Options, Lessons, Menu (Main menu/Credits), Quit
-	var order: Array = [title, hint, resume, options, options_box, _lesson_box, _nav_box]
+	# the order: Resume, Engine setup, Options, Lessons, Menu (Main menu/Credits), Quit
+	var order: Array = [title, hint, resume, setup_button, options, options_box, _lesson_box, _nav_box]
 	for k in order.size():
 		box.move_child(order[k], k)
 	if quit != null:
@@ -310,6 +324,30 @@ func _ready() -> void:
 func _focus_resume() -> void:
 	# Enter or a pad's A resumes while the menu is still on screen.
 	if _resume_button.is_visible_in_tree():
+		_resume_button.grab_focus()
+
+
+# Opens the controller calibration overlay (scripts/ui/gamepad_calibration.gd); focus comes back to Options when it
+# closes so the pad can carry on without a mouse.
+func _open_controller_calibration() -> void:
+	GamepadCalibration.open(get_tree())
+	for node in get_tree().get_nodes_in_group("gamepad_calibration"):
+		if not node.tree_exited.is_connected(_on_calibration_closed):
+			node.tree_exited.connect(_on_calibration_closed)
+
+
+func _on_calibration_closed() -> void:
+	_focus_after_calibration.call_deferred()
+
+
+func _focus_after_calibration() -> void:
+	if not is_inside_tree() or not visible:
+		return
+	if not get_tree().get_nodes_in_group("gamepad_calibration").is_empty():
+		return
+	if _calibrate_button != null and _calibrate_button.is_visible_in_tree():
+		_calibrate_button.grab_focus()
+	elif _resume_button != null and _resume_button.is_visible_in_tree():
 		_resume_button.grab_focus()
 
 

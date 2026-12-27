@@ -7,12 +7,15 @@ extends RefCounted
 
 const ENGINES_DIR := "res://assets/engines/"
 const VISUAL_FITMENT_FIELDS := [
+	"intercooler_placement",
 	"casting_profile",
 	"exhaust_route", "underbody_joint", "underbody_volume_l", "header_balance_pipe", "exhaust_drop_mm",
-	"block_model", "rod_model", "fork_model", "front_brake_model", "rear_brake_model", "wheel_model",
-	"throttle_link_model", "clutch_link_model", "clutch_release_model", "clutch_spring_count", "swingarm_style", "final_drive_chain_links",
+	"block_model", "rod_model", "fork_model", "front_brake_model", "front_master_model", "rear_brake_model", "wheel_model", "tyre_model",
+	"throttle_link_model", "clutch_link_model", "clutch_release_model", "clutch_spring_count", "clutch_bearing_mm", "clutch_washer_mm", "swingarm_style", "final_drive_chain_links",
 	"final_drive_chain_size", "front_sprocket_teeth", "rear_sprocket_teeth",
 	"frame_style", "frame_color", "seat_style", "rear_suspension", "fork_tube_mm", "fork_travel_mm", "rake_deg", "trail_mm",
+	"mainshaft_back_mm", "mainshaft_rise_mm", "output_shaft_back_mm", "output_shaft_rise_mm",
+	"engine_rise_mm", "pivot_rise_mm", "pivot_back_mm", "tank_back_mm", "frame_leg_tilt_deg",
 ]
 
 # Populate PRESETS at script load time (runs once when this script is first loaded)

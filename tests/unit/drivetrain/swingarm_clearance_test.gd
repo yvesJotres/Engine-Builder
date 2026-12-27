@@ -24,13 +24,23 @@ func _init() -> void:
 			spec.set(key, Presets.PRESETS[id][key])
 		var dt := Drivetrain.new()
 		root.add_child(dt)
-		dt.build(Ground.Y, Vector3(0.0, 0.9, -0.5), Vector3(0.0, 4.0, -1.0), 1.1, true, AABB(), spec, id)
+		# on the bike's own engine: the pivot and the frame are placed from it
+		var engine := EngineModel.new()
+		root.add_child(engine)
+		engine.build(spec, id)
+		var box := engine.chassis_envelope()
+		dt.airbox = engine.intake_envelope()
+		dt.engine_boxes = BikeChassis.Frames.engine_boxes(engine)
+		dt.build(Ground.Y, GearboxModel.countershaft_position(engine.crank_position(), spec), Vector3(0, engine.highest_y() + 0.4, 0),
+			maxf(0.85, maxf(absf(box.position.x), absf(box.end.x)) + 0.25), true, box, spec, id)
 		await process_frame
 
 		var gate := ["Swingarm-1", "Swingarm1", "AxleHousing", "AxlePlate", "AxleAdjuster", "ChainSlider",
 			"SwingarmBrace", "SwingarmRib", "SwingarmGusset", "SwingarmFork"]
-		var allowed := ["AxleRear", "Axles/", "Chain", "SwingarmPivot", "SwingarmBoss", "Swingarm-", "Swingarm1", "SwingarmYoke",
-			"AxleHolder", "AxleCollar", "SwingarmKey"] # the caliper hanger bears on the arm, out at the axle end
+		var allowed := ["AxleRear", "Axles/", "Chain", "SwingarmPivot", "SwingarmBoss", "Swingarm-", "Swingarm1", "SwingarmBridge", "SwingarmYoke",
+			"AxleHolder", "AxleCollar", "SwingarmKey"] # the caliper hanger bears on the arm, out at the axle end; rear_suspension_test holds SwingarmBridge to the round tyre
+		if id == "yamaha_yzf_r1m": # both are L-shaped, so a box is wrong for them: frame_r1m_test measures them exactly
+			allowed += ["RearCaliper/Half1", "EngineUpperLug"]
 		var pivot_node := dt.get_node_or_null("Chassis/SwingarmPivot") as Node3D
 		var zones := []
 		if pivot_node != null:
@@ -49,6 +59,7 @@ func _init() -> void:
 			id, worst_key, worst * 100.0, bad.size()])
 		print("%s: %d swingarm meshes, %d violations" % [id, _count_gate(dt, gate), bad.size()])
 		dt.queue_free()
+		engine.queue_free()
 
 	print("RESULT: " + ("PASS" if _fails == 0 else "%d of %d failed" % [_fails, _checks]))
 	quit(0 if _fails == 0 else 1)

@@ -64,7 +64,7 @@ func _init() -> void:
 		var rear := bike.rear_axle.z - bike._rear_radius - Drivetrain.PLATE_END_RADIUS
 		var half_drive := 0.12 if bike._belt_drive else maxf(0.10, Drivetrain.PIN_HALF)
 		if stub.position.x <= bike._chain_x + half_drive and stub.end.x >= bike._chain_x - half_drive:
-			if stub.end.y >= front.y - radius:
+			if stub.end.y >= front.y - radius and stub.position.y <= front.y + radius: # a stacked gearbox carries it above the chain
 				print("FAIL ", id, " shift spindle crosses lower chain wrap")
 				_fails += 1
 			if not bike._belt_drive:

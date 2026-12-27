@@ -21,6 +21,7 @@
       315.0
     ],
     "vehicle_kg": 230.0,
+    "vehicle_mass_includes_rider": false,
     "slant_deg": 0.0,
     "flywheel_kg": 3.6,
     "flywheel_radius_mm": 100.0

@@ -9,7 +9,7 @@ were listened to separately and excluded from the stock measurements.
 
 The SE preset now plays the sum of the radiated tailpipe and airbox flows.
 The exhaust mesh uses the drawn pipe lengths with cells up to 60 mm long.
-The airbox uses a cavity and snorkel driven by the net flow through the
+The airbox uses a cavity and a wave duct driven by the net flow through the
 throttles and idle bypass. Its dimensions are estimates from the game
 geometry. Filter loss, ram-air duct flow and combustion vibration radiated
 through the engine casing still need physical models or measurements.

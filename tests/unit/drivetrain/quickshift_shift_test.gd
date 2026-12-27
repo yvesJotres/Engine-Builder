@@ -27,6 +27,9 @@ func _init() -> void:
 		ok = _limits(main, id) and ok
 		if id in ["honda_cbr1000rrr_sp", "ducati_panigale_v4"]:
 			ok = _low_rev_shifts(main, id) and ok
+	# the cut must hold until the gear is in (V4, MT-07), and must reach two-stroke combustion (RD350, 150RR)
+	for id in ["ducati_panigale_v4", "yamaha_mt07", "yamaha_rd350", "kawasaki_ninja_150rr"]:
+		ok = _full_throttle_shift(main, id) and ok
 	if not last.is_empty():
 		FileAccess.open(LAST_ENGINE, FileAccess.WRITE).store_buffer(last)
 	print("quickshift_shift_test: %s" % ("PASSED" if ok else "FAILED"))
@@ -87,6 +90,24 @@ func _ride(main: Node, gear: int, rpm: float, throttle: float) -> EngineSim:
 	sim.clutch_engage = 1.0
 	sim.running = true
 	return sim
+
+
+func _full_throttle_shift(main: Node, id: String) -> bool:
+	main._panel._on_preset_selected(main._panel._preset_ids.find(id))
+	main._panel.apply_to(main.spec)
+	main.spec.quickshifter = true
+	var missed := 0
+	for gear in [1, 2, 3]:
+		var sim := _ride(main, gear, main.spec.redline_rpm * 0.7, 1.0)
+		for i in 18:
+			sim.step(1.0 / 60.0, main.spec, 1.0, true, false, false, false, 1.0)
+		main._shift(true)
+		for i in 36:
+			sim.step(1.0 / 60.0, main.spec, 1.0, true, false, false, false, 1.0)
+		if sim.gear.gear != gear + 1:
+			missed += 1
+	print("%s: %d of 3 full-throttle upshifts missed: %s" % [id, missed, "ok" if missed == 0 else "FAIL"])
+	return missed == 0
 
 
 # The gear must really go in just above the minimum revs, wherever in the engine cycle the lever is pressed.

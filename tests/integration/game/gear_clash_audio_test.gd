@@ -35,6 +35,7 @@ func _init() -> void:
 	root.add_child(main)
 	await process_frame
 	main.set_process(false)
+	main._on_volume_changed(0.0) # the player's saved volume is not a test input
 	# The app opens on the last-used engine; pin the MC14 and take the spec through the panel, as the game does.
 	main._panel._on_preset_selected(main._panel._preset_ids.find(PRESET))
 	main._panel.apply_to(main.spec)
@@ -43,7 +44,7 @@ func _init() -> void:
 	main._sim = sim
 	sim.gear.gear_ratios = spec.gear_ratios
 	sim.gear.gear = 3 # engine stopped: the setter is ungated, so place the gear, then build the live state
-	sim.speed = 25.0
+	sim.speed = 27.0 # fast enough that the revs mismatch keeps the dogs from taking 2nd
 	var ratio3: float = spec.primary_ratio * float(spec.gear_ratios[2]) * spec.final_drive
 	sim.rpm = sim.speed / EngineSim.tire_radius_m(spec) * ratio3 * 60.0 / TAU
 	sim.running = true

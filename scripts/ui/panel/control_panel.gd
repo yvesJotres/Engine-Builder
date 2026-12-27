@@ -126,6 +126,7 @@ func _enforce_touch_floor() -> void:
 
 
 func _ready() -> void:
+	set_process(false) # _process only runs while pad navigation drives a focused SpinBox (see set_pad_navigation)
 	_enforce_touch_floor.call_deferred() # after the rows exist; a deferred call lands past this function's own build
 	var panel := PanelContainer.new()
 	_frame = panel
@@ -321,7 +322,7 @@ func _ready() -> void:
 	var pages := VBoxContainer.new()
 	pages_box.add_child(pages)
 	_pages_root = pages
-	# the nine pages, in the order of the tabs
+	# the pages, in the order of the tabs
 	var engine := _page(pages, "Engine")
 	var air := _page(pages, "Intake and fuel")
 	var exhaust := _page(pages, "Exhaust")
@@ -329,6 +330,7 @@ func _ready() -> void:
 	var timing_page := _page(pages, "Ignition")
 	var boost := _page(pages, "Forced induction")
 	var aids := _page(pages, "Rider aids")
+	var legs := _page(pages, "Running gear")
 	var vehicle := _page(pages, "Vehicle")
 	var sound := _page(pages, "Sound")
 	# Build all schema-driven controls (spin, option, toggle) across every page.
@@ -343,6 +345,7 @@ func _ready() -> void:
 		"Ignition": timing_page,
 		"Forced induction": boost,
 		"Rider aids": aids,
+		"Running gear": legs,
 		"Vehicle": vehicle,
 		"Sound": sound,
 	}
@@ -484,19 +487,15 @@ func _ready() -> void:
 	_refresh_twin()
 
 	# Schema-created controls exist; apply remaining special-case setup.
-	# Exhaust: extra header_primary_mm control not in schema.
-	var header_primary_mm := _spin(exhaust, "Primary pipe (mm)", 1.0, 60.0, 0.5, 32.0)
-	header_primary_mm.tooltip_text = "Header primary pipe diameter. Per-bike values are seller or similar-bike estimates, not OEM measurements."
-	_controls["header_primary_mm"] = header_primary_mm
-
 	# Exhaust: the rows in gas-flow order, each group under its own heading.
 	for section in [["Headers", ["header", "header_primary_mm", "collector_mm", "collector_back_mm"]], ["Catalyst", ["catalytic_converter", "catalyst_length_mm"]],
-			["Silencer", ["exhaust_outlets", "muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint"]]]:
+			["Muffler", ["exhaust_outlets", "muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint"]]]:
 		var section_title := Label.new()
 		section_title.text = section[0]
 		section_title.add_theme_color_override("font_color", HEADING)
 		exhaust.get_parent().add_child(section_title)
 		var section_grid := _grid(exhaust.get_parent())
+		_exhaust_titles[section_title] = section[1]
 		for key in section[1]:
 			var control: Control = _controls[key]
 			for node: Control in [_label_of(control), control]:
@@ -506,8 +505,14 @@ func _ready() -> void:
 	zero_note.text = "A size left at 0 uses the stock value."
 	zero_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	exhaust.get_parent().add_child(zero_note)
+	_exhaust_note = zero_note
+	# a muffler's size belongs to its type: the bike's own sizes go with the bike's own type, any other starts from its own
+	_controls["muffler_style"].item_selected.connect(func(i: int) -> void:
+		var own := str(PanelSchema.raw("muffler_style", _controls["muffler_style"].get_item_text(i))) == str(_vehicle_settings.get("muffler_style", "stock"))
+		for key in ["muffler_length_mm", "muffler_diameter_mm"]:
+			_set_quiet(_controls[key], float(_vehicle_settings.get(key, 0.0)) if own else 0.0))
 	# these rows decide which others apply, so picking one re-reads them
-	for key in ["muffler_style", "exhaust_route", "exhaust_outlets"]:
+	for key in ["muffler_style", "exhaust_route", "exhaust_outlets", "header", "catalytic_converter", "stroke_type", "layout"]:
 		_controls[key].item_selected.connect(func(_i: int) -> void: _refresh_categories())
 
 	# Four-stroke rows: track valve and runner controls for visibility toggling.
@@ -580,7 +585,9 @@ func _ready() -> void:
 	pages_box.add_child(_warning)
 	var help := Label.new()
 	# F19/F34: keyboard hints are desktop copy; a touch player only gets the pad line, and the block reads at body size
-	var pad_line := "PAD: RT throttle  ·  LT clutch  ·  A brake  ·  RB up / LB down  ·  Y start  ·  D-pad aids"
+	var pad_line := "PAD: RT throttle  ·  LT clutch  ·  A brake  ·  RB up / LB down  ·  Y start  ·  X quickshifter  ·  B launch\n" \
+			+ "R3 reset  ·  L3 dash / hold slow-mo  ·  D-pad aids/camera  ·  Start pause/menu  ·  Back kill\n" \
+			+ "Engine setup lives in the pause menu (Start): d-pad moves, A selects, up/down changes a number, left/right walks fields."
 	help.text = pad_line if OS.has_feature("mobile") else "W / ↑ throttle  ·  Shift clutch  ·  J start  ·  Space brake\nQ / E shift  ·  T traction  ·  Y ABS  ·  U quickshifter  ·  L launch\n1 / 2 camera  ·  P panel  ·  H hud  ·  M mute  ·  R reset  ·  Tab slow motion\n" + pad_line
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.add_theme_font_size_override("font_size", 15)
@@ -611,8 +618,13 @@ func _ready() -> void:
 			_row_labels[key] = control.get_parent().get_child(control.get_index() - 1)
 	# A is the brake on a gamepad and Godot's default ui_accept is also A, so a control that kept the focus would be
 	# pressed again every time the brake was squeezed. Buttons and option buttons therefore never take focus; text
-	# fields keep it, because naming a build needs the keyboard.
+	# fields keep it, because naming a build needs the keyboard. Engine setup (pad_navigation) flips that back on.
 	_no_button_focus(self)
+	# With the pad driving the panel a text field cannot be typed into: hand it to the on-screen keyboard overlay when
+	# that exists. Connected here, after the fields are built, and guarded so it is a no-op before the overlay lands.
+	for field in [_search, _build_name, _firing_order]:
+		(field as LineEdit).focus_entered.connect(_on_text_field_focused.bind(field))
+	visibility_changed.connect(_on_panel_visibility_changed)
 	_fit_page_area.call_deferred() # R11: the first geometry pass ran before the rows existed; fit once they have
 
 
@@ -623,6 +635,16 @@ var _pages_box: VBoxContainer # the scroll's single child; the top folds into it
 var _header_in_scroll := false # true while the fixed top folded into the scroll content
 var _fit_armed := false # one deferred retry while the first sort is still pending
 var compact := false # true while the panel is the bottom sheet
+# True while the pause menu drives the panel with a pad (main._open_setup): setup is paused, so A is only ui_accept
+# and buttons may take focus. False while riding: there A is the brake, so buttons must never keep focus.
+var pad_navigation := false
+var _osk_open := false # true from opening the on-screen keyboard until its overlay leaves the tree
+var _pad_step_dir := 0.0 # +1 up / -1 down while a focused SpinBox is being stepped with the d-pad
+var _pad_step_timer := 0.0 # seconds until the next held repeat
+
+const ONSCREEN_KEYBOARD_PATH := "res://scripts/ui/onscreen_keyboard.gd"
+const PAD_STEP_REPEAT_DELAY := 0.35 # a tap steps once at once; holding repeats after this long
+const PAD_STEP_REPEAT_EVERY := 0.06 # then this often, so Bore (0.1 mm a step) is quick to raise
 
 
 # R11 (phone scroll affordance). A fresh Theme hands the vertical scrollbar no width at all: 4.7 derives
@@ -708,9 +730,208 @@ func _apply_geometry() -> void:
 	_fit_page_area.call_deferred() # R11: after this size lands, fold the top into the scroll if the column is short
 
 
+# Switches the panel between riding (mouse/touch, no button focus) and Engine setup (pad-driven, focusable buttons).
+# On: every BaseButton can take focus and the selected tab is focused. Off: every BaseButton goes back to FOCUS_NONE
+# and focus is released if it is inside the panel. Text fields and sliders keep their own focus modes either way, so
+# they stay reachable with the pad too.
+func set_pad_navigation(on: bool) -> void:
+	pad_navigation = on
+	set_process(on) # repeat d-pad up/down while a focused SpinBox is held (see _input / _process)
+	_pad_step_dir = 0.0
+	_pad_step_timer = 0.0
+	_no_button_focus(self)
+	_wire_pad_neighbors()
+	if on:
+		_wire_pad_neighbors.call_deferred() # after the visibility/layout changes of the frame have landed
+		_grab_pad_focus()
+		if not visible:
+			_grab_pad_focus.call_deferred()
+		return
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused != null and (focused == self or is_ancestor_of(focused)):
+		focused.release_focus()
+
+
+# What a pad user should land on: the tab of the page on screen, else the first visible button, else the search field.
+# Nothing is focused while the panel is hidden; _on_panel_visibility_changed catches up when it is shown.
+func _grab_pad_focus() -> void:
+	if not pad_navigation or not is_inside_tree() or not visible:
+		return
+	var pick: Control = null
+	if _category >= 0 and _category < _tabs.size() and _tabs[_category].is_visible_in_tree() and not _tabs[_category].disabled:
+		pick = _tabs[_category]
+	if pick == null:
+		for tab in _tabs:
+			if tab.is_visible_in_tree() and not tab.disabled:
+				pick = tab
+				break
+	if pick == null:
+		pick = _first_focusable(self)
+	if pick == null and _search != null and _search.is_visible_in_tree():
+		pick = _search
+	if pick != null:
+		pick.grab_focus()
+
+
+func _first_focusable(node: Node) -> Control:
+	if node is BaseButton:
+		var button := node as BaseButton
+		if button.focus_mode != Control.FOCUS_NONE and not button.disabled and button.is_visible_in_tree():
+			return button
+	for child in node.get_children():
+		var found := _first_focusable(child)
+		if found != null:
+			return found
+	return null
+
+
+func _on_panel_visibility_changed() -> void:
+	if visible and pad_navigation:
+		_grab_pad_focus.call_deferred()
+
+
+# Up/down on a focused SpinBox changes its value (see _input), so the usual up/down row navigation is busy while a
+# number field holds the focus. Left/right then walks the visible focusable controls in reading order instead of Godot's
+# geometric guess, so the pad can move from Cylinders to Bore to Stroke and back. Neighbours are only written on the
+# SpinBoxes' inner LineEdits; while one is being edited, LineEdit consumes left/right for the caret before focus
+# navigation sees them, so keyboard editing is unchanged.
+func _wire_pad_neighbors() -> void:
+	var spin_fields: Array[Control] = []
+	for node in find_children("*", "SpinBox", true, false):
+		var edit := (node as SpinBox).get_line_edit()
+		if edit != null:
+			spin_fields.append(edit)
+			edit.focus_neighbor_left = NodePath()
+			edit.focus_neighbor_right = NodePath()
+	if not pad_navigation or not is_inside_tree():
+		return
+	var order: Array[Control] = []
+	for node in find_children("*", "Control", true, false):
+		var control := node as Control
+		if control == null or control.focus_mode == Control.FOCUS_NONE or not control.is_visible_in_tree():
+			continue
+		if control is SpinBox or control is ScrollBar:
+			continue # a SpinBox's focus lives on its inner LineEdit, listed separately below
+		if control is BaseButton and (control as BaseButton).disabled:
+			continue
+		order.append(control)
+	order.sort_custom(func(a: Control, b: Control) -> bool:
+		var pa := a.global_position
+		var pb := b.global_position
+		if absf(pa.y - pb.y) > 4.0:
+			return pa.y < pb.y
+		return pa.x < pb.x)
+	for i in order.size():
+		var control := order[i]
+		if not spin_fields.has(control):
+			continue
+		var prev: Control = order[i - 1] if i > 0 else null
+		var next: Control = order[i + 1] if i + 1 < order.size() else null
+		if prev != null:
+			control.focus_neighbor_left = control.get_path_to(prev)
+		if next != null:
+			control.focus_neighbor_right = control.get_path_to(next)
+
+
+# A SpinBox's inner LineEdit takes focus while the pad drives the panel (the SpinBox itself is FOCUS_NONE in 4.7).
+func _focused_spinbox() -> SpinBox:
+	if not is_inside_tree():
+		return null
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused == null or not (focused is LineEdit):
+		return null
+	var parent := focused.get_parent()
+	if parent is SpinBox and (parent as SpinBox).get_line_edit() == focused:
+		return parent as SpinBox
+	return null
+
+
+# D-pad up/down on a focused SpinBox changes its value: in setup mode the pad has no mouse to click the little
+# arrows with, and in Godot 4.7 a SpinBox's arrows are drawn, not focusable buttons. The press is consumed here so
+# focus stays on the field (otherwise up/down would move focus away before the value could change); left/right still
+# move focus out of the field as usual, and holding up/down repeats in _process.
+func _input(event: InputEvent) -> void:
+	if not pad_navigation or not is_inside_tree() or not visible:
+		return
+	var up := event.is_action_pressed("ui_up")
+	var down := event.is_action_pressed("ui_down")
+	if not (up or down):
+		return
+	var spin := _focused_spinbox()
+	if spin == null:
+		return
+	get_viewport().set_input_as_handled()
+	var direction := 1.0 if up else -1.0
+	if _pad_step_dir != direction:
+		_pad_step_dir = direction
+		_pad_step_timer = PAD_STEP_REPEAT_DELAY
+		_step_spin(spin, direction)
+
+
+func _process(delta: float) -> void:
+	if _pad_step_dir == 0.0:
+		return
+	var held := Input.is_action_pressed("ui_up") if _pad_step_dir > 0.0 else Input.is_action_pressed("ui_down")
+	var spin := _focused_spinbox()
+	if not held or spin == null or not pad_navigation or not visible:
+		_pad_step_dir = 0.0
+		return
+	_pad_step_timer -= delta
+	if _pad_step_timer <= 0.0:
+		_pad_step_timer = PAD_STEP_REPEAT_EVERY
+		_step_spin(spin, _pad_step_dir)
+
+
+func _step_spin(spin: SpinBox, direction: float) -> void:
+	var step := spin.step if spin.step > 0.0 else 1.0
+	spin.value = spin.value + direction * step # Range clamps to min/max (and honours allow_greater / allow_lesser)
+
+
+# A text field with the pad driving the panel: open the on-screen keyboard overlay when it exists (scripts/ui/
+# onscreen_keyboard.gd, one keyboard per field). The group check and the _osk_open guard stop a second focus_entered
+# from stacking keyboards or reopening one that is closing. Before the overlay lands this is a silent no-op.
+func _on_text_field_focused(field: LineEdit) -> void:
+	if not pad_navigation or not is_inside_tree() or _osk_open:
+		return
+	if not ResourceLoader.exists(ONSCREEN_KEYBOARD_PATH):
+		return
+	if not get_tree().get_nodes_in_group("onscreen_keyboard").is_empty():
+		return
+	var keyboard = load(ONSCREEN_KEYBOARD_PATH)
+	if keyboard == null or not keyboard.has_method("open"):
+		return
+	_osk_open = true
+	keyboard.open(get_tree(), field)
+	var opened := get_tree().get_nodes_in_group("onscreen_keyboard")
+	if opened.is_empty():
+		_osk_open = false
+		return
+	for node in opened:
+		if not node.tree_exited.is_connected(_on_osk_closed):
+			node.tree_exited.connect(_on_osk_closed)
+
+
+func _on_osk_closed() -> void:
+	# Wait a frame: if the overlay hands focus back to the field as it closes, that focus_entered must not reopen it.
+	_finish_osk_close.call_deferred()
+
+
+func _finish_osk_close() -> void:
+	_osk_open = false
+	if not is_inside_tree():
+		return
+	# Done/Cancel hands focus back to the field. Leave it out of caret-editing, so d-pad left/right keeps walking the
+	# panel (Build name -> Save, for instance); up/down navigate either way.
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused is LineEdit and is_ancestor_of(focused):
+		(focused as LineEdit).unedit()
+
+
+# The single rule for button focus in the panel: FOCUS_ALL while the pad drives Engine setup, FOCUS_NONE while riding
+# (A is the brake). Called by _ready and set_pad_navigation; PanelBuilds applies the same flag to rows it creates later.
 func _no_button_focus(node: Node) -> void:
 	if node is BaseButton:
-		(node as BaseButton).focus_mode = Control.FOCUS_NONE
+		(node as BaseButton).focus_mode = Control.FOCUS_ALL if pad_navigation else Control.FOCUS_NONE
 	for child in node.get_children():
 		_no_button_focus(child)
 
@@ -762,10 +983,41 @@ func _row_matches(key: String, needle: String) -> bool:
 	return String(_row_labels[key].text).to_lower().contains(needle) or String(PanelSchema.CONTROLS.get(key, {}).get("search", "")).contains(needle)
 
 
+const EXHAUST_ROWS := ["header", "header_primary_mm", "collector_mm", "collector_back_mm", "catalytic_converter", "catalyst_length_mm",
+		"exhaust_outlets", "muffler_style", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint"]
+var _exhaust_titles := {} # section heading -> its rows
+var _exhaust_note: Label
+
+
+# False for an exhaust row that changes nothing on this engine.
+func _exhaust_row_applies(key: String) -> bool:
+	if _controls["stroke_type"].selected == 1:
+		return false # a two-stroke wears an expansion chamber, which has no settings
+	var bike := str(_vehicle_settings.get("vehicle_type", "motorcycle")) != "car"
+	var v: bool = _controls["layout"].get_item_text(_controls["layout"].selected) == "V"
+	var cylinders := int(_controls["cyl"].value)
+	var header := str(PanelSchema.raw("header", _controls["header"].get_item_text(_controls["header"].selected)))
+	if _controls["exhaust_route"].selected == 2 and not v and key in ["muffler_style", "muffler_length_mm", "muffler_diameter_mm",
+			"header", "collector_back_mm", "catalyst_length_mm"]:
+		return false # the borrowed box brings its own muffler, merge and catalyst station
+	if key == "header":
+		return bike and cylinders == 4
+	if key == "collector_mm": # a V twin with a muffler per cylinder never merges its pipes
+		return not (bike and v and cylinders == 2 and _controls["exhaust_outlets"].selected == 2)
+	if key == "catalyst_length_mm":
+		return _controls["catalytic_converter"].selected == 1
+	if key in ["muffler_length_mm", "muffler_diameter_mm"]: # the Panigale's box under the engine is one fixed shape
+		return not (bike and v and cylinders == 4 and header != "4-1" and _controls["muffler_style"].selected == 0 \
+				and _controls["exhaust_route"].selected != 0)
+	return true
+
+
 # False for a boost row this engine does not use: only a motor-driven compressor has a battery, and a blower geared to the crank has no
 # response time.
 func _row_applies(key: String) -> bool:
 	var electric := bool(_vehicle_settings.get("electric_compressor", false))
+	if key in EXHAUST_ROWS and not _exhaust_row_applies(key):
+		return false
 	if key == "exhaust_outlets" or key in ["exhaust_route", "underbody_joint"]:
 		var layout_box: OptionButton = _controls["layout"]
 		var cylinders := int(_controls["cyl"].value)
@@ -887,6 +1139,8 @@ func _refresh_twin() -> void:
 	_crank_label.visible = inline and count in [3, 4]
 	crank.visible = _crank_label.visible
 	_refresh_firing_order()
+	if pad_navigation:
+		_wire_pad_neighbors.call_deferred() # the rows shown depend on the cylinder count / layout
 
 
 func _current_fire_angles() -> Array:
@@ -991,7 +1245,7 @@ func _populate_preset_dropdown(library: Dictionary) -> void:
 		_preset_button.add_item(display_name)
 	_preset_button.disabled = _preset_button.get_item_count() == 0
 	# Show the engine from the previous session, then CBR150R; the controls stay at the spec defaults
-	# until a preset is chosen (or restored).
+	# until a preset is chosen or restore_last_engine() applies the one shown.
 	if _preset_button.get_item_count() > 0:
 		var pick := _preset_ids.find(PanelPresets.last_engine())
 		if pick < 0:
@@ -1126,6 +1380,8 @@ func _select_category(index: int) -> void:
 		_show_section(_pages_root, index)
 	if index < _tabs.size():
 		_tabs[index].button_pressed = true
+	if pad_navigation:
+		_wire_pad_neighbors.call_deferred()
 
 
 # Forced induction shows for a bike with a compressor or a turbo; Rider aids for a bike with a quickshifter, launch control or a
@@ -1135,13 +1391,22 @@ func _refresh_categories() -> void:
 		return
 	var boosted := float(_vehicle_settings.get("max_boost_ratio", 1.0)) > 1.0 or bool(_vehicle_settings.get("electric_compressor", false)) or str(_vehicle_settings.get("compressor_map_id", "")) != ""
 	_tabs[5].visible = boosted
-	for key in ["compressor_battery", "compressor_power", "compressor_charge", "boost_time", "exhaust_route", "underbody_joint", "exhaust_outlets"]:
+	for key in ["compressor_battery", "compressor_power", "compressor_charge", "boost_time"] + EXHAUST_ROWS:
 		if _search.text.strip_edges() == "" or not _row_applies(key): # a search has its own rows showing
 			_controls[key].visible = _row_applies(key)
 			_label_of(_controls[key]).visible = _row_applies(key)
+	# the Panigale's box is for bikes that are not a V; the Panigale carries it as "Under the engine"
+	var layout_box: OptionButton = _controls["layout"]
+	(_controls["exhaust_route"] as OptionButton).set_item_disabled(2, layout_box.get_item_text(layout_box.selected) == "V")
+	for title in _exhaust_titles:
+		title.visible = _exhaust_titles[title].any(_row_applies)
+	_exhaust_note.text = "A two-stroke's expansion chamber has no settings yet." if _controls["stroke_type"].selected == 1 \
+			else "A size left at 0 uses the standard value."
 	_tabs[6].visible = true # every bike can use the aids; the factory fit only sets the default
 	if not _tabs[_category].visible:
 		_select_category(0)
+	if pad_navigation:
+		_wire_pad_neighbors.call_deferred() # rows came and went: refresh the SpinBox left/right neighbours
 
 
 # The control values as the preset set them; a row whose value differs from this is marked changed (a hot square before its label).
@@ -1417,7 +1682,7 @@ func _set_quiet(box: SpinBox, value: float) -> void:
 func _select_text(option, text: String) -> void:
 	for i in option.item_count:
 		# F33: presets speak the stored value; an option may show a player word instead. Match both.
-		if option.get_item_text(i) == text or option.get_item_text(i) == PanelSchema.display_of_raw(text):
+		if option.get_item_text(i) == text or PanelSchema.raw_of_display(option.get_item_text(i)) == text:
 			option.select(i)
 
 

@@ -17,6 +17,15 @@ const LANE_GAP := 0.08 # 8 mm between neighbouring runners
 const MERGE := 2.8 # run length per unit of sideways move into a merge: about 20 degrees
 
 
+# The front wheel on a chain's side, empty when the car has none. A forward engine's front-most exhaust port can lie inside the
+# front tyre's length; that primary must stay inboard of the whole wheel assembly until it is behind the tyre.
+static func _front_wheel(car: CarModel, side: int) -> Dictionary:
+	for info in car._wheel_info:
+		if info.front and info.side == side:
+			return info
+	return {}
+
+
 static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vector3], car: CarModel) -> ExhaustLayout:
 	var layout := ExhaustLayout.new()
 	var xf: Transform3D = car.global_transform if car.is_inside_tree() else car.transform
@@ -58,6 +67,20 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 	var pipes_out: Array[ExhaustLayout.Pipe] = []
 	for chain in chains:
 		var s: int = chain[0]
+		# A primary whose port is inside the front tyre's length is kept inboard of the wheel assembly until behind it.
+		var front_wheel := _front_wheel(car, s)
+		var front_safe_x := 0.0
+		var front_clear_z := -INF
+		var front_detour_x := 0.0
+		var front_detour_ok := false
+		if not front_wheel.is_empty():
+			var front_inboard_x: float = front_wheel.centre.x - s * maxf(front_wheel.width * 0.5, CarDrivetrain.DISC_IN + CarDrivetrain.UPRIGHT_IN)
+			front_safe_x = front_inboard_x - s * (radius + 0.25)
+			front_clear_z = front_wheel.centre.z - front_wheel.radius - 0.5
+			var detour_mag: float = minf(lane, absf(front_safe_x))
+			if detour_mag > car.drivetrain.shaft_x + radius + 0.2:
+				front_detour_x = s * detour_mag
+				front_detour_ok = true
 		var idx: Array = chain[1].duplicate()
 		# rear-most first and innermost: a runner from further forward passes outboard of every drop behind it
 		idx.sort_custom(func(a, b): return local[a].z < local[b].z if not is_equal_approx(local[a].z, local[b].z) else local[a].y < local[b].y)
@@ -85,9 +108,15 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 			# a half whose lanes end outboard of a rear tyre merges further forward, to be back inboard before the tyre starts
 			var limit := (spec.rear_track_mm - spec.rear_tire_width_mm) * 0.5 * Units.MM_TO_SCENE - secondary_r - 2.0 * LANE_GAP
 			var tyre_front := car.rear_axle.z + spec.wheel_radius_m * ExhaustLayout.M + 0.1
-			var outboard := chunks.size() > 1 and absf(meet_x) > limit
+			# only when the merge is behind the tyre's front: with the merge ahead of it, going back there first would be a U-turn
+			var outboard := chunks.size() > 1 and absf(meet_x) > limit and merge_z < tyre_front + 1.0
 			if outboard:
 				meet.z = maxf(meet.z, tyre_front + 1.4 * (absf(meet_x) - limit)) # about 35 degrees inward
+			# where the lanes turn in: the same station for the whole half, and behind its rear-most port so none runs forward first
+			var turn_z := meet.z + 0.3 + MERGE * 0.5 * pitch * (chunk.size() - 1)
+			for pi in chunk:
+				turn_z = minf(turn_z, local[pi].z - 0.4)
+			turn_z = maxf(turn_z, meet.z + 0.6)
 			var feeders: Array[int] = []
 			for j in chunk.size():
 				var pi: int = chunk[j]
@@ -98,9 +127,22 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 					p,
 					p + out * 0.45,
 					Vector3(lane_x, low_y, p.z), # down in its own port's plane, so it misses the next drop
-					Vector3(lane_x, low_y, meet.z + 0.3 + MERGE * 0.5 * pitch * (chunk.size() - 1)), # all turn in at one station, so none crosses another
+					Vector3(lane_x, low_y, turn_z),
 					meet,
 				]
+				if front_detour_ok and absf(lane_x) > absf(front_safe_x) and p.z > front_clear_z and turn_z < front_clear_z - 0.05:
+					way = [
+						p,
+						p + out * 0.45,
+						Vector3(front_detour_x, low_y, p.z),
+						Vector3(front_detour_x, low_y, front_clear_z),
+						Vector3(lane_x, low_y, front_clear_z),
+						Vector3(lane_x, low_y, turn_z),
+						meet,
+					]
+				# two ports side by side across one head (a W): the upper pipe crosses over the lower port level, then drops
+				if chunk.any(func(o): return o != pi and absf(local[o].z - p.z) < pitch * 0.5 and local[o].y < p.y - 0.2):
+					way = [p, p + out * 0.12, Vector3(p.x + s * 0.7, p.y + 0.2, p.z), Vector3(lane_x, p.y - 0.7, p.z)] + way.slice(2)
 				var pipe := ExhaustLayout._pipe("primary %d" % (pi + 1), "primary", _to_scene(ExhaustLayout._route(way, bend), xf), radius)
 				pipe.cyl = pi
 				feeders.append(pipes_out.size())
@@ -110,7 +152,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 				# this half's collector pipe, running rearward into the bank's merge point
 				var sec_way: Array = [meet, meet + back * 0.5, Vector3(mid_x, low_y, merge_z)]
 				if outboard:
-					sec_way = [meet, meet + back * 0.2, Vector3(s * limit, low_y + 2.0 * (secondary_r + LANE_GAP), tyre_front), Vector3(mid_x, low_y, merge_z)] # over the inner half's merge
+					# both halves are back inboard before the tyre; the outer half passes over the inner one
+					sec_way = [meet, meet + back * 0.2, Vector3(s * limit, low_y + 3.0 * ci * (secondary_r + LANE_GAP), tyre_front), Vector3(mid_x, low_y, merge_z)]
 				var sec := ExhaustLayout._pipe("secondary %d" % (ci + 1), "secondary", _to_scene(ExhaustLayout._route(sec_way, bend), xf), secondary_r)
 				sec.feeders = feeders
 				secondaries.append(pipes_out.size())

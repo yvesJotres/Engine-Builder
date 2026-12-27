@@ -86,8 +86,18 @@ func _init() -> void:
 	for pipe in layout.pipes:
 		if pipe.feeders.size() < 2:
 			continue
-		for index in pipe.feeders:
+		for f in pipe.feeders.size():
+			var index: int = pipe.feeders[f]
 			var inlet: ExhaustLayout.Pipe = layout.pipes[index]
+			# a secondary slips into a socket of its own: the pipe ends inside it, and a spring is hooked across the joint
+			if Exhaust._merges(layout, pipe):
+				if inlet.kind == "secondary":
+					var socket := exhaust.get_node_or_null("SlipSocket%d" % f) as MeshInstance3D
+					check(socket != null and socket.get_aabb().grow(0.05).has_point(exhaust.drawn[inlet][0][-1]),
+						"%s ends inside its socket" % inlet.name)
+					check(exhaust.has_node("CollectorSpring%dHook0" % f) and exhaust.has_node("CollectorSpring%dHook1" % f),
+						"%s: its spring is hooked at both ends" % inlet.name)
+				continue
 			var joint := exhaust.get_node_or_null("Joint_" + inlet.name.replace(" ", "")) as MeshInstance3D
 			check(joint != null, "%s: open seam at %s" % [inlet.name, pipe.name])
 			if joint == null:
@@ -133,25 +143,12 @@ func _init() -> void:
 		check(hanger.get_node_or_null("Bobbin") != null, "the hanger has a rubber bobbin")
 		var canister := pipe_of(layout, "muffler")
 		if canister != null and canister.pts.size() >= 2:
-			# The hanger is welded to the top of the canister at its mid-length station, so it is measured
-			# against the path point it was placed on, not the straight chord between the ends: the canister
-			# climbs, and the chord cuts the corner the strap actually follows.
-			var best := 0
-			var best_d := INF
-			for index in canister.pts.size():
-				var flat: Vector3 = canister.pts[index] - hanger.global_position
-				flat.y = 0.0
-				if flat.length() < best_d:
-					best_d = flat.length()
-					best = index
-			var station := float(best) / float(maxi(canister.pts.size() - 1, 1))
-			var radius: float = canister.outer_radii()[mini(best, canister.radii.size() - 1)]
-			var lift: float = hanger.global_position.y - canister.pts[best].y
-			check(best_d < 0.05, "the hanger stands on the canister axis (%.3f units off it)" % best_d)
-			check(station > 0.35 and station < 0.75,
-				"the hanger picks the canister up at mid-length (station %.2f)" % station)
-			check(absf(lift - radius) < 0.05,
-				"the hanger sits on the canister's top surface (%.3f up, radius %.3f)" % [lift, radius])
+			# The lug stands on the front strap (Ninja 300, H2R and CBR1000RR-R all pick the can up near its front).
+			# exhaust_mounts_test.gd checks the rest of the way to the frame.
+			var on_axis := Geometry3D.get_closest_point_to_segment(hanger.position, canister.pts[0], canister.pts[-1])
+			var station := canister.pts[0].distance_to(on_axis) / canister.pts[0].distance_to(canister.pts[-1])
+			check(station > 0.15 and station < 0.45, "the hanger picks the canister up near its front (station %.2f)" % station)
+			check(absf(hanger.position.x - on_axis.x) < 0.02 and hanger.position.y > on_axis.y, "the hanger stands on top of the canister")
 
 	# ---- the catalyst is shrouded ----
 	var shield := exhaust.get_node_or_null("CatalystShield") as MeshInstance3D

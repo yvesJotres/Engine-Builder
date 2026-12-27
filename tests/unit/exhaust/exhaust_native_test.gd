@@ -67,6 +67,16 @@ func _level(x: PackedFloat32Array, hz: float) -> float:
 	return sum.length()
 
 
+# How far an 800 K pipe cools in 5 s with no flow, K.
+func _cools(pack: float) -> float:
+	var gas := ExhaustGas.new()
+	gas.build(_layout([_pipe(0.4, 0.0245, pack)]))
+	gas.set_wall_temperature(800.0)
+	for i in 12000:
+		gas.advance(1.0 / 2400.0)
+	return 800.0 - gas.max_wall_temperature()
+
+
 # Rms of what is left of a steady outflow's changes from sample to sample, against the flow itself.
 func _buzz(id: String, can: String) -> float:
 	var spec := DynoRunner.spec_for(id)
@@ -102,6 +112,10 @@ func _init() -> void:
 		var loss := 20.0 * log(_level(plain, hz) / _level(packed, hz)) / log(10.0)
 		print("packed silencer at %.0f Hz: %.1f dB, measured %.0f dB" % [hz, loss, measured[hz]])
 		check(absf(loss - measured[hz]) < 7.0, "the packed silencer absorbs like the measured one at %.0f Hz" % hz)
+	var bare := _cools(0.0)
+	var wrapped := _cools(0.0822)
+	print("an 800 K pipe cools %.1f K in 5 s bare, %.1f K wrapped in fibre" % [bare, wrapped])
+	check(wrapped < 0.25 * bare, "the fibre keeps the core hot")
 	# each of these once sang by itself: a chamber without its catalyst's drag, a sudden step in bore, and an open pipe with lagging wall heat
 	for id: String in ["honda_cbr150r", "kawasaki_ninja_300", "honda_cbr1000rrr_sp"]:
 		for can: String in ["", "stock", "chambered", "none"]:

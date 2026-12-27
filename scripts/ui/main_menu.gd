@@ -7,7 +7,7 @@ extends Control
 # looks for before it reloads the game in place (patcher.gd, _on_main_menu).
 
 const GAME_SCENE := "res://scenes/main.tscn"
-const START_MODE := "start_mode" # root meta, read by main.gd: "continue", "new", "builds" or "tutorial"
+const START_MODE := "start_mode" # root meta, read by main.gd: "continue", "new", "builds", "tutorial" or "explore"
 const BACKDROP := "res://assets/ui/title_backdrop.jpg"
 const SETTINGS_PATH := "user://settings.cfg"
 const BUILDS_PATH := "user://engine_builds.cfg"
@@ -16,12 +16,14 @@ const UiTheme := preload("res://scripts/ui/theme/ui_theme.gd")
 const PatchInfo := preload("res://scripts/platform/updates/patch_info.gd")
 const Credits := preload("res://scripts/ui/credits.gd")
 const LoadingScreen := preload("res://scripts/ui/loading_screen.gd")
+const GamepadCalibration := preload("res://scripts/ui/gamepad_calibration.gd")
 
 var play_button: Button
 var play_caption: Label # under Continue: which engine it picks up
 var new_button: Button
 var builds_button: Button
 var tutorial_button: Button
+var explore_button: Button
 var options_button: Button
 var credits_button: Button
 var quit_button: Button
@@ -38,6 +40,9 @@ var _starting := false
 
 
 func _ready() -> void:
+	# Read the saved controller profiles first: boot() also teaches the menu buttons the calibrated ui_accept /
+	# ui_cancel / d-pad mapping, so the pad can drive the title screen from its first frame.
+	Gamepad.boot()
 	_settings.load(SETTINGS_PATH)
 	_build()
 	get_viewport().size_changed.connect(_fit)
@@ -190,6 +195,8 @@ func _build() -> void:
 	builds_button = _button("Builds (%d)" % builds, "")
 	builds_button.visible = builds > 0
 	builds_button.pressed.connect(_start.bind("builds"))
+	explore_button = _button("Explore Badung", "")
+	explore_button.pressed.connect(_start.bind("explore"))
 	tutorial_button = _button("Tutorial", "")
 	tutorial_button.pressed.connect(_start.bind("tutorial"))
 	_gap(UiTheme.SP_5)
@@ -223,6 +230,9 @@ func _build() -> void:
 	credits_dialog.min_size = Vector2i(460, 0)
 	add_child(credits_dialog)
 	_build_options()
+	# Closing a dialog (OK, Esc or pad B) hands focus back to Play so the pad can keep moving through the menu.
+	credits_dialog.visibility_changed.connect(_on_dialog_visibility_changed.bind(credits_dialog))
+	options_dialog.visibility_changed.connect(_on_dialog_visibility_changed.bind(options_dialog))
 
 
 func _button(text: String, variation: String) -> Button:
@@ -315,11 +325,53 @@ func _build_options() -> void:
 			_save_setting("fullscreen", on)
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
 		box.add_child(fullscreen)
+	# Controller calibration: a pad Godot has no mapping for still rides after this. It opens as its own overlay
+	# (scripts/ui/gamepad_calibration.gd) and the dialog is closed first because embedded windows draw above CanvasLayers.
+	var calibrate := Button.new()
+	calibrate.text = "Calibrate controller"
+	calibrate.custom_minimum_size = Vector2(0, 44)
+	calibrate.pressed.connect(_open_controller_calibration)
+	box.add_child(calibrate)
 	var more := Label.new()
 	more.text = "More options are in the pause menu, in the game."
 	more.theme_type_variation = "Muted"
 	box.add_child(more)
 	add_child(options_dialog)
+
+
+# Opens the controller calibration overlay (scripts/ui/gamepad_calibration.gd). The Options dialog is an embedded
+# window and embedded windows draw above CanvasLayers, so it is hidden first; focus returns to Play once the overlay
+# closes, so the menu can be driven with the pad alone.
+func _open_controller_calibration() -> void:
+	options_dialog.hide()
+	GamepadCalibration.open(get_tree())
+	for node in get_tree().get_nodes_in_group("gamepad_calibration"):
+		if not node.tree_exited.is_connected(_on_calibration_closed):
+			node.tree_exited.connect(_on_calibration_closed)
+
+
+func _on_calibration_closed() -> void:
+	_restore_focus.call_deferred()
+
+
+func _on_dialog_visibility_changed(dialog: Window) -> void:
+	if not dialog.visible:
+		_restore_focus.call_deferred()
+
+
+# Puts focus back where the pad can move again: Play, unless a dialog or another overlay still owns the screen.
+func _restore_focus() -> void:
+	if not is_inside_tree() or play_button == null:
+		return
+	for dialog in [credits_dialog, options_dialog]:
+		if dialog != null and dialog.visible:
+			return
+	if not get_tree().get_nodes_in_group("gamepad_calibration").is_empty():
+		return
+	if not get_tree().get_nodes_in_group("onscreen_keyboard").is_empty():
+		return
+	if play_button.is_visible_in_tree():
+		play_button.grab_focus()
 
 
 # Wide window (desktop, landscape phone): the column at the left, big title. A narrow one: centred, smaller

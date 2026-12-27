@@ -19,9 +19,20 @@ const TONE_RING_OUTER := 0.60
 const TONE_RING_READ_SHARE := TONE_RING_INNER + (TONE_RING_OUTER - TONE_RING_INNER) * (TONE_RING_WINDOW_LO + TONE_RING_WINDOW_HI) * 0.5
 const CARRIER_THICKNESS := 0.055 # scene units, 5.5 mm: the aluminium plate between hub and friction ring
 const CARRIER_OFFSET := 0.025 # scene units: the carrier sits this far inboard of the disc plane
+# Sizes and sources: docs/brake_references.md, "Hoses and banjo fittings".
+const HOSE_RADIUS := 0.051 # 10.2 mm OD, SAE J1401 1/8 in hose
+const BANJO_RADIUS := 0.105 # M10 eye, 21 mm OD
+const BANJO_HEIGHT := 0.13 # 13 mm
+const ARM_AIR := 0.1 # 10 mm the rear hose stands off the arm, so its bends do not dip into it (estimate)
 
 
 static func add_brake_rotor(wheel: Node3D, x: float, radius: float, material: Material, dark: Material, has_abs: bool, rotor_scene: PackedScene = null, suffix: String = "", fitment: BikeRunningGear.Brake = null) -> void:
+	if fitment != null and fitment.rotor == BikeRunningGear.Rotor.R1M:
+		FrontR1M.add_disc(wheel, x, material, dark, suffix, has_abs)
+		return
+	if fitment != null and fitment.rotor == BikeRunningGear.Rotor.R1M_REAR:
+		RearR1M.add_disc(wheel, x, material, dark, has_abs)
+		return
 	var stock := fitment != null and fitment.rotor != BikeRunningGear.Rotor.GENERIC
 	var thickness := fitment.thickness if stock else ROTOR_THICKNESS
 	var petals := fitment.petals if stock else 0
@@ -135,22 +146,30 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	var front_side: float = host._front_brake_side
 	var rear_side: float = host._rear_brake_side
 	var front_centre := front + Vector3(front_side * (host._front_half + 0.06), 0.0, 0.0)
-	var rear_centre := rear + Vector3(rear_side * (host._rear_half + 0.06), 0.0, 0.0)
+	var rear_centre := rear + Vector3(rear_side * (host._rear_half + 0.06 - parts.rear.inset), 0.0, 0.0)
 	var leg := BikeForks.leg(host, front_side)
-	if parts.front.caliper == BikeRunningGear.Caliper.GENERIC:
+	var r1m := parts.front.rotor == BikeRunningGear.Rotor.R1M
+	if r1m:
+		FrontR1M.add_caliper(brakes, "FrontCaliper", front_centre, front_side, parts.rake_deg, steel, dark)
+	elif parts.front.caliper == BikeRunningGear.Caliper.GENERIC:
 		add_radial_caliper(brakes, "FrontCaliper", front_centre, parts.front.radius, front_side, steel, dark)
 		BikeCalipers.mount_to_fork(brakes.get_node("FrontCaliper") as Node3D, front_side, leg[0], leg[1], true, steel, dark)
 	else:
 		var caliper := BikeCalipers.add(brakes, "FrontCaliper", front_centre, front_side, parts.front, true, steel, dark)
 		BikeCalipers.mount_to_fork(caliper, front_side, leg[0], leg[1],
 			parts.front.caliper == BikeRunningGear.Caliper.RADIAL_FOUR_PISTON, steel, dark)
-	if not host._single_front_disc:
+	if r1m:
+		FrontR1M.add_caliper(brakes, "FrontCaliperLeft", front + Vector3(host._front_half + 0.06, 0.0, 0.0), 1.0, parts.rake_deg, steel, dark)
+	elif not host._single_front_disc:
 		# the second front disc is the world +X one, i.e. the rider's LEFT; the caliper names are rider words, as every
 		# other side word on the bike is (the caliper above is on _front_brake_side = world -X = the rider's right)
 		add_radial_caliper(brakes, "FrontCaliperLeft", front + Vector3(host._front_half + 0.06, 0.0, 0.0), host._front_disc_radius, 1.0, steel, dark)
 		var left_leg := BikeForks.leg(host, 1.0)
 		BikeCalipers.mount_to_fork(brakes.get_node("FrontCaliperLeft") as Node3D, 1.0, left_leg[0], left_leg[1], true, steel, dark)
-	if parts.rear.caliper == BikeRunningGear.Caliper.GENERIC:
+	var r1m_rear := parts.rear.rotor == BikeRunningGear.Rotor.R1M_REAR
+	if r1m_rear:
+		RearR1M.add_caliper(brakes, "RearCaliper", rear_centre, rear_side, steel, dark)
+	elif parts.rear.caliper == BikeRunningGear.Caliper.GENERIC:
 		add_radial_caliper(brakes, "RearCaliper", rear_centre, parts.rear.radius, rear_side, steel, dark, false)
 		var rear_caliper_node := brakes.get_node("RearCaliper") as Node3D
 		var arm_from := rear_caliper_node.position + Vector3(0.0, -0.1, 0.1)
@@ -171,38 +190,77 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 	# on the real machine.
 	var rear_master := countershaft + Vector3(BikeChassis.REAR_BRAKE_PEDAL_SIDE * (half_width + 0.18), 0.05, -1.15)
 	var reservoir_mat := Materials.named("reservoir")
-	if not parts.integral_front_reservoir:
-		add_front_master(brakes, rider_right_bar, steel, dark, reservoir_mat)
+	if parts.front_master == "cbr250rr_axial":
+		front_master = FrontCBR250RR.add_master(brakes, rider_right_bar, steel, dark)
+	elif not parts.integral_front_reservoir:
+		front_master = add_front_master(brakes, rider_right_bar, steel, dark, reservoir_mat)
 	else:
 		front_master = add_axial_master(brakes, rider_right_bar, steel, dark)
-	add_master_cylinder(brakes, "RearMasterCylinder", rear_master, steel)
-	for item in [["RearReservoir", rear_master + Vector3(0, 0.45, 0)]]:
-		var reservoir := MeshInstance3D.new()
-		reservoir.name = item[0]
-		var shape := CylinderMesh.new()
-		shape.top_radius = 0.13
-		shape.bottom_radius = 0.11
-		shape.height = 0.25
-		reservoir.mesh = shape
-		reservoir.material_override = reservoir_mat
-		reservoir.position = item[1]
-		brakes.add_child(reservoir)
-		BikeChassis.add_member(brakes, "%sCap" % item[0], item[1] + Vector3(0, 0.12, 0), item[1] + Vector3(0, 0.16, 0), 0.14, dark)
-	var lug := rear_master + Vector3(-BikeChassis.REAR_BRAKE_PEDAL_SIDE * 0.12, 0.45, 0) # bolted to the heel guard
-	BikeChassis.add_member(brakes, "RearReservoirBracket", rear_master + Vector3(0, 0.45, 0), lug, 0.045, dark)
-	BikeChassis.add_member(brakes, "RearMasterBracket", rear_master, rear_master + Vector3(-BikeChassis.REAR_BRAKE_PEDAL_SIDE * 0.12, 0, 0), 0.05, dark)
-	BikeChassis.add_member(brakes, "RearReservoirHose", rear_master, rear_master + Vector3(0, 0.34, 0), 0.025, dark)
-	# the line runs down the fork leg to the caliper banjo: a real hose follows the leg, it does not cut across the wheel
+	var rear_port := rear_master - Vector3(0.0, 0.10 + BANJO_HEIGHT * 0.5, 0.0)
+	var rear_port_axis := Vector3.UP
+	var pivot := Vector3.ZERO
+	if r1m_rear:
+		pivot = (host.get_node("Chassis/SwingarmPivot") as Node3D).position
+		var port := RearR1M.add_master(brakes, pivot, BikeChassis.REAR_BRAKE_PEDAL_SIDE, steel, dark, reservoir_mat)
+		rear_port = port[0]
+		rear_port_axis = port[1]
+	else:
+		add_master_cylinder(brakes, "RearMasterCylinder", rear_master, steel)
+		for item in [["RearReservoir", rear_master + Vector3(0, 0.45, 0)]]:
+			var reservoir := MeshInstance3D.new()
+			reservoir.name = item[0]
+			var shape := CylinderMesh.new()
+			shape.top_radius = 0.13
+			shape.bottom_radius = 0.11
+			shape.height = 0.25
+			reservoir.mesh = shape
+			reservoir.material_override = reservoir_mat
+			reservoir.position = item[1]
+			brakes.add_child(reservoir)
+			BikeChassis.add_member(brakes, "%sCap" % item[0], item[1] + Vector3(0, 0.12, 0), item[1] + Vector3(0, 0.16, 0), 0.14, dark)
+		var lug := rear_master + Vector3(-BikeChassis.REAR_BRAKE_PEDAL_SIDE * 0.12, 0.45, 0) # bolted to the heel guard
+		BikeChassis.add_member(brakes, "RearReservoirBracket", rear_master + Vector3(0, 0.45, 0), lug, 0.045, dark)
+		BikeChassis.add_member(brakes, "RearMasterBracket", rear_master, rear_master + Vector3(-BikeChassis.REAR_BRAKE_PEDAL_SIDE * 0.12, 0, 0), 0.05, dark)
+		BikeChassis.add_member(brakes, "RearReservoirHose", rear_master, rear_master + Vector3(0, 0.34, 0), 0.025, dark)
+	# Route (ESTIMATE, no routing diagram on file): down the back of the fork leg, and along the top of the swingarm.
 	var behind := Vector3(0.0, 0.0, -parts.fork_stanchion_radius * 1.5 - 0.12) # clear of the seal collar, on the caliper's side
 	var fork_top := BikeForks.at_height(leg[0], leg[1], front.y + 2.7) + behind
 	var fork_mid := BikeForks.at_height(leg[0], leg[1], front.y + 1.7) + behind
-	var front_caliper: Vector3 = (brakes.get_node("FrontCaliper") as Node3D).position + Vector3(0.0, 0.16, 0.0)
-	var rear_caliper: Vector3 = (brakes.get_node("RearCaliper") as Node3D).position + Vector3(0.0, 0.12, 0.0)
-	# Keep a flex loop above the pivot and clip the hose along the top of the
-	# swingarm. The last bend takes it from the outboard guide to the caliper.
 	var rear_x: float = rear_side * (host._rear_half + 0.37)
 	var pivot_guide := Vector3(rear_x, maxf(countershaft.y + 0.65, rear.y + 0.74), countershaft.z - 1.56)
-	var axle_guide := Vector3(rear_x, maxf(rear_caliper.y + 0.08, rear.y + 0.74), rear.z + 0.85)
+	var rear_route: Array = [pivot_guide]
+	if r1m_rear: # from the ABS unit up over the arm, off the photo; from there on it is the same run along the arm
+		rear_route = []
+		for i in RearR1M.LINE_BACK.size():
+			rear_route.append(RearR1M.at(pivot, rear_side * 1.25, RearR1M.LINE_BACK[i]))
+		pivot_guide = rear_route[-1]
+	var on_arm: Array = []
+	var arm := host.get_node_or_null("Chassis/Swingarm%d" % int(rear_side)) as MeshInstance3D
+	if arm != null:
+		# the casting, its brace (a braced arm) and the axle block: the hose rides on whichever is highest
+		var faces := PackedVector3Array()
+		for part in ["Swingarm", "SwingarmRib", "AxleHousing"]:
+			var casting := host.get_node_or_null("Chassis/%s%d" % [part, int(rear_side)]) as MeshInstance3D
+			if casting != null:
+				faces.append_array(casting.transform * casting.mesh.get_faces())
+		for i in rear_route.size() if r1m_rear else 0:
+			rear_route[i].y = maxf(rear_route[i].y, _above(arm_top(faces, rear_route[i].z).y))
+		for share: float in [0.14, 0.3, 0.5] if r1m_rear else [0.3, 0.45, 0.6, 0.75, 0.86]:
+			var top := arm_top(faces, lerpf(pivot_guide.z, rear.z, share))
+			if is_finite(top.y):
+				on_arm.append(top)
+				rear_route.append(top + Vector3(0.0, HOSE_RADIUS + ARM_AIR, 0.0))
+	if r1m_rear:
+		rear_route.append(RearR1M.at(rear, rear_centre.x + rear_side * 0.25, RearR1M.HOSE_OUT))
+	if on_arm.is_empty(): # no arm on the disc's side (single-sided): guide it straight to the caliper
+		rear_route.append(Vector3(rear_x, rear.y + 0.74, rear.z + 0.85))
+
+	var master_port := front_master - Vector3(0.0, BANJO_HEIGHT * 0.5, 0.0)
+	var front_caliper := caliper_port(brakes.get_node("FrontCaliper") as Node3D, front_side, fork_mid)
+	var rear_caliper := caliper_port(brakes.get_node("RearCaliper") as Node3D, rear_side, rear_route[-1]) if not r1m_rear \
+			else RearR1M.caliper_port(brakes.get_node("RearCaliper") as Node3D, rear_side)
+	var front_line: MeshInstance3D
+	var rear_line: MeshInstance3D
 	if has_abs:
 		# the ring sits on the outboard face of the carrier, so the pickup's tip is placed from that face, not from the
 		# disc plane: it has to stop a fraction of a millimetre short of the steel and read over the toothed band
@@ -210,9 +268,22 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 			var side: float = item[2]
 			var brake: BikeRunningGear.Brake = item[3]
 			var gap := (brake.carrier_thickness() + TONE_RING_THICKNESS) * 0.5 - brake.carrier_offset() + 0.007
-			var sensor_pos: Vector3 = item[1] + Vector3(side * gap, brake.radius * TONE_RING_READ_SHARE, 0.0)
-			BikeChassis.add_member(brakes, item[0], sensor_pos + Vector3(side * 0.22, 0.08, 0), sensor_pos, 0.055, dark)
+			var sensor_pos: Vector3 = item[1] + Vector3(side * gap, brake.tone_read_radius(), 0.0)
+			var sensor_from := sensor_pos + Vector3(side * 0.22, 0.08, 0)
+			if brake.rotor == BikeRunningGear.Rotor.R1M: # its ring is on the left disc; the pickup comes out of the fork casting
+				side = -side
+				sensor_pos = front + Vector3(side * (host._front_half + 0.06 + gap), 0, 0) + BikeForks.leg_basis(leg).y * brake.tone_read_radius()
+				sensor_from = sensor_pos + Vector3(side * 0.22, 0, 0)
+			elif brake.rotor == BikeRunningGear.Rotor.R1M_REAR: # low on the caliper's bracket, which holds it
+				sensor_pos = RearR1M.at(rear_centre, rear_centre.x + side * (ROTOR_THICKNESS * 0.5 + TONE_RING_THICKNESS + 0.007), RearR1M.PICKUP)
+				sensor_from = sensor_pos + Vector3(side * 0.12, 0, 0)
+			BikeChassis.add_member(brakes, item[0], sensor_from, sensor_pos, 0.055, dark)
 		var module_pos := countershaft + Vector3(-half_width - 0.10, 0.65, -0.65)
+		if r1m_rear: # inside the frame, on two stays from the shock's crossmember, with the front lines inside the spar
+			module_pos = pivot + RearR1M.MODULE
+			for i in 2:
+				var stay := Vector3(module_pos.x + (i - 0.5) * 0.2, pivot.y + 2.24, 0.0)
+				BikeChassis.add_member(brakes, "ABSModuleStay%d" % i, stay + Vector3(0, 0, module_pos.z + 0.2), stay + Vector3(0, 0, pivot.z), 0.035, dark)
 		var module := MeshInstance3D.new()
 		module.name = "ABSModule"
 		var block := BoxMesh.new()
@@ -221,13 +292,120 @@ static func build_brakes(host: Node3D, rear: Vector3, front: Vector3, countersha
 		module.material_override = steel
 		module.position = module_pos
 		brakes.add_child(module)
-		hose(brakes, "FrontFeed", [front_master, fork_top, module_pos], dark)
-		hose(brakes, "FrontBrakeHose", [module_pos, fork_top, fork_mid, front_caliper], dark)
-		hose(brakes, "RearFeed", [rear_master, module_pos], dark)
-		hose(brakes, "RearBrakeHose", [module_pos, pivot_guide, axle_guide, rear_caliper], dark)
+		var ports := {} # four banjos on the module's top face: in and out, front and rear
+		for item in [["FrontIn", -0.07, 0.11], ["FrontOut", 0.07, 0.11], ["RearIn", -0.07, -0.11], ["RearOut", 0.07, -0.11]]:
+			ports[item[0]] = module_pos + Vector3(item[1], 0.18 + BANJO_HEIGHT * 0.5, item[2])
+		brake_line(brakes, "FrontFeed", master_port, Vector3.UP, [fork_top] if not r1m_rear else RearR1M.spar_route(pivot, 0.06, true), ports.FrontIn, Vector3.UP, steel)
+		front_line = brake_line(brakes, "FrontBrakeHose", ports.FrontOut, Vector3.UP, ([] if not r1m_rear else RearR1M.spar_route(pivot, -0.06)) + [fork_top, fork_mid], front_caliper[0], front_caliper[1], steel)
+		brake_line(brakes, "RearFeed", rear_port, rear_port_axis, RearR1M.LINE_UP.map(func(p: Vector2) -> Vector3: return RearR1M.at(pivot, BikeChassis.REAR_BRAKE_PEDAL_SIDE * RearR1M.MASTER_X, p)) if r1m_rear else [], ports.RearIn, Vector3.UP, steel)
+		if r1m_rear:
+			for i: int in RearR1M.SPAR_CLIPS:
+				var held: Vector3 = pivot + RearR1M.SPAR_LINES[i]
+				for line: String in ["FrontFeed", "FrontBrakeHose"]:
+					hose_clip(brakes, "%sClip%d" % [line, i], brakes.get_node(line + "0") as MeshInstance3D, held, Vector3(RearR1M.SPAR_WALL, held.y, held.z), dark)
+		rear_line = brake_line(brakes, "RearBrakeHose", ports.RearOut, Vector3.UP, rear_route, rear_caliper[0], rear_caliper[1], steel)
 	else:
-		hose(brakes, "FrontBrakeHose", [front_master, fork_top, fork_mid, front_caliper], dark)
-		hose(brakes, "RearBrakeHose", [rear_master, pivot_guide, axle_guide, rear_caliper], dark)
+		front_line = brake_line(brakes, "FrontBrakeHose", master_port, Vector3.UP, [fork_top, fork_mid], front_caliper[0], front_caliper[1], steel)
+		rear_line = brake_line(brakes, "RearBrakeHose", rear_port, rear_port_axis, rear_route, rear_caliper[0], rear_caliper[1], steel)
+	if r1m:
+		# Route (ESTIMATE): the left caliper is fed from the right one's banjo bolt, over the tyre behind the legs
+		var left := BikeForks.leg(host, -front_side)
+		var over: float = front.y + host._front_tire_radius + 0.75
+		var left_mid := BikeForks.at_height(left[0], left[1], front.y + 1.7) + behind
+		var left_caliper := caliper_port(brakes.get_node("FrontCaliperLeft") as Node3D, -front_side, left_mid)
+		var left_line := brake_line(brakes, "FrontBrakeHoseLeft", front_caliper[0] + front_caliper[1] * BANJO_HEIGHT, front_caliper[1],
+			[fork_mid + Vector3(0, 0, -0.12), BikeForks.at_height(leg[0], leg[1], over) + behind, BikeForks.at_height(left[0], left[1], over) + behind, left_mid],
+			left_caliper[0], left_caliper[1], steel)
+		for height: float in [over - front.y, 1.7]:
+			var stay := BikeForks.at_height(left[0], left[1], front.y + height)
+			hose_clip(brakes, "FrontHoseClipLeft%d" % int(height), left_line, stay + behind, stay, dark)
+	# clips hold the run: two to the fork leg, the rest down onto the swingarm
+	var index := 0
+	for height: float in [2.7, 1.7]:
+		var stay := BikeForks.at_height(leg[0], leg[1], front.y + height)
+		hose_clip(brakes, "FrontHoseClip%d" % index, front_line, stay + behind, stay, dark)
+		index += 1
+	for i in [0, 2] if r1m_rear else [1, 3]:
+		if i < on_arm.size():
+			var top: Vector3 = on_arm[i]
+			hose_clip(brakes, "RearHoseClip%d" % i, rear_line, top + Vector3(0.0, HOSE_RADIUS + ARM_AIR, 0.0), top + Vector3(0.0, 0.012, 0.0), dark) # the tab seats on the casting
+
+
+# The height a hose runs at over a casting whose top is at y; off the casting there is no limit.
+static func _above(y: float) -> float:
+	return y + HOSE_RADIUS + ARM_AIR if is_finite(y) else -INF
+
+
+# The top of a swingarm casting where it crosses the plane z: its mid-width and highest point. y is INF off the arm.
+static func arm_top(faces: PackedVector3Array, z: float) -> Vector3:
+	var low := INF
+	var high := -INF
+	var top := -INF
+	for i in faces.size():
+		var a := faces[i]
+		var b := faces[i - 2 if i % 3 == 2 else i + 1]
+		if (a.z - z) * (b.z - z) > 0.0 or is_equal_approx(a.z, b.z):
+			continue
+		var at := a.lerp(b, (z - a.z) / (b.z - a.z))
+		low = minf(low, at.x)
+		high = maxf(high, at.x)
+		top = maxf(top, at.y)
+	return Vector3((low + high) * 0.5, top, z) if top > -INF else Vector3(0.0, INF, z)
+
+
+# Where the hose's banjo seats on a caliper: flat on the outboard jaw, at the end nearer the hose. Read off the jaws as
+# built, so it follows whatever shape the caliper has. Returns [eye centre, bolt axis].
+static func caliper_port(caliper: Node3D, side: float, from: Vector3) -> Array:
+	var box := AABB()
+	for child in caliper.get_children():
+		if child is MeshInstance3D and (child.name.begins_with("Jaw") or child.name.begins_with("Half")):
+			var part: AABB = child.transform * child.get_aabb()
+			box = part if box.size == Vector3.ZERO else box.merge(part)
+	var toward := signf((caliper.transform.affine_inverse() * from).z)
+	var seat := Vector3(box.end.x if side > 0.0 else box.position.x, box.end.y - BANJO_RADIUS,
+		box.get_center().z + toward * maxf(box.size.z * 0.5 - BANJO_RADIUS, 0.0))
+	return [caliper.transform * (seat + Vector3(side * BANJO_HEIGHT * 0.5, 0.0, 0.0)), caliper.basis.x * side]
+
+
+# One hydraulic line: a banjo eye at each end and the hose between their necks, through the guide points.
+static func brake_line(parent: Node3D, line_name: String, from: Vector3, from_axis: Vector3, guides: Array,
+		to: Vector3, to_axis: Vector3, steel: Material) -> MeshInstance3D:
+	var first := add_banjo(parent, line_name + "BanjoA", from, from_axis, guides[0] if not guides.is_empty() else to, steel)
+	var last := add_banjo(parent, line_name + "BanjoB", to, to_axis, guides[-1] if not guides.is_empty() else from, steel)
+	var points: Array = [first[0], first[0] + first[1] * 0.12]
+	points.append_array(guides)
+	points.append_array([last[0] + last[1] * 0.12, last[0]])
+	return CableMesh.add(parent, line_name + "0", PackedVector3Array(points), HOSE_RADIUS, Materials.tyre())
+
+
+# The eye round the banjo bolt, with its neck turned towards where the hose goes. Returns [neck end, neck direction].
+# The bolt head and sealing washers are not drawn: no sourced size.
+static func add_banjo(parent: Node3D, banjo_name: String, at: Vector3, axis: Vector3, towards: Vector3, steel: Material) -> Array:
+	var run := (towards - at).slide(axis.normalized())
+	if run.length_squared() < 0.0001:
+		run = axis.cross(Vector3.BACK)
+	run = run.normalized()
+	add_tube(parent, banjo_name, at, axis, BANJO_RADIUS, BANJO_HEIGHT, steel)
+	var end := at + run * (BANJO_RADIUS + HOSE_RADIUS * 2.0) # neck length is an estimate
+	BikeChassis.add_member(parent, banjo_name + "Neck", at + run * BANJO_RADIUS * 0.8, end, HOSE_RADIUS * 1.15, steel)
+	return [end, run]
+
+
+# A clip round the hose where it passes nearest `near`, with its tab reaching the part that carries it.
+static func hose_clip(parent: Node3D, clip_name: String, line: MeshInstance3D, near: Vector3, support: Vector3, material: Material) -> void:
+	var route: PackedVector3Array = line.get_meta("route")
+	var best := 1
+	var at := route[0]
+	var nearest := INF
+	for i in range(1, route.size()):
+		var point := Geometry3D.get_closest_point_to_segment(near, route[i - 1], route[i])
+		if point.distance_squared_to(near) < nearest:
+			nearest = point.distance_squared_to(near)
+			at = point
+			best = i
+	var along := (route[best] - route[best - 1]).normalized()
+	add_tube(parent, clip_name, at, along, HOSE_RADIUS * 1.25, 0.08, material) # band size is an estimate
+	BikeChassis.add_member(parent, clip_name + "Tab", at, support, 0.025, material)
 
 
 # A radial-mount caliper: two halves clamped either side of the disc, a bridge over its edge, and a mounting ear that
@@ -288,10 +466,10 @@ static func add_radial_caliper(parent: Node3D, caliper_name: String, disc_centre
 #   bar  [start, end, direction, grip_from] from BikeCockpit.clip_on(host, head, -1.0)
 
 
-static func add_front_master(parent: Node3D, bar: Array, steel: Material, dark: Material, glass: Material) -> void:
+static func add_front_master(parent: Node3D, bar: Array, steel: Material, dark: Material, glass: Material) -> Vector3:
 	var dir: Vector3 = bar[2]
 	var on_bar: Vector3 = (bar[3] as Vector3) - dir * 0.30
-	var pivot: Vector3 = on_bar + LEVER_PIVOT_OFFSET
+	var at_pivot: Vector3 = (bar[3] as Vector3) - dir * BikeCockpit.LEVER_PIVOT_ALONG # beside the bolt the lever turns on
 	# the body: bore, piston housing and the banjo boss, all lying along the bar
 	add_tube(parent, "FrontMasterCylinder", on_bar, dir, 0.10, 0.85, steel)
 	add_tube(parent, "FrontMasterPiston", on_bar + dir * 0.38, dir, 0.11, 0.20, dark)
@@ -300,7 +478,7 @@ static func add_front_master(parent: Node3D, bar: Array, steel: Material, dark: 
 	var banjo := Vector3(0.0, -0.16, 0.0)
 	BikeChassis.add_member(parent, "FrontMasterBanjo", on_bar + dir * 0.10, on_bar + dir * 0.10 + banjo, 0.06, steel)
 	# the lever pivot bolt, 20 mm forward of the bar
-	BikeChassis.add_member(parent, "FrontMasterPivot", on_bar, pivot, 0.045, steel)
+	BikeChassis.add_member(parent, "FrontMasterPivot", at_pivot, at_pivot + LEVER_PIVOT_OFFSET, 0.045, steel)
 	# the reservoir, standing clear on its bracket with a feed hose down to the cylinder
 	var cup := on_bar + Vector3(0.0, 0.34, 0.06)
 	var reservoir := MeshInstance3D.new()
@@ -316,16 +494,18 @@ static func add_front_master(parent: Node3D, bar: Array, steel: Material, dark: 
 	BikeChassis.add_member(parent, "FrontReservoirCap", cup + Vector3(0, 0.13, 0), cup + Vector3(0, 0.17, 0), 0.13, dark)
 	BikeChassis.add_member(parent, "FrontReservoirBracket", on_bar + Vector3(0.0, 0.08, 0.0), cup + Vector3(0.0, -0.12, 0.0), 0.035, dark)
 	BikeChassis.add_member(parent, "FrontReservoirHose", cup + Vector3(0.0, -0.13, 0.0), on_bar + Vector3(0.0, 0.09, 0.0), 0.03, dark)
+	return on_bar + dir * 0.10 + banjo
 
 
 static func add_axial_master(parent: Node3D, bar: Array, steel: Material, casting: Material) -> Vector3:
 	var dir: Vector3 = bar[2]
 	var clamp_position := (bar[3] as Vector3) - dir * 0.30
 	var pivot := clamp_position + LEVER_PIVOT_OFFSET
+	var at_pivot: Vector3 = (bar[3] as Vector3) - dir * BikeCockpit.LEVER_PIVOT_ALONG # beside the bolt the lever turns on
 	var cylinder := pivot - dir * 0.39
 	add_tube(parent, "FrontMasterCylinder", cylinder, dir, 0.13, 0.79, casting)
 	add_tube(parent, "FrontMasterClamp", clamp_position - dir * 0.23, dir, 0.151, 0.26, casting)
-	BikeChassis.add_member(parent, "FrontMasterPivot", clamp_position, pivot, 0.062, steel)
+	BikeChassis.add_member(parent, "FrontMasterPivot", at_pivot, at_pivot + LEVER_PIVOT_OFFSET, 0.062, steel)
 	var cup := cylinder + Vector3(0.0, 0.19, 0.0)
 	var forward := Vector3.UP.cross(dir).normalized()
 	var basis := Basis(dir, forward.cross(dir), forward)
@@ -384,10 +564,6 @@ static func add_tube(parent: Node3D, tube_name: String, at: Vector3, dir: Vector
 
 # A master cylinder: a body with a cap and a piston rod. A real one is a bore with a reservoir on top and a lever or a
 # pedal pushing the piston - this is the drawn stand-in for that, sized to sit on a clip-on or above the rear pedal.
-
-
-static func hose(parent: Node3D, hose_name: String, points: Array, material: Material) -> void:
-	CableMesh.add(parent, hose_name + "0", PackedVector3Array(points), 0.025, material)
 
 
 # The two perforated faces of the friction ring. The edge bands that close them into a solid are _band_mesh.

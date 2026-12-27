@@ -224,6 +224,24 @@ static func annulus_mesh(inner: float, outer: float, thickness: float) -> ArrayM
 	return surface.commit()
 
 
+# The same ring with an angular opening: a split clamp. Angles are in the ring's Y/Z plane, from its local Y.
+static func arc_annulus_mesh(inner: float, outer: float, thickness: float, start_angle: float, end_angle: float,
+		segments := 36) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := thickness * 0.5
+	for i in segments:
+		var a := lerpf(start_angle, end_angle, float(i) / float(segments))
+		var b := lerpf(start_angle, end_angle, float(i + 1) / float(segments))
+		face_patch(surface, -half, inner, outer, a, b, -1.0)
+		face_patch(surface, half, inner, outer, a, b, 1.0)
+		rim_wall(surface, inner, half, a, b, -1.0)
+		rim_wall(surface, outer, half, a, b, 1.0)
+	tangent_wall(surface, inner, outer, start_angle, half, -1.0)
+	tangent_wall(surface, inner, outer, end_angle, half, 1.0)
+	return surface.commit()
+
+
 # The disc's carrier: a solid hub, a solid rim and six narrow arms, with open windows between them. Real floating-disc
 # carriers are spoked like this, and the windows are what lets the ABS tone ring's slots look through to the air behind
 # instead of at a solid plate - a ring bolted flat onto a solid carrier reads as painted-on holes whatever shape the

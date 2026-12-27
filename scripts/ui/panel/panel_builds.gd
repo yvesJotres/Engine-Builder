@@ -62,7 +62,8 @@ static func _rows(panel: ControlPanel, config: ConfigFile, names: Array) -> void
 		for action in [["Load", "_load_build", ""], ["Rename", "_rename_build", ""], ["Delete", "_delete_build", "DangerButton"]]:
 			var b := Button.new()
 			b.text = action[0]
-			b.focus_mode = Control.FOCUS_NONE
+			# Created after _ready, so the panel's own focus sweep never sees them: follow pad_navigation here.
+			b.focus_mode = Control.FOCUS_ALL if panel.pad_navigation else Control.FOCUS_NONE
 			b.theme_type_variation = action[2]
 			b.pressed.connect(func() -> void:
 				panel._builds.select(i)
@@ -200,6 +201,8 @@ static func load_build(panel: ControlPanel) -> void:
 	for key in ["exhaust_outlets", "collector_mm", "collector_back_mm", "exhaust_tail_mm"]:
 		if not values.has(key):
 			values[key] = "by_count" if key == "exhaust_outlets" else 0.0 # builds saved before these existed
+	if not values.has("header_primary_mm"):
+		values["header_primary_mm"] = panel._vehicle_settings.get("header_primary_mm", 0.0) # saved before the row worked
 	if not values.has("catalytic_converter"):
 		values["catalytic_converter"] = true # builds saved before the delete switch all had the catalyst
 	for capability in ["has_quickshifter", "has_launch_control", "has_abs", "has_traction_control"]:
@@ -225,6 +228,10 @@ static func load_build(panel: ControlPanel) -> void:
 		if (def.type == "special"):
 			continue
 		if not values.has(key):
+			# a build saved before the tyre size fields existed keeps its own preset's sizes, not the ones on screen
+			if key.contains("_tire_") or key.ends_with("_rim"):
+				var size := float(panel._vehicle_settings.get(def.preset_key, def.default))
+				panel._set_quiet(panel._controls[key], size * 100.0 if key.ends_with("_aspect") and size <= 1.0 else size)
 			continue
 		if key == "crank":
 			panel._refresh_twin()

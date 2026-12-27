@@ -26,18 +26,19 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 
 | preset | pipes | total length | primary | collector | catalyst | canister | outlet |
 |---|---|---|---|---|---|---|---|
+| aprilia_rsv4_1100_factory | 11 | 3400 mm | 38.0 | 47.5 | 64.0 | 92.0 | 56.0 |
 | ducati_panigale_v4 | 11 | 1932 mm | 40.0 | 56.6 | 64.0 | 64.0 | 56.0 |
 | harley_sportster_883 | 10 | 2126 mm | 44.5 | 44.5 | 90.0 | 90.0 | 56.0 |
-| honda_cbr1000rrr_sp | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
+| honda_cbr1000rrr_sp | 11 | 3233 mm | 39.0 | 48.8 | 64.0 | 86.6 | 56.0 |
 | honda_cbr150r | 5 | 1350 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
 | honda_cbr150r_k45r | 5 | 1350 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
-| honda_cbr250rr | 7 | 1816 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
-| honda_cbr250rr_2020 | 7 | 1816 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
-| honda_cbr250rr_mc14 | 11 | 2822 mm | 24.0 | 30.0 | 64.0 | 110.0 | 56.0 |
-| honda_cbr250rr_sp_qs | 7 | 1815 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr | 7 | 1875 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr_2020 | 7 | 1876 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr_mc14 | 11 | 2824 mm | 24.0 | 30.0 | 64.0 | 110.0 | 56.0 |
+| honda_cbr250rr_sp_qs | 7 | 1875 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
 | honda_trx520 | 5 | 1532 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
-| honda_v3r900 | 8 | 3214 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_h2r | 9 | 3338 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
+| honda_v3r900 | 8 | 3138 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
+| kawasaki_h2r | 9 | 3313 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_ninja_150rr | 4 | 1000 mm | — | — | — | — | — |
 | kawasaki_ninja_300 | 7 | 1914 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_zx25r | 10 | 2365 mm | 27.0 | 45.3 | 64.0 | 292.0 × 121.5 | 56.0 |
@@ -45,7 +46,7 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 | new_engine | 5 | 1348 mm | 29.0 | — | 64.0 | 110.0 | 56.0 |
 | yamaha_mt07 | 7 | 2040 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
 | yamaha_rd350 | 8 | 2200 mm | — | — | — | — | — |
-| yamaha_yzf_r1m | 11 | 3234 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
+| yamaha_yzf_r1m | 11 | 3741 mm | 39.0 | 48.8 | 64.0 | 110.0 | 56.0 |
 | yamaha_yzf_r6 | 11 | 3040 mm | 35.0 | 43.8 | 64.0 | 110.0 | 56.0 |
 
 ## `honda_cbr1000rrr_sp` in full
@@ -84,29 +85,31 @@ One build of `honda_cbr1000rrr_sp`, counted from the node tree:
 | CatalystClamp | 1 |
 | CatalystMatrix | 1 |
 | CatalystShield | 1 |
-| CollectorSpring<n> | 2 |
+| CollectorSpring<n> | 6 |
+| CollectorWeld2 | 1 |
 | Flange_<n> (plate, gasket, 2 studs, 2 nuts) | 4 |
 | Joint_primary1 | 1 |
 | Joint_primary2 | 1 |
 | Joint_primary3 | 1 |
 | Joint_primary4 | 1 |
-| Joint_secondary1 | 1 |
-| Joint_secondary2 | 1 |
 | LambdaBoss | 1 |
 | MidClamp | 1 |
 | MufflerBaffle | 1 |
 | MufflerClamp | 1 |
 | MufflerCore | 1 |
 | MufflerHanger | 1 |
-| MufflerSpring<n> | 2 |
+| MufflerSpring<n> | 6 |
 | MufflerStrap<n> | 2 |
 | Pipe_<name> | 11 |
 | Pipe_<name>_Bore | 11 |
-| Wire | 1 |
+| SlipMouth0 | 1 |
+| SlipMouth1 | 1 |
+| SlipSocket0 | 1 |
+| SlipSocket1 | 1 |
 
 ## Mesh budget
 
-The exhaust is **42 meshes / 32664 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
+The exhaust is **52 meshes / 39064 triangles**. A pipe costs detail twice over: the shell and its unshaded bore.
 
 ## Clearances
 

@@ -4,21 +4,23 @@ extends RefCounted
 # F33: player-facing words for enum item values. Only the display changes: the stored value and every comparison
 # against it go through PanelSchema.raw()/display(), so "four_stroke" stays the value and "Four-stroke" is the word.
 const DISPLAY_ITEMS := {
-	"muffler_style": {"stock": "Stock can", "sport": "Sport slip-on", "short": "Short GP can", "chambered": "Chambered", "straight": "Straight-through", "megaphone": "Megaphone", "none": "No muffler (straight pipe)"},
+	"muffler_style": {"stock": "Stock can", "sport": "Sport slip-on", "short": "Short GP can", "chambered": "Chambered", "straight": "Straight-through can", "megaphone": "Megaphone", "none": "No muffler (open pipe)"},
 	"exhaust_outlets": {"by_count": "Auto", "single": "One muffler", "twin": "Two mufflers"},
-	"exhaust_route": {"side": "Raised side can", "underbody": "Under-engine chamber"},
-	"underbody_joint": {"separate": "Separate mid-pipe", "integrated": "Welded to catalyst"},
+	"exhaust_route": {"side": "Side, raised", "underbody": "Under the engine", "ducati_box": "Ducati Panigale V4 box"},
+	"header": {"stock": "As the bike came", "4-1": "4 into 1", "4-2-1": "4 into 2 into 1"},
+	"underbody_joint": {"separate": "Separate pipe", "integrated": "Welded to catalyst"},
 	"stroke_type": {"four_stroke": "Four-stroke", "two_stroke": "Two-stroke"},
 	"block_model": {"separate_jackets": "Separate jackets", "bank_casting": "Shared bank", "finned_block": "Air-cooled fins"},
 	"rod_model": {"auto": "By stroke type", "split_shell": "Split cap and shells", "pressed_roller": "One-piece rod and rollers"},
-	"fork_model": {"standard_fork": "Conventional", "inverted_37": "37 mm inverted", "conventional_37": "37 mm conventional", "inverted_fork": "Inverted"},
-	"front_brake_model": {"twin_330": "Twin 330 mm", "radial_310": "310 mm radial", "petal_290": "290 mm petal"},
-	"rear_brake_model": {"standard_220": "220 mm round", "sliding_220": "220 mm sliding", "petal_220": "220 mm petal"},
-	"wheel_model": {"five_spoke": "Five spoke", "split_spoke": "Split spoke", "narrow_split_spoke": "Narrow split spoke"},
-	"frame_style": {"standard": "Plain rails", "twin_spar": "Twin spar", "deltabox": "Deltabox", "beam": "Extruded twin beam", "trellis": "Trellis", "trellis_plate": "Trellis with pivot plate", "truss": "Slim truss", "diamond": "Tube diamond", "backbone": "Twin-tube backbone", "double_cradle": "Double cradle", "backbone_cradle": "Single-backbone cradle", "perimeter_cradle": "Perimeter cradle", "monocoque": "Monocoque", "front_frame": "Front frame"},
+	"fork_model": {"standard_fork": "Conventional", "inverted_37": "37 mm inverted", "conventional_37": "37 mm conventional", "inverted_fork": "Inverted", "ohlins_43": "Öhlins 43 mm, R1M"},
+	"front_brake_model": {"twin_330": "Twin 330 mm", "radial_310": "310 mm radial", "petal_290": "290 mm petal", "r1m_320": "Twin 320 mm radial, R1M"},
+	"rear_brake_model": {"standard_220": "220 mm round", "sliding_220": "220 mm sliding", "petal_220": "220 mm petal", "r1m_220": "220 mm, R1M"},
+	"wheel_model": {"five_spoke": "Five spoke", "split_spoke": "Split spoke", "narrow_split_spoke": "Narrow split spoke", "paired_spoke": "Paired ten spoke"},
+	"tyre_model": {"sport_v": "Swept V grooves", "rs10": "Battlax RS10"},
+	"frame_style": {"standard": "Plain rails", "twin_spar": "Twin spar", "deltabox": "Deltabox", "deltabox_r1": "Deltabox, R1 2015 on", "beam": "Extruded twin beam", "trellis": "Trellis", "trellis_plate": "Trellis with pivot plate", "truss": "Slim truss", "truss_cbr250rr": "CBR250RR truss", "diamond": "Tube diamond", "backbone": "Twin-tube backbone", "double_cradle": "Double cradle", "backbone_cradle": "Single-backbone cradle", "perimeter_cradle": "Perimeter cradle", "monocoque": "Monocoque", "front_frame": "Front frame"},
 	"seat_style": {"bike_seat": "The bike's own", "sport_tail": "Sport, raised tail", "naked_tail": "Naked", "classic_seat": "Classic flat", "cruiser_seat": "Cruiser solo and fender", "utility_seat": "ATV long flat"},
 	"rear_suspension": {"link": "Linked monoshock", "frame_rocker": "Frame-rocker monoshock", "horizontal_back_link": "Horizontal back link", "twin_shock": "Twin shocks"},
-	"swingarm_style": {"double_sided": "Twin cast arms", "single_sided": "Single-sided", "double_sided_box": "Twin box-section", "double_sided_braced": "Braced sport arms"},
+	"swingarm_style": {"double_sided": "Twin cast arms", "single_sided": "Single-sided", "double_sided_box": "Twin box-section", "double_sided_braced": "Braced sport arms", "double_sided_window": "Sport arms, chain window", "gull": "Gull arm (CBR250RR)"},
 	"throttle_link_model": {"pull_cable": "Single cable", "push_pull": "Open/close cables", "ride_by_wire": "Electronic"},
 	"clutch_link_model": {"clutch_cable": "Cable pull", "clutch_hydraulic": "Hydraulic line"},
 }
@@ -46,12 +48,6 @@ static func raw_of_display(shown: String) -> String:
 	return shown
 
 
-static func display_of_raw(value: String) -> String:
-	for map in DISPLAY_ITEMS.values():
-		if map.has(value):
-			return map[value]
-	return value
-
 # PanelSchema: single source of truth for every control in the control panel.
 #
 # Each entry describes one on-screen control: its label, type, defaults, ranges,
@@ -73,6 +69,7 @@ const CATEGORIES: Array[String] = [
 	"Ignition",
 	"Forced induction",
 	"Rider aids",
+	"Running gear",
 	"Vehicle",
 	"Sound",
 ]
@@ -86,6 +83,7 @@ const CATEGORY_TABS: Array[String] = [
 	"Ignition",
 	"Boost",
 	"Aids",
+	"Running gear",
 	"Vehicle",
 	"Sound",
 ]
@@ -118,7 +116,7 @@ const CATEGORY_KEYS := {
 		"intake_display", "stack_length",
 	],
 	"Exhaust": [
-		"header", "collector_mm", "collector_back_mm", "exhaust_outlets", "catalytic_converter", "catalyst_length_mm", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint", "muffler_style",
+		"header", "header_primary_mm", "collector_mm", "collector_back_mm", "exhaust_outlets", "catalytic_converter", "catalyst_length_mm", "muffler_length_mm", "muffler_diameter_mm", "exhaust_tail_mm", "exhaust_route", "underbody_joint", "muffler_style",
 	],
 	"Valvetrain": [
 		"in_dur", "in_lift", "in_centre", "ex_dur", "ex_lift", "ex_centre", "cam_drive_style", "cam_layout",
@@ -134,9 +132,14 @@ const CATEGORY_KEYS := {
 		"qs_blip_throttle", "qs_flat_shift", "launch_control", "slipper_clutch",
 		"abs_enabled", "traction_control_enabled",
 	],
+	"Running gear": [
+		"fork_model", "rear_suspension", "swingarm_style", "wheel_model", "tyre_model", "front_brake_model", "rear_brake_model",
+		"front_tire_width", "front_tire_aspect", "front_rim", "rear_tire_width", "rear_tire_aspect", "rear_rim",
+		"engine_rise", "pivot_rise", "pivot_back", "frame_leg_tilt", "rake",
+	],
 	"Vehicle": [
-		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "frame_style", "seat_style", "rear_suspension", "swingarm_style", "chain_side",
-		"fork_model", "front_brake_model", "rear_brake_model", "wheel_model", "throttle_link_model", "clutch_link_model",
+		"redline", "flywheel", "flywheel_r", "flywheel_width", "flywheel_rim", "flywheel_holes", "flywheel_hole_size", "flywheel_bore", "speed_limit_enabled", "speed_limit_kmh", "final_drive_style", "frame_style", "seat_style", "chain_side",
+		"throttle_link_model", "clutch_link_model",
 	],
 	"Sound": [
 		"sound_valvetrain", "sound_mechanical", "sound_gear_whine", "sound_driveline",
@@ -258,28 +261,34 @@ const CONTROLS := {
 		"tooltip": "Select the large-end bearing and rod geometry in cutaway view.",
 	},
 	"fork_model": {
-		"label": "Front fork", "type": "option", "category": "Vehicle",
-		"items": ["standard_fork", "inverted_37", "conventional_37", "inverted_fork"], "default_index": 0,
+		"label": "Front fork", "type": "option", "category": "Running gear",
+		"items": ["standard_fork", "inverted_37", "conventional_37", "inverted_fork", "ohlins_43"], "default_index": 0,
 		"spec_field": "fork_model", "preset_key": "fork_model",
 		"tooltip": "Select the drawn fork layout. Each fork includes its axle and steering geometry.",
 	},
 	"front_brake_model": {
-		"label": "Front brake", "type": "option", "category": "Vehicle",
-		"items": ["twin_330", "radial_310", "petal_290"], "default_index": 0,
+		"label": "Front brake", "type": "option", "category": "Running gear",
+		"items": ["twin_330", "radial_310", "petal_290", "r1m_320"], "default_index": 0,
 		"spec_field": "front_brake_model", "preset_key": "front_brake_model",
 		"tooltip": "Select the front rotor and caliper assembly. Brake force settings are separate.",
 	},
 	"rear_brake_model": {
-		"label": "Rear brake", "type": "option", "category": "Vehicle",
-		"items": ["standard_220", "sliding_220", "petal_220"], "default_index": 0,
+		"label": "Rear brake", "type": "option", "category": "Running gear",
+		"items": ["standard_220", "sliding_220", "petal_220", "r1m_220"], "default_index": 0,
 		"spec_field": "rear_brake_model", "preset_key": "rear_brake_model",
 		"tooltip": "Select the rear rotor, caliper and bracket.",
 	},
 	"wheel_model": {
-		"label": "Wheels", "type": "option", "category": "Vehicle",
-		"items": ["five_spoke", "split_spoke", "narrow_split_spoke"], "default_index": 0,
+		"label": "Wheels", "type": "option", "category": "Running gear",
+		"items": ["five_spoke", "split_spoke", "narrow_split_spoke", "paired_spoke"], "default_index": 0,
 		"spec_field": "wheel_model", "preset_key": "wheel_model",
 		"tooltip": "Select the cast wheels. Narrow split spokes use 2.75-inch front and 4.00-inch rear rims for 110/140 mm tyres.",
+	},
+	"tyre_model": {
+		"label": "Tyre tread", "type": "option", "category": "Running gear",
+		"items": ["sport_v", "rs10"], "default_index": 0,
+		"spec_field": "tyre_model", "preset_key": "tyre_model",
+		"tooltip": "Select the tread cut into both tyres. Grip settings are separate.",
 	},
 	"throttle_link_model": {
 		"label": "Throttle link", "type": "option", "category": "Vehicle",
@@ -294,14 +303,80 @@ const CONTROLS := {
 		"tooltip": "Draw a mechanical clutch cable or a hydraulic line to the clutch.",
 	},
 	"swingarm_style": {
-		"label": "Swingarm", "type": "option", "category": "Vehicle",
-		"items": ["double_sided", "single_sided", "double_sided_box", "double_sided_braced"], "default_index": 0,
+		"label": "Swingarm", "type": "option", "category": "Running gear",
+		"items": ["double_sided", "single_sided", "double_sided_box", "double_sided_braced", "double_sided_window", "gull"], "default_index": 0,
 		"spec_field": "swingarm_style", "preset_key": "swingarm_style",
-		"tooltip": "Choose twin cast arms, a single-sided casting, or twin box-section arms.",
+		"tooltip": "Choose twin cast arms, a single-sided casting, twin box-section arms, or the CBR250RR aluminium gull arm.",
+	},
+	"front_tire_width": {
+		"label": "Front tyre width (mm)", "type": "spin", "category": "Running gear",
+		"min": 0.0, "max": 400.0, "step": 5.0, "default": 0.0, "unit": "mm",
+		"spec_field": "front_tire_width_mm", "preset_key": "front_tire_width_mm",
+		"tooltip": "Section width: the 180 in 180/55-17. 0 uses the model's stock size.",
+	},
+	"front_tire_aspect": {
+		"label": "Front aspect ratio (%)", "type": "spin", "category": "Running gear",
+		"min": 20.0, "max": 100.0, "step": 0.1, "default": 80.0,
+		"spec_field": "front_tire_aspect", "preset_key": "front_tire_aspect",
+		"tooltip": "Sidewall height as a share of the width: the 55 in 180/55-17.",
+	},
+	"front_rim": {
+		"label": "Front rim diameter (in)", "type": "spin", "category": "Running gear",
+		"min": 8.0, "max": 23.0, "step": 0.5, "default": 17.0,
+		"spec_field": "front_rim_in", "preset_key": "front_rim_in",
+		"tooltip": "Wheel diameter at the bead seat: the 17 in 180/55-17.",
+	},
+	"rear_tire_width": {
+		"label": "Rear tyre width (mm)", "type": "spin", "category": "Running gear",
+		"min": 0.0, "max": 400.0, "step": 5.0, "default": 0.0, "unit": "mm",
+		"spec_field": "rear_tire_width_mm", "preset_key": "rear_tire_width_mm",
+		"tooltip": "Section width: the 180 in 180/55-17. 0 uses the model's stock size. The rear size also sets the rolling radius, so it changes road speed and gearing.",
+	},
+	"rear_tire_aspect": {
+		"label": "Rear aspect ratio (%)", "type": "spin", "category": "Running gear",
+		"min": 20.0, "max": 100.0, "step": 0.1, "default": 70.0,
+		"spec_field": "rear_tire_aspect", "preset_key": "rear_tire_aspect",
+		"tooltip": "Sidewall height as a share of the width: the 55 in 180/55-17. The rear size also sets the rolling radius, so it changes road speed and gearing.",
+	},
+	"rear_rim": {
+		"label": "Rear rim diameter (in)", "type": "spin", "category": "Running gear",
+		"min": 8.0, "max": 23.0, "step": 0.5, "default": 17.0,
+		"spec_field": "rear_rim_in", "preset_key": "rear_rim_in",
+		"tooltip": "Wheel diameter at the bead seat: the 17 in 180/55-17. The rear size also sets the rolling radius, so it changes road speed and gearing.",
+	},
+	"engine_rise": {
+		"label": "Engine height (mm)", "type": "spin", "category": "Running gear",
+		"min": -100.0, "max": 250.0, "step": 1.0, "default": 0.0, "unit": "mm",
+		"spec_field": "engine_rise_mm", "preset_key": "engine_rise_mm",
+		"tooltip": "Drawing only. Moves the whole engine and gearbox up or down in the frame.",
+	},
+	"pivot_rise": {
+		"label": "Pivot height (mm)", "type": "spin", "category": "Running gear",
+		"min": -100.0, "max": 100.0, "step": 1.0, "default": 0.0, "unit": "mm",
+		"spec_field": "pivot_rise_mm", "preset_key": "pivot_rise_mm",
+		"tooltip": "Drawing only. Moves the swingarm pivot up or down from its place behind the gearbox.",
+	},
+	"pivot_back": {
+		"label": "Pivot setback (mm)", "type": "spin", "category": "Running gear",
+		"min": -100.0, "max": 100.0, "step": 1.0, "default": 0.0, "unit": "mm",
+		"spec_field": "pivot_back_mm", "preset_key": "pivot_back_mm",
+		"tooltip": "Drawing only. Moves the swingarm pivot back; the arm gets shorter, the axle stays.",
+	},
+	"frame_leg_tilt": {
+		"label": "Frame leg angle (°)", "type": "spin", "category": "Running gear",
+		"min": -30.0, "max": 30.0, "step": 0.5, "default": 0.0, "unit": "°",
+		"spec_field": "frame_leg_tilt_deg", "preset_key": "frame_leg_tilt_deg",
+		"tooltip": "Drawing only. Turns the frame's rear legs about the pivot on a bike with chain-window arms; positive leans the top back.",
+	},
+	"rake": {
+		"label": "Fork angle (°)", "type": "spin", "category": "Running gear",
+		"min": 0.0, "max": 45.0, "step": 0.01, "default": 0.0, "unit": "°",
+		"spec_field": "rake_deg", "preset_key": "rake_deg",
+		"tooltip": "Drawing only. Steering angle from vertical; 0 uses the fork's own.",
 	},
 	"frame_style": {
 		"label": "Chassis", "type": "option", "category": "Vehicle",
-		"items": ["standard", "twin_spar", "deltabox", "beam", "trellis", "trellis_plate", "truss", "diamond", "backbone", "double_cradle", "backbone_cradle", "perimeter_cradle", "monocoque", "front_frame"], "default_index": 0,
+		"items": ["standard", "twin_spar", "deltabox", "deltabox_r1", "beam", "trellis", "trellis_plate", "truss", "truss_cbr250rr", "diamond", "backbone", "double_cradle", "backbone_cradle", "perimeter_cradle", "monocoque", "front_frame"], "default_index": 0,
 		"spec_field": "frame_style", "preset_key": "frame_style",
 		"tooltip": "Choose the main frame: aluminium spars, steel trellis or tube frames, a cradle under the engine, or a monocoque box. Appearance only: no simulated number changes.",
 	},
@@ -312,7 +387,7 @@ const CONTROLS := {
 		"tooltip": "Choose the seat and tail shape on any bike; the seat height stays the bike's. Appearance only: no simulated number changes.",
 	},
 	"rear_suspension": {
-		"label": "Rear suspension", "type": "option", "category": "Vehicle",
+		"label": "Rear suspension", "type": "option", "category": "Running gear",
 		"items": ["link", "frame_rocker", "horizontal_back_link", "twin_shock"], "default_index": 0,
 		"spec_field": "rear_suspension", "preset_key": "rear_suspension",
 		"tooltip": "Choose how the rear shock is mounted, or a shock on each side. Appearance only: no simulated number changes.",
@@ -816,23 +891,33 @@ const CONTROLS := {
 
 	# ---------- Exhaust page ----------
 	"header": {
-		"label": "Header",
+		"label": "Header layout",
 		"type": "option",
 		"category": "Exhaust",
 		"items": ["stock", "4-1", "4-2-1"],
 		"default_index": 0,
 		"spec_field": "header",
 		"preset_key": "header",
-		"tooltip": "Exhaust header layout.",
+		"tooltip": "How the four header pipes join.",
+	},
+	"header_primary_mm": {
+		"label": "Header pipe diameter (mm)",
+		"type": "spin",
+		"category": "Exhaust",
+		"min": 0.0, "max": 70.0, "step": 0.1,
+		"default": 0.0,
+		"spec_field": "header_primary_mm",
+		"preset_key": "header_primary_mm",
+		"tooltip": "Bore of each pipe at the exhaust port. 0 = 32 mm. The bikes' values are seller or similar-bike estimates, not OEM measurements.",
 	},
 	"exhaust_route": {
-		"label": "Exhaust routing", "type": "option", "category": "Exhaust",
-		"items": ["side", "underbody"], "default_index": 0,
+		"label": "Muffler position", "type": "option", "category": "Exhaust",
+		"items": ["side", "underbody", "ducati_box"], "default_index": 0,
 		"spec_field": "exhaust_route", "preset_key": "exhaust_route",
 		"tooltip": "Four-stroke bikes can carry a raised side can or a low chamber with a short outlet. Manual placement takes priority.",
 	},
 	"underbody_joint": {
-		"label": "Underbody joint", "type": "option", "category": "Exhaust",
+		"label": "Under-engine joint", "type": "option", "category": "Exhaust",
 		"items": ["separate", "integrated"], "default_index": 0,
 		"spec_field": "underbody_joint", "preset_key": "underbody_joint",
 		"tooltip": "Connect the under-engine chamber directly to the catalyst or use a separate mid-pipe. Requires a catalyst and automatic placement.",
@@ -865,7 +950,7 @@ const CONTROLS := {
 		"default": 0.0,
 		"spec_field": "catalyst_length_mm",
 		"preset_key": "catalyst_length_mm",
-		"tooltip": "0 = 155 mm.",
+		"tooltip": "0 = the standard size for this layout (60 to 155 mm).",
 	},
 	"muffler_length_mm": {
 		"label": "Muffler length (mm)",
@@ -898,7 +983,7 @@ const CONTROLS := {
 		"tooltip": "0 = 56 mm.",
 	},
 	"exhaust_outlets": {
-		"label": "Silencers",
+		"label": "Number of mufflers",
 		"type": "option",
 		"category": "Exhaust",
 		"items": ["by_count", "single", "twin"],
@@ -918,7 +1003,7 @@ const CONTROLS := {
 		"tooltip": "Off = catalytic delete: the catalyst is removed and a plain pipe takes its place. Changes backpressure and sound.",
 	},
 	"muffler_style": {
-		"label": "Muffler",
+		"label": "Muffler type",
 		"type": "option",
 		"category": "Exhaust",
 		"items": ["stock", "sport", "short", "chambered", "straight", "megaphone", "none"],

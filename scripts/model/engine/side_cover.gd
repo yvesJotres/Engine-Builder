@@ -26,18 +26,21 @@ static func outline(c1: Vector2, r1: float, c2: Vector2, r2: float, margin: floa
 
 
 # A cover shell along X from x_in (the case face) to x_out. `out` is +1 when the cover is on the +X side, -1 on -X.
+# tower: past the primary gears only circle 1 stands out, the rest closes flat over them; the crank end takes a cover of its own.
 # Returns a MeshInstance3D named "SideCover" with the given material (double sided).
 static func build(c1: Vector2, r1: float, c2: Vector2, r2: float, x_in: float, x_out: float,
-		margin: float, flange: float, material: Material, driven_tip := 0.0, gear_face := 0.0, ribbed := false) -> MeshInstance3D:
+		margin: float, flange: float, material: Material, driven_tip := 0.0, gear_face := 0.0, ribbed := false, tower := false) -> MeshInstance3D:
 	# The driven gear can be considerably larger than the clutch basket.
 	# Preserve its swept diameter up to the gear face, then taper inward.
 	# the wall runs 3 mm outside the gear tips, closer than round the basket, to clear the pedal and pipes beside it
 	var base_radius := maxf(r1, driven_tip + 0.03 - margin)
 	var base := outline(c1, base_radius, c2, r2, margin)
-	var wall := outline(c1, r1, c2, r2, margin)
+	var over := c1 if tower else c2 # the second circle of everything outboard of the gears
+	var over_r := r1 if tower else r2
+	var wall := outline(c1, r1, over, over_r, margin)
 	var rim := outline(c1, base_radius, c2, r2, margin + flange)
-	var step := outline(c1, r1, c2, r2, margin * 0.55)
-	var centre := (c1 + c2) * 0.5
+	var step := outline(c1, r1, over, over_r, margin * 0.55)
+	var centre := (c1 + over) * 0.5
 	var axis := signf(x_out - x_in)
 	var primary := ribbed
 	var alloy := GRAPHITE if primary else Color.WHITE
@@ -60,8 +63,8 @@ static func build(c1: Vector2, r1: float, c2: Vector2, r2: float, x_in: float, x
 		surface.set_color(alloy)
 		var flange_x := x_in + axis * flange
 		var neck := flange_x
-		if base_radius > r1:
-			neck = lerpf(gear_face, x_out, 0.38)
+		if base_radius > r1 or tower:
+			neck = gear_face + axis * 0.03 if tower else lerpf(gear_face, x_out, 0.38)
 			_quad(surface, Vector3(flange_x, base[i].x, base[i].y), Vector3(flange_x, base[j].x, base[j].y),
 				Vector3(gear_face, base[j].x, base[j].y), Vector3(gear_face, base[i].x, base[i].y))
 			_quad(surface, Vector3(gear_face, base[i].x, base[i].y), Vector3(gear_face, base[j].x, base[j].y),
@@ -91,7 +94,7 @@ static func build(c1: Vector2, r1: float, c2: Vector2, r2: float, x_in: float, x
 			Vector2(cap * 0.48, 0.051), Vector2(0, 0.055)], 48)
 	# A second lobe has room for a recessed hex plug above the crank.
 	var plug := minf(0.175, r2 * 0.61)
-	if c1.distance_to(c2) > cap + plug + 0.025:
+	if not tower and c1.distance_to(c2) > cap + plug + 0.025:
 		_turn(surface, c2, x_step, axis, [Vector2(plug, 0), Vector2(plug * 0.82, 0.03),
 			Vector2(0, 0.03)], 32)
 		surface.set_color(Color(0.20, 0.21, 0.23))
@@ -103,7 +106,7 @@ static func build(c1: Vector2, r1: float, c2: Vector2, r2: float, x_in: float, x
 	# Space the through-bolts by perimeter length, including straight runs
 	# between unequal lobes. Keep the cast seats within the cover outline.
 	var path := Curve2D.new()
-	var seats := outline(c1, r1, c2, r2, margin - 0.074)
+	var seats := outline(c1, r1, over, over_r, margin - 0.074)
 	for point in seats:
 		path.add_point(point)
 	path.add_point(seats[0])

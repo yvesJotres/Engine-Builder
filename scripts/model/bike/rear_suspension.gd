@@ -10,6 +10,12 @@ extends RefCounted
 # 1 unit = 100 mm. Offsets are from the swingarm pivot: y up, z forward, so rearward is negative.
 
 const PLATE_T := 0.13
+const PIVOT_HALF_MAX := 1.15
+const LEG_T := 0.24 # an outboard frame leg's thickness at the pivot. ESTIMATE
+const LEG_AIR := 0.05 # and its gap to the chain. ESTIMATE
+# The outboard leg's side view, [height above the pivot, front edge, rear edge] from the pivot, traced off the 2015 R1 and R1M
+# photos (docs/frame_references.md). The toe reaches ahead to the lower engine bolt.
+const LEG := [[0.70, 0.20, -0.62], [0.35, 0.24, -0.62], [0.0, 0.30, -0.59], [-0.45, 0.30, -0.54], [-0.80, 0.45, -0.45], [-1.02, 0.56, -0.36], [-1.20, 0.44, -0.20]]
 const COIL_RADIUS := 0.26
 const COIL_WIRE := 0.05
 const TWIN_LENGTH := 3.2 # eye to eye
@@ -19,7 +25,15 @@ const TWIN_AT := 0.86 # how far along the arm the twin shocks bolt on (0 = pivot
 
 # Outer half width of the frame at the swingarm pivot: the chain runs outboard of the plate.
 static func pivot_half(chain_x: float) -> float:
-	return clampf(absf(chain_x) - 0.14, 0.6, 1.15)
+	return clampf(absf(chain_x) - 0.14, 0.6, PIVOT_HALF_MAX)
+
+
+# The same for this bike. With a windowed arm the frame's legs stand OUTBOARD of the chain, which runs between leg and arm.
+static func frame_half(host: Node3D) -> float:
+	if not host._running_gear.windowed_swingarm:
+		return pivot_half(host._chain_x)
+	var drive_half: float = 0.12 if host._belt_drive else host._dims.outer_face
+	return absf(host._chain_x) + drive_half + LEG_AIR + LEG_T
 
 
 # `foot_front`: how far ahead of the pivot the frame rail's foot reaches. `setback`: how far behind the pivot the plates have to stay above it, to pass behind a carburetted engine's airbox.
@@ -46,6 +60,29 @@ static func build_plates(chassis: Node3D, pivot: Vector3, half: float, frame_hal
 		_plate(chassis, "PivotPlate%d" % int(side), lower, upper, -PLATE_T * 0.5, PLATE_T * 0.5, material)
 		# the machined boss the pivot bolt is clamped against
 		BikeChassis.add_member(chassis, "PivotBoss%d" % int(side), pivot + Vector3(side * (half - 0.02), 0, 0),
+			pivot + Vector3(side * (half + 0.025), 0, 0), 0.19, steel)
+
+
+# The rear leg of a cast frame whose chain runs inside it: one deep piece from the spar down past the pivot.
+static func build_legs(chassis: Node3D, pivot: Vector3, half: float, frame_half_width: float, foot_front: float,
+		tilt: float, steel: Material, material: Material) -> void:
+	for side: int in [-1, 1]:
+		var rows := [[frame_half_width, SHOULDER_RISE + 0.06, foot_front, -0.62, 0.32]] # x, height, front, rear, thickness
+		for row: Array in LEG:
+			var in_x := smoothstep(0.5, SHOULDER_RISE, row[0])
+			rows.append([lerpf(half - LEG_T * 0.5, frame_half_width, in_x), row[0], row[1], row[2], lerpf(LEG_T, 0.32, in_x)])
+		var rings := []
+		for i in rows.size() - 1:
+			for k in 6 + (1 if i == rows.size() - 2 else 0):
+				var at := []
+				for j in 5:
+					at.append(cubic_interpolate(float(rows[i][j]), rows[i + 1][j], rows[maxi(i - 1, 0)][j], rows[mini(i + 2, rows.size() - 1)][j], k / 6.0))
+				# the tilt fades out into the spar, so the leg stays joined to it
+				var turn := Basis(Vector3.RIGHT, -tilt * (1.0 - smoothstep(0.35, SHOULDER_RISE, at[1])))
+				rings.append(BikeSwingarm.ring(pivot + turn * Vector3(side * at[0], at[1], at[2]),
+					pivot + turn * Vector3(side * at[0], at[1], at[3]), at[4] * 0.5, 0.07, 0.07))
+		BikeSwingarm.add_loft(chassis, "PivotPlate%d" % side, [rings], material)
+		BikeChassis.add_member(chassis, "PivotBoss%d" % side, pivot + Vector3(side * (half - 0.02), 0, 0),
 			pivot + Vector3(side * (half + 0.025), 0, 0), 0.19, steel)
 
 
@@ -96,6 +133,8 @@ static func _arm_lugs(chassis: Node3D, mount: Vector3, eye: Vector3, dark: Mater
 # The frame end of a linkage: a cross tube between the plates, and two lugs from it to the eye.
 static func _frame_lugs(chassis: Node3D, pivot: Vector3, eye: Vector3, half: float, dark: Material, lift := 0.0) -> void:
 	var tube := Vector3(0.0, eye.y + lift, maxf(eye.z, pivot.z - 0.14))
+	if half > PIVOT_HALF_MAX: # legs outboard of the chain: the tube has to pass between its two runs
+		tube.y = pivot.y - 0.41
 	var reach := Vector3(half - PLATE_T * 0.5, 0.0, 0.0)
 	BikeChassis.add_member(chassis, "LinkCrossmember", tube - reach, tube + reach, 0.07, dark)
 	for side in [-1.0, 1.0]:

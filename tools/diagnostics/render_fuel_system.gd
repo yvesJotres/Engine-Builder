@@ -30,7 +30,7 @@ func _init() -> void:
 		world.add_child(tank)
 		tank.set_capacity(spec.fuel_capacity_l)
 		tank.update(0.75, Color(0.2, 0.4, 0.9))
-		tank.place(engine.highest_y() + 0.4, (engine.crank_position().z + engine.throttle_position().z) * 0.5)
+		tank.place(engine.highest_y() + 0.4, (engine.crank_position().z + engine.throttle_position().z) * 0.5, spec.tank_back_mm)
 		var line := FuelLine.new()
 		world.add_child(line)
 		line.build(tank.outlet_position(), engine.fuel_feed_positions(), spec.induction)

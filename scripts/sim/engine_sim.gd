@@ -39,6 +39,7 @@ const CLUTCH_SPRING_N := 600.0 # N, all springs together, fully engaged, estimat
 const CLUTCH_MEAN_R := 0.035 # m, mean radius of the friction faces, estimate
 const CLUTCH_FACES := 10.0 # friction faces (5 plates, two faces each)
 const CLUTCH_NM_PER_CC := 0.1 # NÂ·m of clutch capacity per cc, so big engines don't slip; estimate, 150 cc keeps the 25 NÂ·m default
+const CLUTCH_SAFETY_FACTOR := 1.5 # a clutch holds more than the engine makes or it slips at full throttle; machine design service factors run 1.0 to 2.5 (doc 10), estimate
 const CLUTCH_ENGAGE_TIME := 0.6 # s, the lever comes back in about half a second: slow enough to bite gently, quick enough for gear changes
 const CLUTCH_RELEASE_TIME := 0.05 # s, pulling the clutch in is fast
 const CLUTCH_LEVER_TIME := 0.03 # s, the plates follow the lever with only this much lag
@@ -98,6 +99,11 @@ var cell_mass_kg := 0.0
 var axle := DrivenAxle.new()
 var surface_grip_left := 1.0
 var surface_grip_right := 1.0
+var corner_grip := 1.0 # share of the tyres' grip left for driving and braking while they also corner (friction circle)
+var extra_rolling := 0.0 # rolling resistance coefficient added off the asphalt
+# The chassis pitches on its springs before the load has moved: motorcycle pitch mode is about 3 Hz, ESTIMATE (Cossalter,
+# Motorcycle Dynamics, in-plane modes). Without it each firing pulse threw the wheel loads about.
+const PITCH_TAU := 0.053 # s
 var fuel_flow := 0.0 # g/s, averaged over the last frame and smoothed over about two engine cycles
 var torque := 0.0 # NÂ·m at the crank, shaft torque averaged over the last step
 var gear := Gearbox.new()
@@ -220,9 +226,8 @@ var _bf_open_episode: Dictionary = {} # the pipe-burn episode still accumulating
 const BF_LOG_CAP := 8192 # entries per log; measurement windows are far below this
 var gearbox_load := 0.0 # NÂ·m, cycle-mean torque through the clutch to the gearbox (positive = driving, negative = engine braking)
 var _gearbox_transfer := 0.0 # NÂ·m, the clutch transfer of the last sub-step: it pulses with each firing event
-var _load_deg := 0.0 # crank degrees accumulated toward the next published cycle mean
-var _load_sum := 0.0
-var _load_bins: Array[Vector2] = [] # the last engine cycle of clutch torque in eighths: x = N·m·deg, y = deg
+var _clutch_load := CycleMean.new() # the torque the clutch really carries: gearbox_load
+var _drive_demand := CycleMean.new() # the same against the road speed: what the wheelspin test asks for
 
 
 func _init() -> void:
@@ -265,6 +270,8 @@ func step(delta: float, spec: EngineSpec, throttle: float, ignition: bool, start
 		_update_limiter(minf(delta, MAX_FRAME_TIME), effective_limiter_rpm(spec))
 		limiter_active = intake.limiter_cut
 		gearbox_load = 0.0
+		_clutch_load = CycleMean.new()
+		_drive_demand = CycleMean.new()
 		_knocking = false
 		_accumulator = 0.0
 		if _native_clock != null:
@@ -849,8 +856,12 @@ func _advance_two_stroke(delta: float, spec: EngineSpec, throttle: float, igniti
 					ex_t = exhaust.port_temperature(ci)
 				# the same rule as the four-stroke: the limiter cuts fuel at the ports, and the spark stays on so a
 				# charge that was already fuelled is never left half-cut
-				var res: Vector2 = c.advance(dphi, sub_h, intake.pressure, intake_temp, ign, running, fuel, target_lambda, running, fuel_cut, ex_p, ex_t)
-				gas += res.x / sub
+				# the quickshifter and traction control cut the spark, as on the four-stroke
+				var spark := running and not (ecu.quickshifter_cut_active() or _tc_cut)
+				var res: Vector2 = c.advance(dphi, sub_h, intake.pressure, intake_temp, ign, running, fuel, target_lambda, spark, fuel_cut, ex_p, ex_t)
+				# the two-stroke returns its work in J; the crank needs the mean torque, work per radian turned
+				if dphi != 0.0:
+					gas += res.x / deg_to_rad(absf(dphi)) / sub
 				drawn += res.y
 				
 				if exhaust != null:
@@ -1565,12 +1576,40 @@ static func clutch_grip(pull: float) -> float:
 # Most torque the clutch pack can carry when fully engaged, NÂ·m. About 25 NÂ·m with the estimates above.
 # If gearbox_load is negative (engine braking), apply slipper clutch reduction.
 func clutch_capacity(spec: EngineSpec, drive_load: float = 0.0) -> float:
-	var base := maxf(CLUTCH_MU * CLUTCH_SPRING_N * CLUTCH_MEAN_R * CLUTCH_FACES, spec.displacement_cc * CLUTCH_NM_PER_CC)
+	var base := maxf(CLUTCH_MU * CLUTCH_SPRING_N * CLUTCH_MEAN_R * CLUTCH_FACES, spec.displacement_cc * CLUTCH_NM_PER_CC * CLUTCH_SAFETY_FACTOR)
 	if spec.clutch_capacity_nm > 0.0:
 		base = spec.clutch_capacity_nm
 	if drive_load < 0.0 and spec.slipper_clutch:
 		return base * SLIPPER_CLUTCH_RAMP
 	return base
+
+
+# A trailing one-cycle mean of a torque: the clutch hands over pulses that swing sign with every firing. Over fixed back-to-back
+# cycles a short ignition cut can straddle two and never show as a full one, so the window moves in eighths of a cycle.
+class CycleMean:
+	var value := 0.0
+	var _sum := 0.0
+	var _deg := 0.0
+	var _bins: Array[Vector2] = [] # x = N·m·deg, y = deg
+
+	func add(torque_nm: float, degrees: float, cycle_degrees: float) -> void:
+		if degrees <= 0.0:
+			value = torque_nm
+			return
+		_sum += torque_nm * degrees
+		_deg += degrees
+		if _deg < cycle_degrees / 8.0:
+			return
+		_bins.push_back(Vector2(_sum, _deg))
+		_sum = 0.0
+		_deg = 0.0
+		var total := Vector2.ZERO
+		for bin in _bins:
+			total += bin
+		while total.y - _bins[0].y >= cycle_degrees:
+			total -= _bins.pop_front()
+		if total.y >= cycle_degrees:
+			value = total.x / total.y
 
 
 static func clutch_transfer_torque(free_omega: float, free_speed: float, inertia: float, vehicle_mass: float,
@@ -1600,7 +1639,7 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 	_input_previous_gear = gear.gear
 	if shaft_drive > 0.0:
 		effective_mass += shaft_inertia * shaft_drive * shaft_drive
-	var road_load := 0.0 if cell_mass_kg > 0.0 else road_resistance(speed, mass, spec.drag_area_m2)
+	var road_load := 0.0 if cell_mass_kg > 0.0 else road_resistance(speed, mass, spec.drag_area_m2) + extra_rolling * mass * GRAVITY
 	var brake_force := _brake_force(dt, spec, radius)
 	var free_speed := maxf(speed - (road_load + brake_force + cell_load_n) * dt / effective_mass, 0.0)
 	var free_omega := maxf(omega + net / inertia * dt, 0.0)
@@ -1635,28 +1674,14 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 	# accumulated over the same 720 deg (360 deg two-stroke) window _accumulate_cycle uses for the crank torque.
 	var degrees := dt * maxf(rpm, 0.0) * 6.0
 	var cycle_degrees := 360.0 if spec.stroke_type == "two_stroke" else 720.0
-	if degrees > 0.0:
-		_load_sum += transfer * degrees
-		_load_deg += degrees
-		if _load_deg >= cycle_degrees / 8.0:
-			# A trailing mean: over fixed back-to-back cycles a short ignition cut can straddle two and never show as a full one.
-			_load_bins.push_back(Vector2(_load_sum, _load_deg))
-			_load_sum = 0.0
-			_load_deg = 0.0
-			var total := Vector2.ZERO
-			for bin in _load_bins:
-				total += bin
-			while total.y - _load_bins[0].y >= cycle_degrees:
-				total -= _load_bins.pop_front()
-			if total.y >= cycle_degrees:
-				gearbox_load = total.x / total.y
-	else:
-		gearbox_load = transfer
+	# what the drive would push into a gripping tyre; it decides wheelspin, and is not what the dogs feel once the wheel spins
+	_drive_demand.add(transfer, degrees, cycle_degrees)
 	var efficiency := DRIVE_EFFICIENCY if transfer >= 0.0 else 1.0 / DRIVE_EFFICIENCY
 	var speed_before := speed
 	# the decision uses the cycle-mean clutch torque (gearbox_load), not this step's firing pulse: the wheels and the vehicle's inertia
 	# filter the pulses, so the tyre carries the mean
-	var mean_force := gearbox_load * ratio / radius * (DRIVE_EFFICIENCY if gearbox_load >= 0.0 else 1.0 / DRIVE_EFFICIENCY)
+	var demand := _drive_demand.value
+	var mean_force := demand * ratio / radius * (DRIVE_EFFICIENCY if demand >= 0.0 else 1.0 / DRIVE_EFFICIENCY)
 	if _axle_slipping(spec, gear.gear > 0, mean_force, mass, radius):
 		# the tyres cannot carry the drive: the wheels run at their own speeds and the clutch works against the carrier, not the road
 		var wheel_mass := 2.0 * axle.inertia_kgm2 / (radius * radius) + shaft_inertia * shaft_drive * shaft_drive
@@ -1672,11 +1697,15 @@ func _advance_driveline(dt: float, spec: EngineSpec, net: float, inertia: float,
 		speed = maxf(free_speed + transfer * ratio / radius * efficiency * dt / effective_mass, 0.0)
 		if gear.gear > 0:
 			gearbox_input_omega = speed / radius * spec.final_drive * gear.ratio()
+	_clutch_load.add(transfer, degrees, cycle_degrees)
+	gearbox_load = _clutch_load.value
 	_update_traction_control(dt, spec, radius)
-	_accel_est = (speed - speed_before) / maxf(dt, 1e-6) # the load transfer reads last step's acceleration
+	_accel_est += ((speed - speed_before) / maxf(dt, 1e-6) - _accel_est) * dt / (PITCH_TAU + dt) # the load transfer reads this
 	# A refused shift latched a fork-pressure attempt: re-press it against this substep's fresh torque/slip. A
 	# quickshifter's cut, a clutch pull or a blip match collapses the force balance and the SAME attempt goes in.
 	gear.tick(dt)
+	if gear.attempt_target() > gear.gear:
+		ecu.hold_quickshifter_cut(dt) # the upshift is not in yet
 
 
 # Traction control: the driven wheel's speed against the road's, answered with less throttle and, on a big spike, no spark.
@@ -1726,7 +1755,7 @@ func _axle_slipping(spec: EngineSpec, in_gear: bool, demand_force: float, mass: 
 	# shortcut: no wheelie pitch model, so a short bike drives at up to tyre grip instead of lifting its front first
 	var rear_load := clampf(weight * share + shift, 0.0, weight)
 	axle.load_n = [rear_load * 0.5, rear_load * 0.5]
-	axle.grip = [surface_grip_left, surface_grip_right]
+	axle.grip = [surface_grip_left * corner_grip, surface_grip_right * corner_grip]
 	if not axle.all_stuck() or absf(demand_force) > axle.capacity():
 		return true
 	axle.resync(speed)
@@ -1765,8 +1794,11 @@ func _brake_force(dt: float, spec: EngineSpec, radius: float) -> float:
 	var mass := cell_mass_kg if cell_mass_kg > 0.0 else spec.road_mass_kg()
 	var weight := mass * GRAVITY
 	var transfer := -_accel_est * mass * CG_HEIGHT / maxf(spec.wheelbase_m(), 0.5) # braking loads the front
-	front_wheel.load_n = maxf(weight * FRONT_STATIC_SHARE + transfer, 0.0)
-	rear_wheel.load_n = maxf(weight * (1.0 - FRONT_STATIC_SHARE) - transfer, 0.0)
+	# the two wheels carry the machine and no more: with the rear in the air the front has all of it
+	front_wheel.load_n = clampf(weight * FRONT_STATIC_SHARE + transfer, 0.0, weight)
+	rear_wheel.load_n = weight - front_wheel.load_n
+	front_wheel.grip = corner_grip
+	rear_wheel.grip = corner_grip
 	var front_capacity := brake * spec.brake_torque_nm
 	var rear_capacity := brake * spec.brake_torque_nm * REAR_BRAKE_SHARE
 	if speed < Wheel.MIN_SPEED:
@@ -1774,7 +1806,7 @@ func _brake_force(dt: float, spec: EngineSpec, radius: float) -> float:
 		front_wheel.resync(speed)
 		rear_wheel.resync(speed)
 		front_wheel.brake_torque = 0.0
-		return minf((front_capacity + rear_capacity) / maxf(radius, 1e-6), Wheel.TYRE_MU_PEAK * weight)
+		return minf((front_capacity + rear_capacity) / maxf(radius, 1e-6), Wheel.TYRE_MU_PEAK * corner_grip * weight)
 	var front_torque := front_capacity
 	var rear_torque := rear_capacity
 	if _abs_on:

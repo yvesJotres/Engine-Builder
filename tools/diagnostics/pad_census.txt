@@ -1,0 +1,32 @@
+pads: [0, 1]
+pad 0 name='GameSir-G8+' guid=030068ec373500000811000000000000
+pad 1 name='GameSir-G8+' guid=030068ec373500000811000000000000
+
+watched for 20 s - squeeze both triggers slowly and press every button while it runs
+
+--- pad 0 ---
+  axis 0: 1 distinct value(s)  0.00
+  axis 1: 1 distinct value(s)  0.00
+  axis 2: 1 distinct value(s)  0.00
+  axis 3: 1 distinct value(s)  0.00
+  axis 4: 1 distinct value(s)  0.00
+  axis 5: 1 distinct value(s)  0.00
+  axis 6: 1 distinct value(s)  0.00
+  axis 7: 1 distinct value(s)  0.00
+  axis 8: 1 distinct value(s)  0.00
+  axis 9: 1 distinct value(s)  0.00
+  buttons pressed: []
+
+--- pad 1 ---
+  axis 0: 1 distinct value(s)  0.00
+  axis 1: 1 distinct value(s)  0.00
+  axis 2: 1 distinct value(s)  0.00
+  axis 3: 1 distinct value(s)  0.00
+  axis 4: 1 distinct value(s)  0.00
+  axis 5: 1 distinct value(s)  0.00
+  axis 6: 1 distinct value(s)  0.00
+  axis 7: 1 distinct value(s)  0.00
+  axis 8: 1 distinct value(s)  0.00
+  axis 9: 1 distinct value(s)  0.00
+  buttons pressed: []
+

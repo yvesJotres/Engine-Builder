@@ -108,6 +108,88 @@ Gaps, so none of these parts can be built to scale yet:
 
 What would settle it: a dimensioned radiator and water pump drawing or measurement from the MC14 or MC51 engine, or the Honda genuine MC51 service manual (not the MC22 or multi-model scan).
 
+## Oil system built from estimates (2026-12-23)
+
+The user chose estimates with image matching for these parts, overriding the measurement rule for them. Code: `scripts/model/engine/oil_system.gd`.
+
+- Sources: MC14 service manual (`docs/manuals/Honda-CBR250RR-Service-Manual-EN.pdf`), p. 65 exploded view (filter element, ribbed cover, centre bolt, strainer bell, drain bolt) and p. 66 lubrication diagram (strainer, pump, filter, main gallery, bearing and camshaft feeds, pump chain from the mainshaft).
+- Matched by overlay: the filter element and cover outline against the p. 66 section (height 0.65 x diameter, cover 1.32 x diameter). Routing was compared side by side; the p. 66 diagram is unfolded, so positions cannot be overlaid.
+- ESTIMATES: element diameter 64 mm (unverified listings give 64 to 69 mm), every other size a ratio of it or of the bore, all positions in the sump, pipe diameters, sprocket size and tooth count, pump speed (mainshaft speed).
+- Applies the MC14 layout to every wet-sump motorcycle. No per-model evidence for the others.
+- CBR250RR twins (MC51): filter only; their earlier illustrative pump, strainer and gallery stay, and that pump still has no drawn drive.
+- Panigale V4: no filter drawn; no position under the sump clears its headers. Filter positions moved to clear the exhaust (tests/unit/drivetrain/clip_test.gd): mirrored on the H2R and TRX520, centred on the CBR1000RR-R SP and R1M. These are clearance choices, not real positions. Camshaft feeds run along the crankcase wall and up the intake side. The pump chain sits outboard of the gearbox end wall.
+- Not built: pressure relief valve, pressure switch, sump bolt ring, gearbox shaft oil feeds, oil cooler. Cars are unchanged.
+
 ## Panigale V4 firing order (2026-12-23)
 
 Sources (launch coverage repeating Ducati's timing diagram): https://www.motorcycle.com/manufacturer/ducati/ducati-desmosedici-stradale-v-4-engine-revealed.html and https://www.asphaltandrubber.com/bikes/ducati-desmosedici-stradale-engine/ . 90 deg V, crankpins offset 70 deg, firing at 0/90/290/380 deg. `fire_deg` in the preset is now [0, 630, 290, 200]. Which cylinder number is front-left is not verified. The fallback table for `split_pin_v4` without `fire_deg` (firing_orders.gd/.cpp) still holds the old engine-sim values.
+
+
+## Yamaha YZF-R1M (2015) engine layout (2026-12-23)
+
+Applies to the 2015 to 2019 YZF-R1 / R1M crossplane engine, `yamaha_yzf_r1m`. Code: `GearboxModel.stacked*`, `transmission_casting.gd`, `clutch.gd`, `side_cover.gd` (`tower`).
+
+Sources: Cycle World 2015 YZF-R1 gallery (https://www.cycleworld.com/sport-rider/sportbikes/image-gallery-inside-2015-yamaha-yzf-r1), pictures 08, 12, 13, 14, 15 and 16; MCNews 2015 reveal (https://www.mcnews.com.au/2015-yamaha-yzf-r1-full-reveal/), rear right cutaway and Yamaha's specification sheet.
+
+Published: bore x stroke 79.0 x 50.9 mm; primary 67/41; gears 39/15, 37/17, 35/19, 30/19, 29/21, 30/24; final 41/16; wheelbase 1405 mm.
+
+Measured, none of it published:
+
+| Item | Value | How | Uncertainty |
+|---|---|---|---|
+| Mainshaft from the crank | 121 mm back, 84 mm up | cutaways; the side photo gives 122 back, 77 up | 10 mm |
+| Output shaft from the crank | 150 mm back, 20 mm up | left cutaway, scaled by the 16-tooth 525 sprocket | 10 mm |
+| Cylinder lean | 30 deg | cutaways; the side photo's cylinder ribs give 30.8 | 2 deg |
+| Cylinder pitch | 1.10 x bore, 86.9 mm | piston spacing against the 79 mm bore, picture 16 | 3 mm |
+| Shift drum | 104 mm above the output shaft | rear cutaway | 10 mm |
+| Fork shaft | 66 mm above, 20 mm behind the output shaft | rear cutaway | 10 mm |
+| Shift shaft | 130 mm above, 10 mm behind the output shaft | rear cutaway, picture 12 | 10 mm |
+| Clutch cover, crank cover | 195 mm, 107 mm across | side photo | 5 mm |
+
+- Side photo: picture 08, scaled by the wheelbase (1.301 mm per pixel) and turned back by its own 2.4 deg tilt. Picture 12 is a close-up from too near to measure across parts at different depths; do not use it for positions.
+- Check: `overlay_r1m_photo.gd -- <out_dir> <tag> engine`, `tests/unit/drivetrain/gearbox_stacked_test.gd`.
+
+### Traced castings (stage 2, 2026-12-23)
+
+Code: `scripts/model/engine/engine_r1m.gd`; every outline there is in mm ahead of and above the crank. Check: the same overlay tool, `engine` view.
+
+| Part | Source | Built |
+|---|---|---|
+| Clutch cover flange, 10 bolts, dome, centre boss, filler cap | picture 08 | traced; pushed out where needed to stay 3 mm off the drawn 67-tooth gear |
+| Crank end cover, 5 bolts | picture 08 | traced |
+| Clutch release | picture 08, MCNews rear cutaway (027) | shaft leaves the cover downward and 14 deg back, splined end below, cable comes in low from the front |
+| Right end of block and head, two ribs, two panels | picture 08 | traced |
+| Lower case, pan joint, pan | picture 08 | traced; bottom 180 mm below the crank |
+| Water pump, delivery pipe, lower hose | picture 08, MCNews 027 | traced side view; 94 mm housing, 23 and 25 mm pipes |
+| Sump bowl, pickup, drain bolt | picture 14, moved back 60 mm so its pan flange ends where picture 08 has it | bowl stops at 200 mm below the crank, not the photo's 227 mm: the drawn collectors are in the way |
+| Oil filter, sight glass, pressure switch | picture 14 | filter 64 mm can; its position is good to about 20 mm |
+
+- ESTIMATES: every width across the bike (see the next section; pump and filter depth, dome height), bolt sizes, the pan bolts on the left (mirrored from the right), where both water pipes enter at the front.
+- Not built: radiator (no photo gives its size); oil cooler (side view is measured, 50 x 148 mm at 179 to 231 mm ahead, but the model's headers stand there: they run about 60 mm further forward than the real ones); raised lettering; the crank position sensor and brackets on the right; the traced alternator and sprocket covers.
+
+### Width across the bike (stage 3, 2026-12-23)
+
+No published bore spacing, case or frame width was found. Everything here is scaled off photographs, good to about 10 mm.
+Pictures 13, 14 and 15 are Yamaha's 2015 engine cutaways (`cw_2015_r1_13..15.jpg`), "top" is the 2020 R1M from above (`dm_2020_r1m_05-4318.jpg`).
+
+| Size, mm from the bike's centre line | Source | Photo | Model before | Model now |
+|---|---|---|---|---|
+| Bore spacing | none published; 79 mm bore, about 8 mm of metal between bores | - | 86.9 | 86.9 |
+| Cam chain | 13, scaled on the bore spacing | right, 193 to 208 | left, 178 to 216 | right, 187 to 199 |
+| Clutch cover, right | top, scaled on the 2055 mm overall length | 222 to 230 | 258 | 236 |
+| Left end of the crank | 13 | 218 to 226 | 280 | 236 |
+| Spars beside the back of the tank | top | 153 to 167 | 252 to 264 | 161 |
+
+- `crank_ends_mm` (56, was a fixed 100 for every engine) and `cam_drive_side` (right) are preset fields; every other bike keeps the old values.
+- Gearbox half of the case: about 200 mm wide in picture 15, stepped in from the clutch chamber, joint through both shafts, ribs, bolt bosses. Rib count and boss sizes are ESTIMATES. The rear mounting lugs are the ones `frame_r1m.gd` builds.
+- The swingarm pivot is placed from the back of the case. `pivot_back_mm` went from 10 to 4.4 so the pivot stays 569 mm ahead of the rear axle (photo 572) with the new case.
+- Balance shaft chamber ahead of the crank: ESTIMATE, drawn round the model's shaft. No photo shows it.
+- Still open: over both covers the engine is 472 mm wide (538 before), the photos give about 445; the spars beside the cylinders have no reference. Tank and bars: `frame_references.md`.
+
+
+## R1M fit corrections (2026-12-24)
+
+- Balance shaft chamber: hollow, with the crank chamber's front wall open to it. Before, that wall stood in the path of the weight and gears. Its size follows the drawn balance shaft: ESTIMATE.
+- Top edge of the lower case behind the crank: 13 mm lower at the back, 3 mm at the front, to clear the inner gearbox case. ESTIMATE.
+- Clutch cable: led round the front of the right frame spar. No routing diagram found, so the path is an ESTIMATE.
+- Clutch release: was built as a mirror image, now turned instead. Same place and same arm.

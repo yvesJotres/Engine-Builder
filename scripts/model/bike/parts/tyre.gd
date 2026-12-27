@@ -18,9 +18,11 @@ extends RefCounted
 # Everything here is in scene units (1 unit = 100 mm). The node carries meta("tyre_radius") and meta("tyre_width"), which is
 # how the clearance checks find a tyre now that it is not a TorusMesh.
 
-const CROWN_SHARE := 0.64 # how far out from the centre line the crown arc runs, as a share of the half width
-const CROWN_RADIUS_SHARE := 1.27 # crown radius of curvature, as a multiple of the section width
-const CROWN_SAMPLES := 9
+# Traced from a head-on product photo of a 180/55 Pirelli Diablo Rosso IV (docs/tyre_references.md): the crown is close to
+# a circle of half the section width, carried well round towards the widest point. One rear tyre; fronts use the same.
+const CROWN_SHARE := 0.86 # how far out from the centre line the crown arc runs, as a share of the half width
+const CROWN_RADIUS_SHARE := 0.5 # crown radius of curvature, as a multiple of the section width
+const CROWN_SAMPLES := 14
 
 # Tread, modelled on the Pirelli Diablo Rosso reference shots: a smooth slick with long, thin, tapered grooves that leave
 # the centre in a V and sweep back toward the shoulder with a pronounced kink partway out. There is no tread grid, no block
@@ -32,8 +34,8 @@ const CROWN_SAMPLES := 9
 const TREAD_DEPTH := 0.035 # estimated 3.5 mm groove depth
 const TREAD_PANELS := 13 # grooves per side, round the circumference
 const TREAD_GROOVE := 0.025 # angular opening before allowing for the sweep
-const TREAD_END := 0.62 # how far out the grooves reach, as a share of the half width
-const TREAD_KNEE := 0.36 # where the kink is, as a share of the half width
+const TREAD_END := 0.76 # how far out the grooves reach, as a share of the half width
+const TREAD_KNEE := 0.44 # where the kink is, as a share of the half width
 # The sweep has to stay inside the panel pitch (2*PI/13 = 0.48 rad), or each groove crosses its neighbour and the pattern
 # interleaves into noise - which is exactly what the first attempt looked like.
 const TREAD_LEAN_KNEE := 0.15 # radians of sweep from the centre line to the kink
@@ -65,7 +67,8 @@ static func rim_width(section_mm: int) -> float:
 # The section contour: (height above the bead, half width), in scene units, from one bead over the crown to the other.
 # Named anchors rather than one formula, because that is how a profile is specified: bead, sidewall bulge, widest point,
 # shoulder, crown arc.
-static func section(width: float, sidewall: float, rim_w: float, cut_share := 0.0) -> PackedVector2Array:
+# With `flange` the tyre stands against a rim flange that high before it bulges out over it.
+static func section(width: float, sidewall: float, rim_w: float, cut_share := 0.0, flange := 0.0) -> PackedVector2Array:
 	var half := width * 0.5
 	var bead := rim_w * 0.5
 	var crown_r := width * CROWN_RADIUS_SHARE
@@ -74,17 +77,18 @@ static func section(width: float, sidewall: float, rim_w: float, cut_share := 0.
 	var crown_at := func(y: float) -> float: return sidewall - (crown_r - sqrt(maxf(crown_r * crown_r - y * y, 0.0)))
 	var points := PackedVector2Array()
 	points.append(Vector2(0.0, bead)) # bead seat
-	points.append(Vector2(sidewall * 0.10, bead + (half - bead) * 0.55)) # sidewall leaves the rim
+	if flange > 0.0:
+		points.append(Vector2(flange, bead))
+	points.append(Vector2(maxf(sidewall * 0.10, flange + 0.02 if flange > 0.0 else 0.0), bead + (half - bead) * 0.55)) # sidewall leaves the rim
 	points.append(Vector2(sidewall * 0.22, half * 0.965))
 	points.append(Vector2(sidewall * 0.33, half)) # widest point, below mid height
-	points.append(Vector2(sidewall * 0.48, half * 0.985))
-	points.append(Vector2(sidewall * 0.60, half * 0.955))
-	points.append(Vector2(sidewall * 0.70, half * 0.905)) # shoulder begins
-	# shoulder: into the crown edge on a tight radius, which a quadratic stands in for
-	var shoulder_from := Vector2(sidewall * 0.70, half * 0.905)
+	# shoulder: up to the crown edge, leaving the widest point upright and meeting the arc along its own slope
+	var shoulder_from := Vector2(sidewall * 0.33, half)
 	var shoulder_to := Vector2(float(crown_at.call(crown_edge)), crown_edge)
-	for i in range(1, 5):
-		points.append(_quad(shoulder_from, Vector2(sidewall * 0.88, half * 0.86), shoulder_to, float(i) / 4.0))
+	var slope := crown_edge / sqrt(crown_r * crown_r - crown_edge * crown_edge)
+	var control := Vector2(maxf(shoulder_to.x - (half - crown_edge) * slope, shoulder_from.x), half)
+	for i in range(1, 9):
+		points.append(_quad(shoulder_from, control, shoulder_to, float(i) / 8.0))
 	# crown: a wide arc, sampled from the crown edge in to the centre line. With `cut_share` the arc stops short of the
 	# centre, which leaves a hole for the tread to fill: the tread's top is then the tyre's own envelope, and its grooves
 	# are recesses in that envelope rather than ribs standing on top of a sunken carcass.
@@ -110,12 +114,14 @@ static func _quad(a: Vector2, control: Vector2, b: Vector2, t: float) -> Vector2
 
 # The tyre, ready to hang on a wheel pivot. `rim_r` is the bead seat radius.
 static func build(outer_r: float, width: float, rim_r: float, mat: Material, arc_degrees := 360.0,
-		rim_w := -1.0) -> MeshInstance3D:
+		rim_w := -1.0, model := "sport_v", front := false, flange := 0.0) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.name = "Tyre"
 	# the carcass stops short of the quoted diameter by the tread depth, so the blocks' crowns land on it and the tyre is
 	# as big as its sidewall says rather than 8 mm bigger
-	instance.mesh = _revolve(outer_r, width, rim_r, arc_degrees, rim_w, TREAD_END)
+	var rs10 := model == "rs10"
+	instance.mesh = _revolve(outer_r, width, rim_r, arc_degrees, rim_w, TreadRS10.END if rs10 else TREAD_END, flange,
+		TreadRS10.steps_around(front) if rs10 else STEPS_AROUND)
 	# A soft highlight across the crown separates tread edges from the groove floor.
 	var base_colour := Color(0.14, 0.14, 0.15)
 	if mat is StandardMaterial3D:
@@ -134,14 +140,15 @@ static func build(outer_r: float, width: float, rim_r: float, mat: Material, arc
 	instance.set_meta("tyre_width", width)
 	# the tread belongs to the tyre: an isolated render without it shows a smooth balloon, and a painted pattern on a
 	# smooth crown reads as a sticker rather than as rubber
+	var parts: Array = TreadRS10.meshes(outer_r, width, front) if rs10 else [tread_panels(outer_r, width, rim_r), tread_floor(outer_r, width, rim_r)]
 	var floor_mesh := MeshInstance3D.new()
 	floor_mesh.name = "TreadFloor"
-	floor_mesh.mesh = tread_floor(outer_r, width, rim_r)
+	floor_mesh.mesh = parts[1]
 	floor_mesh.material_override = groove_mat
 	instance.add_child(floor_mesh)
 	var tread := MeshInstance3D.new()
 	tread.name = "Tread"
-	tread.mesh = tread_panels(outer_r, width, rim_r)
+	tread.mesh = parts[0]
 	tread.material_override = carcass_mat
 	instance.add_child(tread)
 	return instance
@@ -149,13 +156,13 @@ static func build(outer_r: float, width: float, rim_r: float, mat: Material, arc
 
 # The section revolved about Y: the caller turns it a quarter turn so the wheel spins about X.
 static func _revolve(outer_r: float, width: float, rim_r: float, arc_degrees := 360.0, rim_w := -1.0,
-		cut_share := 0.0) -> ArrayMesh:
+		cut_share := 0.0, flange := 0.0, around := STEPS_AROUND) -> ArrayMesh:
 	var half := width * 0.5
 	var bead_w := (rim_width(int(round(width * 100.0))) if rim_w < 0.0 else rim_w)
-	var contour := section(width, outer_r - rim_r, bead_w, cut_share)
+	var contour := section(width, outer_r - rim_r, bead_w, cut_share, flange)
 	# Two moulded circumferential lines. Interpolate along the sidewall
 	# and keep their crests inside the nominal section width.
-	for index in [4, 1]:
+	for index in ([5, 2] if flange > 0.0 else [4, 1]):
 		var start := contour[index]
 		var end := contour[index + 1]
 		for t in [0.60, 0.50, 0.40]:
@@ -176,13 +183,13 @@ static func _revolve(outer_r: float, width: float, rim_r: float, arc_degrees := 
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
-	var steps := maxi(6, int(round(STEPS_AROUND * clampf(arc_degrees, 30.0, 360.0) / 360.0)))
+	var steps := maxi(6, int(round(around * clampf(arc_degrees, 30.0, 360.0) / 360.0)))
 	# Match every shoulder vertex to the last tread row, including the
 	# narrower groove interval. Equal angular steps left pinholes at the join.
 	var angles := PackedFloat32Array()
 	var pitch := TAU / TREAD_PANELS
 	for s in steps:
-		var angle := TAU * s / STEPS_AROUND
+		var angle := TAU * s / around
 		if cut_share == TREAD_END and arc_degrees >= 360.0:
 			var panel := floori(float(s) / (TREAD_STEPS + 1))
 			var subdivision := s % (TREAD_STEPS + 1)

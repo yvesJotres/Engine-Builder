@@ -145,6 +145,8 @@ const TOUCH_VOICE_TEXT := {
 }
 # The cue's chip labels on the phone: the pads and levers that are actually on screen (scripts/controls/touch_controls.gd).
 const TOUCH_CHIP_LABELS := {"throttle": "lever", "clutch": "lever", "gear": "SHIFT ±", "brake": "pad"}
+# The cue's chip labels with a gamepad connected: the trigger and button that actually do each job.
+const PAD_CHIP_LABELS := {"throttle": "RT", "clutch": "LT", "gear": "LB/RB", "brake": "A"}
 const NUDGE_AFTER_S := 12.0 # a player who does nothing for this long (and is not being spoken to) gets a nudge, and a second one after as long again
 # The crank-pin angles the firing lesson asks for (docs/tutorial_lessons_plan.md lesson 1). They are the Crank pin row's own three
 # choices; an engine found on a custom angle is not one of them, and that lesson ends on 360 instead.
@@ -325,11 +327,23 @@ func _keep_edited_engine(panel) -> bool:
 	return String(panel._build_status.text).begins_with("Saved:")
 
 
-# Any key, mouse button or screen touch counts as the player doing something.
+# Any key, mouse button, screen touch or pad button counts as the player doing something. On a reading card (Next /
+# Finish) a pad has no pointer to click the button with, so A advances here (and X tries the Ninja 300 on the closing
+# card). The card's own text names the pad controls; the buttons stay mouse-only, as they were.
 func _input(event: InputEvent) -> void:
 	if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) \
-			or (event is InputEventScreenTouch and event.pressed):
+			or (event is InputEventScreenTouch and event.pressed) or (event is InputEventJoypadButton and event.pressed):
 		_idle_s = 0.0
+	if not (event is InputEventJoypadButton and event.pressed):
+		return
+	if _main == null or bool(_main._paused) or _step < 0 or _step >= _steps.size():
+		return
+	if _finish != null and _finish.visible and event.button_index == Gamepad.UI_ACCEPT_BUTTON:
+		_on_finish()
+		get_viewport().set_input_as_handled()
+	elif _compare != null and _compare.visible and event.button_index == Gamepad.QUICKSHIFTER_BUTTON:
+		_on_compare()
+		get_viewport().set_input_as_handled()
 
 
 func step_index() -> int:
@@ -360,17 +374,25 @@ func _make_steps() -> Array:
 		{"id": "welcome", "section": "Starting the engine", "voice": ["line_1_1", "line_1_2"], "auto": true, "text": ""}, # the narrator alone, with subtitles; the next step comes when he is done
 		{"id": "ignition", "section": "Starting the engine", "target": "ignition", "voice": ["ignition_info_1", "ignition_info_2"],
 			"text": "The ignition is off. Click the IGNITION button at the top of the panel (or press K).",
-			"text_touch": "The ignition is off. Tap the IGNITION button at the top of the panel until it reads RUN.", "hint": "The red IGNITION: OFF button turns green: RUN.",
+			"text_touch": "The ignition is off. Tap the IGNITION button at the top of the panel until it reads RUN.",
+			"text_pad": "The ignition is off. Press Back (the kill switch) to turn it on, or open Start > Engine setup, move up to IGNITION at the top of the panel and press A.",
+			"hint": "The red IGNITION: OFF button turns green: RUN.",
+			"hint_pad": "The red IGNITION: OFF button turns green: RUN. Engine setup is under Start > Engine setup.",
 			"hold": func() -> bool: return bool(_main._ignition)},
 		{"id": "start", "section": "Starting the engine", "voice": ["hold_starter"], "target": "starter", "praise": true,
 			"text": "Now click and hold HOLD TO START (or hold J) until the engine fires and idles.",
-			"text_touch": "Now tap and hold HOLD TO START until the engine fires and idles.", "hint": "Keep the button held until the engine runs.", "hold": idling},
+			"text_touch": "Now tap and hold HOLD TO START until the engine fires and idles.",
+			"text_pad": "Now hold Y (the starter) until the engine fires and idles.",
+			"hint": "Keep the button held until the engine runs.",
+			"hint_pad": "Keep Y held until the engine runs on its own.", "hold": idling},
 		{"id": "throttle", "section": "The throttle", "voice": ["throttle_info_1", "hold_throttle"],
 			"cues": [{"when": func() -> bool: return bool(_scratch.get("limit", false)), "say": ["throttle_limit_1", "throttle_limit_2", "climb_fall"]}], "cue": ["throttle"], "target": "cue_throttle",
 			"text": "Task: hold W until the rpm reaches the rev limiter (the red zone), then let go.",
 			"text_touch": "Task: hold the THROTTLE lever up to the rev limiter (the red zone), then let go.",
+			"text_pad": "Task: hold RT (the throttle) open until the rpm reaches the rev limiter (the red zone), then let go.",
 			"hint": "Keep W held: the engine needs a few seconds to wind up.",
 			"hint_touch": "Keep the THROTTLE lever held: the engine needs a few seconds to wind up.",
+			"hint_pad": "Keep RT held: the engine needs a few seconds to wind up.",
 			"goal": func() -> String: return "RPM %d of %d" % [roundi(sim.rpm), roundi(REV_LIMIT * spec.redline_rpm)],
 			"done": func() -> bool:
 				if roundi(sim.rpm) >= roundi(REV_LIMIT * spec.redline_rpm):
@@ -379,7 +401,9 @@ func _make_steps() -> Array:
 		{"id": "orbit", "section": "Looking around", "voice": ["orbit_info_1", "rotate_view"],
 			"cues": [{"when": func() -> bool: return float(_scratch["turned"]) >= 0.5 * TURN_RAD, "say": ["orbit_half_1", "orbit_half_2"]}],
 			"text": "Task: go all the way round the bike. Drag with the left mouse button on the bike.",
+			"text_pad": "Task: go all the way round the bike. Push the left stick sideways to orbit the camera around it.",
 			"hint": "Point at the bike, hold the left button and move the mouse sideways.",
+			"hint_pad": "Push the left stick left or right and hold it: the view swings round the bike.",
 			"enter": func() -> void:
 				_scratch["last"] = orbit.yaw
 				_scratch["turned"] = 0.0,
@@ -392,7 +416,9 @@ func _make_steps() -> Array:
 			"cues": [{"when": func() -> bool: return bool(_scratch.get("in", false)), "say": ["very_well", "zoom_out"]}],
 			"nudge_id": func() -> String: return "zoom_out" if bool(_scratch.get("in", false)) else "zoom",
 			"text": "Task: scroll the mouse wheel over the bike: zoom in on the engine, then out until the whole bike fits.",
+			"text_pad": "Task: push the right stick up to zoom in on the engine, then down until the whole bike fits.",
 			"hint": "Scroll up to come closer, down to go back.",
+			"hint_pad": "Right stick up to come closer, down to go back.",
 			"enter": func() -> void:
 				_scratch["box"] = _bike_box()
 				_scratch["d0"] = orbit.distance,
@@ -403,7 +429,9 @@ func _make_steps() -> Array:
 				return bool(_scratch.get("in", false)) and _bike_framed(_scratch["box"])},
 		{"id": "pan", "section": "Looking around", "voice": ["pan_info_1", "pan_info_2"],
 			"text": "Task: drag with the right mouse button until the rear wheel is in the middle of the screen.",
+			"text_pad": "Task: push the right stick sideways until the rear wheel is in the middle of the screen.",
 			"hint": "Point at the bike, hold the right button and drag the wheel towards the centre.",
+			"hint_pad": "Right stick left or right slides the view; move the rear wheel towards the centre.",
 			"goal": func() -> String: return "Rear wheel is %d%% of the screen away from the centre" % roundi(100.0 * _wheel_off_centre()),
 			"done": func() -> bool: return _wheel_off_centre() < 0.07},
 		{"id": "cylinders", "section": "Changing the engine", "voice": ["cylinder_1", "add_cylinder"], "praise": true, "needs_engine": true,
@@ -412,8 +440,10 @@ func _make_steps() -> Array:
 				{"when": func() -> bool: return (_scratch["heard"] as Array).size() >= 2, "say": ["hear_difference"]}], "target": "cyl", "page": "Engine",
 			"text": "Task: hear three cylinder counts. Click + or - on Cylinders, and hold W above %d rpm for each." % roundi(PLAY_REV * spec.redline_rpm),
 			"text_touch": "Task: hear three cylinder counts. Tap + or - on Cylinders, and hold the THROTTLE lever above %d rpm for each." % roundi(PLAY_REV * spec.redline_rpm),
+			"text_pad": "Task: hear three cylinder counts. Open Start > Engine setup, on the Engine page press d-pad up on Cylinders to change the count, then leave setup, resume and hold RT above %d rpm for each." % roundi(PLAY_REV * spec.redline_rpm),
 			"hint": "Change the count, then hold W until the rpm passes the mark: the engine keeps running while it rebuilds.",
 			"hint_touch": "Change the count, then hold the THROTTLE lever until the rpm passes the mark: the engine keeps running while it rebuilds.",
+			"hint_pad": "In Engine setup (Start > Engine setup), focus Cylinders and press d-pad up to change the count (left/right walks between fields). Then close setup, resume and hold RT until the rpm passes the mark: the engine keeps running while it rebuilds.",
 			"enter": func() -> void:
 				_scratch["heard"] = []
 				_scratch["n0"] = spec.cylinders,
@@ -428,15 +458,19 @@ func _make_steps() -> Array:
 				return heard.size() >= PLAY_COUNTS},
 		{"id": "bigger", "section": "Changing the engine", "voice": ["bigger_1", "increase_cc", "bigger_3"], "needs_engine": true, "target": "bore", "page": "Engine",
 			"text": "Task: make the engine at least 25% bigger. Raise Bore or Stroke.",
+			"text_pad": "Task: make the engine at least 25% bigger. Open Start > Engine setup, Engine page, and either raise Cylinders by one with d-pad up, or focus Bore or Stroke (d-pad right/left walks the fields) and hold d-pad up to raise it; then press Start to go back and A on Resume.",
 			"hint": "Pick Bore or Stroke on the Engine page and raise it.",
+			"hint_pad": "In Engine setup (Start > Engine setup), hold d-pad up on Bore or Stroke to raise it (d-pad left/right walks the fields), or raise Cylinders by one. Close setup and resume.",
 			"enter": func() -> void: _scratch["cc"] = size_cc.call(),
 			"goal": func() -> String: return "Displacement %d cc, need %d cc" % [roundi(size_cc.call()), roundi(BIGGER * float(_scratch["cc"]))],
 			"hold": func() -> bool: return roundi(size_cc.call()) >= roundi(BIGGER * float(_scratch["cc"])) and sim.running}, # compared as shown on the card: 745 of 745 counts
 		{"id": "first", "section": "Riding", "voice": ["ride_1", "shift_down"], "needs_engine": true, "cue": ["clutch", "gear"], "target": "cue_gear",
 			"text": "Task: hold Shift (the clutch) and press Q once to find first gear.",
 			"text_touch": "Task: hold the CLUTCH lever and tap SHIFT - once to find first gear.",
+			"text_pad": "Task: hold LT (the clutch) and press LB (downshift) once to find first gear.",
 			"hint": "Neutral sits one click below first, so one press of Q from neutral gives first. Keep Shift held.",
 			"hint_touch": "Neutral sits one click below first, so one tap of SHIFT - from neutral gives first. Keep the CLUTCH lever held.",
+			"hint_pad": "Neutral sits one click below first, so one press of LB from neutral gives first. Keep LT held.",
 			"goal": func() -> String: return "Gear: %s" % gear_name.call(),
 			"hold": func() -> bool: return sim.gear.gear == 1 and sim.running},
 		{"id": "pull", "section": "Riding", "voice": ["pull_info"], "praise": true, "nudge_s": 20.0,
@@ -444,8 +478,10 @@ func _make_steps() -> Array:
 			"nudge_id": func() -> String: return "pull",
 			"text": "Task: hold W, then release Shift to let the clutch out (the game keeps her from stalling). Reach %d km/h." % roundi(PULL_KMH),
 			"text_touch": "Task: hold the THROTTLE lever, then release the CLUTCH lever to let the clutch out (the game keeps her from stalling). Reach %d km/h." % roundi(PULL_KMH),
+			"text_pad": "Task: hold RT (the throttle), then release LT to let the clutch out (the game keeps her from stalling). Reach %d km/h." % roundi(PULL_KMH),
 			"hint": "Keep W held while you release Shift. On touch, ease the clutch lever out slowly.",
 			"hint_touch": "Keep the THROTTLE lever held while you ease the CLUTCH lever out slowly.",
+			"hint_pad": "Keep RT held while you ease LT out slowly; the game keeps her from stalling.",
 			"goal": func() -> String: return "%d km/h (need %d km/h)" % [roundi(kmh.call()), roundi(PULL_KMH)],
 			"done": func() -> bool:
 				if not sim.running:
@@ -457,8 +493,10 @@ func _make_steps() -> Array:
 			"cues": [{"when": func() -> bool: return sim.gear.gear >= 2, "say": ["climb_second_1", "climb_second_2"]}], "cue": ["throttle", "clutch", "gear"], "target": "cue_gear", "assist": true,
 			"text": "Task: shift up to third gear and reach 60 km/h. Near the red zone: clutch in (Shift), tap E, clutch out.",
 			"text_touch": "Task: shift up to third gear and reach 60 km/h. Near the red zone: pull the CLUTCH lever in, tap SHIFT +, let it out.",
+			"text_pad": "Task: shift up to third gear and reach 60 km/h. Near the red zone: pull LT in, tap RB (upshift), let LT out.",
 			"hint": "Keep W held, shift when the rpm is high: clutch in, tap E, clutch out.",
 			"hint_touch": "Keep the THROTTLE lever held, shift when the rpm is high: clutch in, tap SHIFT +, clutch out.",
+			"hint_pad": "Keep RT held, shift when the rpm is high: LT in, tap RB, LT out.",
 			"goal": func() -> String: return "Gear %s, %d km/h (need gear %d and %d km/h)" % [gear_name.call(), roundi(kmh.call()), CLIMB_GEAR, roundi(CLIMB_KMH)],
 			"done": func() -> bool:
 				if not sim.running:
@@ -470,7 +508,9 @@ func _make_steps() -> Array:
 			"cues": [{"when": func() -> bool: return bool(_scratch.get("fast", false)) and kmh.call() < 12.0 and kmh.call() > 3.0, "say": ["stop_slow_1", "stop_slow_2"]}], "cue": ["throttle", "clutch", "gear", "brake"], "target": "cue_brake",
 			"text": "Task: stop. Let go of W and brake with Space. Pull the clutch in (Shift) before the bike stops, and keep it in.",
 			"text_touch": "Task: stop. Let go of the THROTTLE lever and press the BRAKE pad. Pull the CLUTCH lever in before the bike stops, and keep it in.",
+			"text_pad": "Task: stop. Let go of RT and press A (the brake). Pull LT in before the bike stops, and keep it in.",
 			"hint": "Brake, clutch in before the bike stops, and hold it in until it has stopped.",
+			"hint_pad": "Brake with A, pull LT in before the bike stops, and hold it in until it has stopped.",
 			"goal": func() -> String: return "%d km/h, clutch %s (need a stop, clutch in, engine running)" % [roundi(kmh.call()), "in" if sim.clutch_pull > 0.5 else "out"],
 			"done": func() -> bool:
 				if kmh.call() >= STOP_FROM_KMH:
@@ -492,17 +532,23 @@ func _make_steps() -> Array:
 			"cue": ["clutch", "gear"], "target": "cue_gear", "nudge_id": func() -> String: return "first",
 			"text": "Task: keep Shift held and bring the gear to N. From third that is three presses: Q to second, Q to first, and Q once more clicks into the neutral detent below first.",
 			"text_touch": "Task: keep the CLUTCH lever held and bring the gear to N. From third that is three taps: SHIFT - to second, SHIFT - to first, and SHIFT - once more clicks into the neutral detent below first.",
+			"text_pad": "Task: keep LT held and bring the gear to N. From third that is three presses: LB to second, LB to first, and LB once more clicks into the neutral detent below first.",
 			"hint": "Neutral sits one click below first: keep Shift held and press Q until the gear in the cue reads N. From first, Q finds it; nothing is below N.",
 			"hint_touch": "Neutral sits one click below first: keep the CLUTCH lever held and tap SHIFT - until the gear in the cue reads N. From first, SHIFT - finds it; nothing is below N.",
+			"hint_pad": "Neutral sits one click below first: keep LT held and press LB until the gear in the cue reads N. From first, LB finds it; nothing is below N.",
 			"goal": func() -> String: return "Gear %s, %d km/h (need N at a stop)" % [gear_name.call(), roundi(kmh.call())],
 			"hold": func() -> bool: return sim.running and sim.gear.gear == 0 and kmh.call() < 2.0},
 		{"id": "save", "section": "Keep it", "voice": ["save_1", "save_2"], "target": "builds",
-			"text": "You built it and rode it. Click Builds, type a name, then click Save.", "hint": "Open Builds, type a name in the box, then click Save. If it asks to replace an older build, answer Yes.",
+			"text": "You built it and rode it. Click Builds, type a name, then click Save.",
+			"text_pad": "You built it and rode it. Open Start > Engine setup, press A on Builds, focus the Build name box and type a name on the on-screen keyboard, then press A on Save.",
+			"hint": "Open Builds, type a name in the box, then click Save. If it asks to replace an older build, answer Yes.",
+			"hint_pad": "Builds is in Engine setup (Start > Engine setup). Open Builds, name the build with the on-screen keyboard (A on the keys, then Done), then press A on Save. If it asks to replace an older build, confirm the replace.",
 			"enter": func() -> void: _main._panel._build_status.text = "",
 			"done": func() -> bool: return String(_main._panel._build_status.text).begins_with("Saved:")},
 		{"id": "closing", "section": "Keep it", "voice": ["closing_line_1", "closing_line_2", "closing_line_3", "more_lesson"], "finish": true,
 			"text": "Your goal: an engine that sounds like the real bike. Pick a real bike such as the Kawasaki Ninja 300 from the engine list, ride it, and compare it with your build. Saved builds are under Builds. And when you want more: open the menu (Esc) and pick a lesson from the Lessons list.",
-			"text_touch": "Your goal: an engine that sounds like the real bike. Pick a real bike such as the Kawasaki Ninja 300 from the engine list, ride it, and compare it with your build. Saved builds are under Builds. And when you want more: open the menu with the PAUSE pad and pick a lesson from the Lessons list."},
+			"text_touch": "Your goal: an engine that sounds like the real bike. Pick a real bike such as the Kawasaki Ninja 300 from the engine list, ride it, and compare it with your build. Saved builds are under Builds. And when you want more: open the menu with the PAUSE pad and pick a lesson from the Lessons list.",
+			"text_pad": "Your goal: an engine that sounds like the real bike. Pick a real bike such as the Kawasaki Ninja 300 from the engine list, ride it, and compare it with your build. Saved builds are under Builds. Engine setup is under Start > Engine setup, and when you want more lessons, open the menu with Start and pick one from the Lessons list. Press A to finish, or X to try the Ninja 300 against your build."},
 	]
 	if _touch:
 		# The phone camera has no touch input yet (scripts/controls/orbit_camera.gd is mouse-only), so the three "Looking around" steps cannot
@@ -528,16 +574,22 @@ func _make_firing_steps() -> Array:
 	var hear := float(roundi(PLAY_REV * spec.redline_rpm)) # a rev high enough to count an angle as heard
 	var back_text := "Task: put the Crank pin back to %d degrees, the angle this bike came with, then rev her once more and let go." % home if found \
 		else "Task: this bike came on a custom crank pin of %d degrees, which the row cannot pick again. Set the Crank pin to 360, rev her once more and let go." % pin0
+	var back_text_pad := "Task: open Start > Engine setup, press A on Crank pin and put it back to %d degrees, the angle this bike came with, then leave setup, resume, rev her once more with RT and let go." % home if found \
+		else "Task: this bike came on a custom crank pin of %d degrees, which the row cannot pick again. Open Start > Engine setup and set the Crank pin to 360 with A on the list, then leave setup, resume, rev her once more with RT and let go." % pin0
 	return [
 		{"id": "welcome", "section": "Two cylinders", "voice": ["firing_welcome"], "auto": true, "text": ""}, # the narrator alone, with subtitles; the next card comes when he is done
 		{"id": "twin", "section": "Two cylinders", "voice": ["firing_twin"], "target": "cyl", "page": "Engine",
 			"text": "Task: a firing interval needs two cylinders sharing one crank. Set Cylinders to 2 and Layout to inline: the Crank pin row only appears on a twin like that.",
+			"text_pad": "Task: a firing interval needs two cylinders sharing one crank. Open Start > Engine setup, Engine page: focus Cylinders and press d-pad up to set it to 2, then press A on Layout and pick inline. The Crank pin row only appears on a twin like that.",
 			"hint": "Plus and minus beside Cylinders, and Layout a few rows below. On a V engine, put Layout back to inline.",
+			"hint_pad": "Cylinders and Layout are on the Engine page in Engine setup (Start > Engine setup). Cylinders steps with d-pad up/down; Layout opens with A. On a V engine, put Layout back to inline.",
 			"hold": func() -> bool: return bool(is_twin.call())},
 		{"id": "idle", "section": "Two cylinders", "voice": ["firing_idle"], "praise": true, "target": "starter",
 			"text": "Task: have her idling. The ignition is K; then click and hold HOLD TO START (or hold J) until the engine runs on its own.",
 			"text_touch": "Task: have her idling. Tap the IGNITION button on the panel, then tap and hold HOLD TO START until the engine runs on its own.",
+			"text_pad": "Task: have her idling. If the ignition is off, press Back (the kill switch) to turn it on; then hold Y (the starter) until the engine runs on its own.",
 			"hint": "Keep it held until the engine runs by itself, then let go and wait for the idle to settle.",
+			"hint_pad": "Keep Y held until the engine runs by itself, then let go and wait for the idle to settle.",
 			"hold": idling},
 		{"id": "three", "section": "Hear the interval", "voice": ["firing_task"], "praise": true, "needs_engine": true,
 			"target": "twin", "page": "Engine",
@@ -545,8 +597,10 @@ func _make_firing_steps() -> Array:
 				{"when": func() -> bool: return (_scratch["heard"] as Array).size() >= 2, "say": ["firing_two"]}],
 			"text": "Task: hear three crank-pin angles. Pick 180 on Crank pin and hold W above %d rpm, then do the same with 270 and with 360." % roundi(hear),
 			"text_touch": "Task: hear three crank-pin angles. Pick 180 on Crank pin and hold the THROTTLE lever above %d rpm, then do the same with 270 and with 360." % roundi(hear),
+			"text_pad": "Task: hear three crank-pin angles. Open Start > Engine setup, Engine page, press A on Crank pin and pick 180, then leave setup, resume and hold RT above %d rpm; then do the same with 270 and with 360." % roundi(hear),
 			"hint": "Change the angle, then hold W until the rpm passes the mark and let go: the engine keeps running while it rebuilds.",
 			"hint_touch": "Change the angle, then hold the THROTTLE lever until the rpm passes the mark and let go: the engine keeps running while it rebuilds.",
+			"hint_pad": "Change the angle on the Crank pin list in Engine setup (Start > Engine setup), then hold RT until the rpm passes the mark and let go: the engine keeps running while it rebuilds.",
 			"enter": func() -> void: _scratch["heard"] = [],
 			"goal": func() -> String:
 				var heard: Array = _scratch["heard"]
@@ -560,8 +614,10 @@ func _make_firing_steps() -> Array:
 		{"id": "back", "section": "Hear the interval", "voice": ["firing_back"] if found else ["firing_back_odd"], "praise": true, "needs_engine": true,
 			"target": "twin", "page": "Engine",
 			"text": back_text,
+			"text_pad": back_text_pad,
 			"hint": "Pick the angle on the Crank pin row, hold W until the rpm passes the mark, then let go and leave it there.",
 			"hint_touch": "Pick the angle on the Crank pin row, hold the THROTTLE lever until the rpm passes the mark, then let go and leave it there.",
+			"hint_pad": "Pick the angle on the Crank pin list in Engine setup (Start > Engine setup), hold RT until the rpm passes the mark, then let go and leave it there.",
 			"enter": func() -> void: _scratch["settled"] = sim.rpm < hear, # the rev that finished the last card is not this card's listen
 			"goal": func() -> String: return "Crank pin %d degrees (need %d), then a rev past %d rpm and let go" % [pin.call(), home, roundi(hear)],
 			"done": func() -> bool:
@@ -714,7 +770,7 @@ func _go(i: int, praise := false) -> void:
 	_card.visible = not s.has("auto")
 	_text.text = _step_text(s)
 	_finish.visible = s.has("finish") or s.has("next")
-	_finish.text = "Next" if s.has("next") else "Finish"
+	_finish.text = ("Next" if s.has("next") else "Finish") + (" (A)" if Gamepad.has_pad() and not _touch else "")
 	_compare.visible = s.has("finish")
 	_note.visible = false
 	_skip_step.visible = false
@@ -852,29 +908,51 @@ func _draw_pointer() -> void:
 	_pointer.draw_colored_polygon(PackedVector2Array([tip, tip - n * 16.0 + side * 9.0, tip - n * 16.0 - side * 9.0]), colour)
 
 
+# The card copy: touch uses text_touch/hint_touch, a connected gamepad uses text_pad/hint_pad, and the keyboard/mouse
+# strings are untouched for a desktop session with no pad. Reading cards (next) get the pad's A hint for free.
 func _step_text(s: Dictionary) -> String:
-	return String(s.get("text_touch", s["text"])) if _touch else String(s["text"])
+	if _touch:
+		return String(s.get("text_touch", s["text"]))
+	if Gamepad.has_pad():
+		if s.has("text_pad"):
+			return String(s["text_pad"])
+		if s.has("next"):
+			return String(s["text"]) + " Press A when you are ready for the next card."
+	return String(s["text"])
 
 
 func _step_hint(s: Dictionary) -> String:
-	return String(s.get("hint_touch", s["hint"])) if _touch else String(s["hint"])
+	if _touch:
+		return String(s.get("hint_touch", s["hint"]))
+	if Gamepad.has_pad() and s.has("hint_pad"):
+		return String(s["hint_pad"])
+	return String(s["hint"])
 
 
 # The notes shown when the engine dies mid-task, and the reminder that a step needs it running: the phone cannot hold J, K or Shift, so these
-# name the pads. The desktop strings are exactly the ones the cards have always shown.
+# name the pads; a connected gamepad gets the trigger/button names. The desktop strings are the ones the cards have always shown.
 func _stall_restart_note() -> String:
-	return "It stalled. Pull the CLUTCH lever in, hold the STARTER pad to restart, then hold the THROTTLE lever and ease the clutch out." if _touch \
-		else "It stalled. Pull the clutch in (Shift), hold J to restart, then hold W and ease the clutch out."
+	if _touch:
+		return "It stalled. Pull the CLUTCH lever in, hold the STARTER pad to restart, then hold the THROTTLE lever and ease the clutch out."
+	if Gamepad.has_pad():
+		return "It stalled. Pull LT (clutch) in, hold Y to restart, then hold RT and ease LT out."
+	return "It stalled. Pull the clutch in (Shift), hold J to restart, then hold W and ease the clutch out."
 
 
 func _stall_stop_note() -> String:
-	return "It stalled: pull the clutch lever in before the bike stops. Hold the STARTER pad to start again and carry on." if _touch \
-		else "It stalled: pull the clutch in before the bike stops. Hold J to start again and carry on."
+	if _touch:
+		return "It stalled: pull the clutch lever in before the bike stops. Hold the STARTER pad to start again and carry on."
+	if Gamepad.has_pad():
+		return "It stalled: pull LT in before the bike stops. Hold Y to start again and carry on."
+	return "It stalled: pull the clutch in before the bike stops. Hold J to start again and carry on."
 
 
 func _stopped_note() -> String:
-	return "The engine has stopped. Tap the IGNITION button until it reads RUN, then hold the STARTER pad to start it." if _touch \
-		else "The engine has stopped. Turn the ignition on (K), then hold J to start it."
+	if _touch:
+		return "The engine has stopped. Tap the IGNITION button until it reads RUN, then hold the STARTER pad to start it."
+	if Gamepad.has_pad():
+		return "The engine has stopped. Press Back (the kill switch) to turn the ignition on, then hold Y to start it."
+	return "The engine has stopped. Turn the ignition on (K), then hold J to start it."
 
 
 # Speaks the step's lines one after another, and shows each as a subtitle. A line with no recording (a build without the draft voice, or one not made
@@ -981,22 +1059,23 @@ func _find_button(node: Node, text: String) -> Button:
 	return null
 
 
-# The cue shows what the keys are doing: each bar is the lever's real value (throttle opening, clutch pull, brake) and the key lights while it is held.
+# The cue shows what the controls are doing: each bar is the lever's real value (throttle opening, clutch pull, brake) and
+# the key/trigger chip lights while it is held. Throttle reads main's value (W, RT or the touch lever), clutch and brake
+# read the sim/main state, and gear lights for Q or the pad's LB/RB shift, so the pad drives the same live cue.
 func _update_cue() -> void:
 	if not _cue.visible:
 		return
 	var sim = _main._sim
+	var pad := Gamepad.device()
 	_cue_bars["throttle"].value = _main._throttle
 	_cue_bars["clutch"].value = sim.clutch_pull
 	_cue_bars["brake"].value = clampf(float(sim.brake), 0.0, 1.0)
 	_cue_gear.text = "N" if sim.gear.gear == 0 else str(sim.gear.gear)
 	var typing: bool = _main._typing_in_field() # W, Shift and Space typed into the build-name box are not riding
-	# The throttle chip is key-only: on the phone it must light from the lever value, or the live cue lies while the THROTTLE lever is open.
-	# clutch, brake and gear already fall back to sim/main values (the pads drive those).
-	var held := {"throttle": _main._throttle > 0.01 if _touch else not typing and (Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)),
-		"clutch": not typing and Input.is_physical_key_pressed(KEY_SHIFT) or sim.clutch_pull > 0.5,
-		"brake": not typing and Input.is_physical_key_pressed(KEY_SPACE) or bool(_main._brake_held),
-		"gear": not typing and Input.is_physical_key_pressed(KEY_Q)}
+	var held := {"throttle": _main._throttle > 0.01,
+		"clutch": (not typing and Input.is_physical_key_pressed(KEY_SHIFT)) or sim.clutch_pull > 0.5,
+		"brake": (not typing and Input.is_physical_key_pressed(KEY_SPACE)) or bool(_main._brake_held),
+		"gear": (not typing and Input.is_physical_key_pressed(KEY_Q)) or Gamepad.shift_force(pad) != 0}
 	for key in _cue_chips:
 		(_cue_chips[key] as Label).add_theme_stylebox_override("normal", _cue_on if held[key] else _cue_off)
 
@@ -1184,7 +1263,12 @@ func _build_cue(root: Control) -> void:
 			col.add_child(bar)
 			_cue_bars[entry[0]] = bar
 		var chip := Label.new()
-		chip.text = String(TOUCH_CHIP_LABELS.get(entry[0], entry[2])) if _touch else String(entry[2])
+		if _touch:
+			chip.text = String(TOUCH_CHIP_LABELS.get(entry[0], entry[2]))
+		elif Gamepad.has_pad():
+			chip.text = String(PAD_CHIP_LABELS.get(entry[0], entry[2]))
+		else:
+			chip.text = String(entry[2])
 		chip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		chip.add_theme_stylebox_override("normal", _cue_off)
 		col.add_child(chip)

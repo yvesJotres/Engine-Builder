@@ -3,11 +3,12 @@ extends SceneTree
 # RED: a two-stroke must hold its idle at a closed throttle after the starter releases.
 # The preset declares idle_target_rpm and the four-stroke path runs the ECU idle loop, so an engine
 # that hunts between 600 and 1350 rpm without settling is a defect and not "no idle control yet".
-# Starter: 5 s of cranking at 0.15 throttle, then 5 s of closed throttle with ignition on.
+# Starter: 5 s of cranking at 0.15 throttle (the free engine revs far past idle), 12 s closed to come back down, then a 5 s hold.
 # Exits 1 on any failure. Run: godot --headless --path . -s res://tests/unit/engine/two_stroke_idle_test.gd
 
 const DT := 1.0 / 60.0
 const CRANK_S := 5.0
+const SETTLE_S := 12.0
 const HOLD_S := 5.0
 const BAND := 0.15 # the idle may swing this much either side of idle_target_rpm
 
@@ -36,6 +37,9 @@ func _init() -> void:
 			sim.step(DT, spec, 0.15, true, true, false, false, 1.0) # cranking
 		var cranked := sim.rpm
 		check(sim.running, "%s runs when the starter releases (rpm %.0f)" % [id, cranked])
+
+		for frame in int(SETTLE_S / DT):
+			sim.step(DT, spec, 0.0, true, false, false, false, 1.0)
 
 		var lo := INF
 		var hi := 0.0

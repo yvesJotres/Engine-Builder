@@ -22,7 +22,7 @@ func _init() -> void:
 	var tank := FuelTankModel.new()
 	root.add_child(tank)
 	tank.set_capacity(spec.fuel_capacity_l)
-	tank.place(m.highest_y() + 0.4, (m.crank_position().z + m.throttle_position().z) * 0.5)
+	tank.place(m.highest_y() + 0.4, (m.crank_position().z + m.throttle_position().z) * 0.5, spec.tank_back_mm)
 	var b: AABB = m.chassis_envelope()
 	var dt := Drivetrain.new()
 	root.add_child(dt)

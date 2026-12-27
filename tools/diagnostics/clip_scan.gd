@@ -35,7 +35,7 @@ func _init() -> void:
 	var tank := FuelTankModel.new()
 	tank.name = "Tank"
 	root.add_child(tank)
-	tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5)
+	tank.place(model.highest_y() + 0.4, (model.crank_position().z + model.throttle_position().z) * 0.5, spec.tank_back_mm)
 	var bounds: AABB = model.chassis_envelope()
 	var half_width := maxf(0.85, maxf(absf(bounds.position.x), absf(bounds.end.x)) + 0.25)
 	var dt := Drivetrain.new()

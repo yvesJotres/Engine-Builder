@@ -72,15 +72,14 @@ func _init() -> void:
 		var want: Array = expected[id]
 		check(got.size() == want.size(), "%s trace length changed" % id)
 		var n := mini(got.size(), want.size())
+		var before := _fails
 		for i in n:
 			for field in FIELDS:
 				check(close(float(got[i][field]), float(want[i][field])),
 					"%s row %d field %s: %.9f vs %.9f" % [id, i, field, got[i][field], want[i][field]])
 			check(bool(got[i]["running"]) == bool(want[i]["running"]),
 				"%s row %d running state changed" % [id, i])
-			if _fails > 20:
+			if _fails - before > 8: # per bike, so one drifted bike cannot hide the others
 				break
-		if _fails > 20:
-			break
 	print("golden_trace_test: %s" % ("PASSED" if _fails == 0 else "FAILED"))
 	quit(0 if _fails == 0 else 1)

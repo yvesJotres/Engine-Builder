@@ -1,25 +1,25 @@
 ﻿{
 	"aalampour_flatplane_v8": {
-		"default": "486762673e7909747ba308d4ddf4c988e7d0e89f8bb7ddec6214a2c9cdf275d8",
-		"dyno_args": "85668e24e221fc955a328c14a86ccde11aa7f48ce84b727f3a4e86a4d97ceb43",
+		"default": "43b037cbe9a6bb09f3493b00c6ce8acd650472b91eddfcc147770018f0e419bf",
+		"dyno_args": "80d14e0284202acdf0ec0dceb3cd73c6e98416797066cab6c03066589ee9c8c0",
 		"total_length_m_default": 5.24663322549313,
 		"total_length_m_dyno_args": 6.14958729054779
 	},
 	"amg_m276_v6": {
-		"default": "2a1e6ae41a2808bea1c955fa94952356b118b339d6d9072d3897f7cf79d424cd",
+		"default": "60b39c876f00cb1c292f94bde421930bb3fec8f6d00dd7b7ad6804b4ddd93c34",
 		"dyno_args": "5b16c2342bbd6c9bbef808511c19784a833d857ba5ea41200bb7395ebed626a5",
 		"total_length_m_default": 4.03267602864653,
 		"total_length_m_dyno_args": 4.71468373276293
 	},
 	"amg_v6_w17": {
-		"default": "ec94f556d7dc8180b4e21c0a41000e7ae618b1682f2e986f532927763fd06074",
-		"dyno_args": "b9bd9b83bfffdd4687da5bbeaa48ab001f24040e4d4dfbe14fcf277a1ad5cac1",
+		"default": "423e52aa06e32213d662fc849ff716a494df3bbdcd633ab264408a6ce388d4a3",
+		"dyno_args": "b8a55e7626e36e93db487b8933100cc31e3139d0ada23f25e3002a29fd539337",
 		"total_length_m_default": 4.2775814274326,
 		"total_length_m_dyno_args": 4.8334980070591
 	},
 	"bugatti_centodieci": {
-		"default": "980270308b883150f61d88abb9c34a444864220587f7c3256aa67c9048daaa0e",
-		"dyno_args": "6ac5e58b611821aef665f963fcce8482a3b3bb58b21c9673dbcf948923b47a74",
+		"default": "077158ef3155aaeb35cf71a2834316bacbdb5d26a4270cf1f39993e66728529b",
+		"dyno_args": "97b36c5b167dbf5a4cd2997f1dba41932155809690c27026e08ee4c4fa7963e3",
 		"total_length_m_default": 10.7454624289647,
 		"total_length_m_dyno_args": 12.4118257418275
 	},
@@ -84,13 +84,13 @@
 		"total_length_m_dyno_args": 1.3086056670174
 	},
 	"honda_v3r900": {
-		"default": "d0393caef5390dab3a3311ccb93686ad055cc9512a6f0d87363e26a27ede2ceb",
-		"dyno_args": "d1088325a9962563c48683e558d238df021385c711ec6cd134aa19a20f3df99b",
+		"default": "93d023b104af16ecea9ea5a328b2d383a4ee0fe7e7ca920e29145c77736fb7d9",
+		"dyno_args": "0d672d69ee54527fb8229c9edc48b1def62f4fb22b0f2c47982c7c5e3580d82d",
 		"total_length_m_default": 2.12783344294876,
 		"total_length_m_dyno_args": 2.45579901635647
 	},
 	"kawasaki_h2r": {
-		"default": "6c10fa2e5979eb290d29e9904d788752d2795441ebe88e302039e89223de7f9e",
+		"default": "66167f83e9c1b787918d6da4a8c66610f5f4896e7d4ff935cf54ced528aa2304",
 		"dyno_args": "03341739e12a0884dc06079d02a087479d44e47c3d79e781d0a1fbfb4ce6845a",
 		"total_length_m_default": 2.97281741630286,
 		"total_length_m_dyno_args": 3.39794143978506
@@ -120,8 +120,8 @@
 		"total_length_m_dyno_args": 3.32713273018599
 	},
 	"m276_de30la": {
-		"default": "ab9cdde95034a50c3038057b0cd570ebb4b346bb26f71ce58f8ee275b5d5a9dc",
-		"dyno_args": "6d8a2291f0e098e97866a10e5d748e483ca856380b63fd0bc0a333ffc589017d",
+		"default": "fdc5d32c1313d08da833b735f423dfb5261743b0ee2b740f7bb888e611ee4f52",
+		"dyno_args": "24e6573f02c56099ecaf6f317db545dd98e8d0764a55902e0f152e52ea6c6d33",
 		"total_length_m_default": 4.25990534685552,
 		"total_length_m_dyno_args": 4.84571679662913
 	},
@@ -144,10 +144,10 @@
 		"total_length_m_dyno_args": 2.1999998178333
 	},
 	"yamaha_yzf_r1m": {
-		"default": "c32fad990f356ae397c586099e384d8b6ecda067c6e09327750ba1d353161f3f",
-		"dyno_args": "d7a82d7a3c1f08d6165b25818fe3b91b7c1b69862409e34e73a6cf18f0374a29",
-		"total_length_m_default": 2.93085638545454,
-		"total_length_m_dyno_args": 3.38432217482477
+		"default": "28be97fce02d8eee4a40edc73126e05200de127a80a7cb3119c9150d07fd3fe9",
+		"dyno_args": "8ffbcdee535d5cec5116b47e51f45c5bc33f0949ab5d20175acafb544d29f21b",
+		"total_length_m_default": 2.91899618711323,
+		"total_length_m_dyno_args": 3.36703264862299
 	},
 	"yamaha_yzf_r6": {
 		"default": "0ada0d237426be331d641c0c0e1db85385e22aded097b13c62a68cc8c36cb3ea",

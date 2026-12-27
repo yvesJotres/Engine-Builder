@@ -205,8 +205,8 @@ static func _engine_boxes(engine: EngineModel) -> Array:
 		var node: Node3D = part.get_node_or_null("Casting") if part is CSGCombiner3D else part
 		if node is MeshInstance3D:
 			var box := {"inverse": node.global_transform.affine_inverse(), "bounds": node.get_aabb(),
-				"lower": node.name == "OilPan" or node.name == "CrankcaseCover"}
-			if node.name == "CrankcaseCover":
+				"lower": node.name == "OilPan" or node.name == "CrankcaseCover" or node.has_meta("traced")}
+			if node.name == "CrankcaseCover" or node.has_meta("traced"):
 				box.casting_bounds = EngineModel.casting_bounds(node.mesh, node.global_transform)
 				var outline := PackedVector2Array()
 				for v in node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:

@@ -21,6 +21,7 @@ var _downloading := false
 func _ready() -> void:
 	if await SingleInstance.guard(get_tree()):
 		return
+	Gamepad.boot() # calibrated pad buttons must drive Play/Quit before the game scene loads
 	_build()
 	Patcher.launcher_no_update.connect(_on_up_to_date)
 	# Looked up by name: this launcher can arrive in a patch, and an installed app's Patcher may predate this signal

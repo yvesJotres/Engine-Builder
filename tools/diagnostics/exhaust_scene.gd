@@ -2,6 +2,7 @@ extends RefCounted
 
 # Builds one vehicle's engine, running gear and exhaust the way main.gd does, for exhaust_audit.gd and the exhaust flow test.
 
+const ExhaustMounts := preload("res://scripts/model/pipe/exhaust_mounts.gd")
 const OUT := "res://tools/diagnostics/out/exhaust"
 
 
@@ -48,7 +49,7 @@ static func build(tree: SceneTree, id: String) -> Dictionary:
 	else:
 		var tank := FuelTankModel.new()
 		world.add_child(tank)
-		tank.place(engine.highest_y() + 0.4, (engine.crank_position().z + engine.throttle_position().z) * 0.5)
+		tank.place(engine.highest_y() + 0.4, (engine.crank_position().z + engine.throttle_position().z) * 0.5, spec.tank_back_mm)
 		var bounds: AABB = engine.chassis_envelope()
 		var half_width := maxf(0.85, maxf(absf(bounds.position.x), absf(bounds.end.x)) + 0.25)
 		var dt := Drivetrain.new()
@@ -63,6 +64,8 @@ static func build(tree: SceneTree, id: String) -> Dictionary:
 	var exhaust := Exhaust.new()
 	world.add_child(exhaust)
 	exhaust.build(out.layout)
+	if out.drivetrain != null:
+		ExhaustMounts.attach(exhaust, out.layout, out.drivetrain, preset_id)
 	out.exhaust = exhaust
 	await tree.process_frame
 	await tree.process_frame

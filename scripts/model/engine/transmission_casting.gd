@@ -21,9 +21,8 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 	_radius = radius
 	var lean := deg_to_rad(spec.slant_deg)
 	_to_local = Basis(Vector3.RIGHT, -lean)
-	var main := GearboxModel.mainshaft_position(Vector3.ZERO, spec).z
-	var shaft_y := GearboxModel.mainshaft_position(Vector3.ZERO, spec).y
-	var output := GearboxModel.countershaft_position(Vector3.ZERO, spec).z
+	var main := GearboxModel.yz(GearboxModel.mainshaft_position(Vector3.ZERO, spec))
+	var output := GearboxModel.yz(GearboxModel.countershaft_position(Vector3.ZERO, spec))
 	var drive := Drivetrain.drive_plane(spec)
 	var half := length * 0.5
 	# Keep the end plates flush. Run tapered webs around the nose of
@@ -38,9 +37,9 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 	_ribs.append(Vector2(half, 0))
 	var moving_half: float = 0.12 if spec.final_drive_style == "belt" else Drivetrain.chain_dims(spec.final_drive_chain_size).outer_face + 0.012
 	var recess := minf(half, absf(drive) - moving_half - RUNNING_GAP)
-	var split := output + Drivetrain.drive_sweep(spec) + RUNNING_GAP
+	var split := output.y + Drivetrain.drive_sweep(spec) + RUNNING_GAP
 	# Put the step ahead of the mainshaft even on small front sprockets.
-	split = maxf(split, main + GearboxModel.BEARING_RADIUS + wall + RUNNING_GAP)
+	split = maxf(split, main.y + GearboxModel.BEARING_RADIUS + wall + RUNNING_GAP)
 	var points := PackedVector2Array()
 	for i in 64:
 		points.append(EngineModel._case_profile(Vector2.from_angle(TAU * i / 64), radius).rotated(lean))
@@ -48,7 +47,7 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 	# square corners of its bearing plates, with metal outside the clearance.
 	var rear := GearboxModel.lower_rear_corner(Vector3.ZERO, spec)
 	var top := maxf(GearboxModel.main_tip_radius(spec), GearboxModel.counter_tip_radius(spec))
-	top += shaft_y + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL
+	top += main.x + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL
 	var skirt := minf(wall, GearboxModel.CASE_WALL)
 	var stock := skirt + 0.006
 	if EngineModel.has_visible_balancer(spec):
@@ -60,10 +59,16 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 			var radial := Vector2.from_angle(TAU * i / SIDES)
 			points.append(axis + radial * (envelope + stock + RUNNING_GAP) / cos(PI / SIDES))
 			points.append(radial * (gear_tip + stock + RUNNING_GAP) / cos(PI / SIDES))
-	for y in [rear.x, top]:
-		for z in [rear.y, main + GearboxModel.main_tip_radius(spec) + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL]:
-			for i in 12:
-				points.append(Vector2(y, z) + Vector2.from_angle(TAU * i / 12) * stock * 1.05)
+	var case_front := main.y + GearboxModel.main_tip_radius(spec) + GearboxModel.CASE_GAP + GearboxModel.CASE_WALL
+	var corners := PackedVector2Array([Vector2(rear.x, rear.y), Vector2(rear.x, case_front), Vector2(top, rear.y), Vector2(top, case_front)])
+	if GearboxModel.stacked(spec):
+		var case := GearboxModel.stacked_case(spec)
+		var metal := GearboxModel.CASE_WALL
+		corners = PackedVector2Array([Vector2(rear.x, rear.y), Vector2(rear.x, case_front), Vector2(case[3] + metal, case_front),
+			Vector2(case[0] + metal, case[2]), Vector2(case[0] + metal, rear.y)])
+	for corner in corners:
+		for i in 12:
+			points.append(corner + Vector2.from_angle(TAU * i / 12) * stock * 1.05)
 	var outer := Geometry2D.convex_hull(points)
 	outer.resize(outer.size() - 1)
 	var inner := PackedVector2Array()
@@ -73,11 +78,12 @@ func build(spec: EngineSpec, length: float, radius: float, wall: float, journal:
 		inner.append(outer[i] - (a + b) * skirt / (1.0 + a.dot(b)))
 	var crank := Vector3(0, 0, journal)
 	var bore := GearboxModel.SHAFT_RADIUS + 0.015
-	var pivot := GearboxModel.Linkage.spindle_yz(shaft_y, main, output, Drivetrain.drive_sweep(spec))
+	var pivot := GearboxModel.Linkage.spindle_yz(main, output, Drivetrain.drive_sweep(spec))
 	var spindle := Vector3(pivot.x, pivot.y, GearboxModel.Linkage.SPINDLE_RADIUS + 0.012)
 	for side in [-1.0, 1.0]:
 		var driven: bool = signf(drive) == side
-		var passage := Vector3(shaft_y, output if driven else main, bore)
+		var shaft := output if driven else main
+		var passage := Vector3(shaft.x, shaft.y, bore)
 		var holes := [passage]
 		if side > 0.0:
 			holes.append(spindle)
@@ -179,7 +185,7 @@ func _box(at: Vector3, size: Vector3) -> void:
 # Side tunnel on the same shaft axis as the main casting. The inboard
 # plate has three bores. Only the crank continues through the outer face.
 func timing_shell(path: PackedVector2Array, obstacles: Array, shafts: Array, x: float,
-		half: float, link_radius: float, walls := PackedVector2Array()) -> ArrayMesh:
+		half: float, link_radius: float, walls := PackedVector2Array(), floor_y := -INF) -> ArrayMesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_to_local = Basis.IDENTITY
 	_wall = GearboxModel.CASE_WALL
@@ -193,6 +199,9 @@ func timing_shell(path: PackedVector2Array, obstacles: Array, shafts: Array, x: 
 			var corner := part.transform * bounds.get_endpoint(i)
 			points.append(Vector2(corner.y, corner.z))
 	var hull := Geometry2D.convex_hull(points)
+	if is_finite(floor_y): # sliced off square at the foot
+		hull = Geometry2D.intersect_polygons(hull, PackedVector2Array([Vector2(floor_y, -99), Vector2(floor_y + 99, -99), Vector2(floor_y + 99, 99), Vector2(floor_y, 99)]))[0]
+		hull.append(hull[0])
 	hull.resize(hull.size() - 1)
 	var inside := Geometry2D.offset_polygon(hull, GearboxModel.CASE_GAP, Geometry2D.JOIN_ROUND)[0]
 	var outer := PackedVector2Array()
@@ -204,7 +213,7 @@ func timing_shell(path: PackedVector2Array, obstacles: Array, shafts: Array, x: 
 		outer.append(inside[i] + stock)
 		rim.append(inside[i] + stock * 2.0)
 	for side in [-1.0, 1.0]:
-		var holes := shafts if side < 0 else [shafts[0]]
+		var holes := shafts if side < 0 else [] if is_finite(floor_y) else [shafts[0]]
 		var face: float = x + side * half
 		_plate(outer, face, side, holes)
 		_plate(inside, face - side * _wall, -side, holes)

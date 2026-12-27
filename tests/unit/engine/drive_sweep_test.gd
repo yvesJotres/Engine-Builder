@@ -35,11 +35,22 @@ func _check_drive(engine: EngineModel, id: String) -> void:
 	var cover := engine.get_node("AlternatorCover") as MeshInstance3D
 	var case_face := (body.transform * body.get_aabb()).end.x
 	var cover_face := (cover.transform * cover.get_aabb()).position.x
+	# a cam chain on the right runs between the crank's primary gear and the cover over the crank's end
+	var right: bool = engine._spec.cam_drive_side == "right"
+	if right:
+		var clutch := Clutch.new()
+		root.add_child(clutch)
+		clutch.build(engine.crank_position(), engine._spec, engine.primary_gear_x())
+		var end := clutch.get_node("CrankEndCover") as MeshInstance3D
+		case_face = absf(engine.primary_gear_x()) + GearboxModel.GEAR_WIDTH
+		cover_face = -(end.global_transform * end.get_aabb()).position.x
+		clutch.free()
 	var last := case_face
 	for drive in engine._timing_chains:
 		var half: float = drive.mesh.mesh.get_aabb().size.x * 0.5
-		check(drive.x - half > last and drive.x + half < cover_face, id + " timing lane crosses wall or adjacent chain")
-		last = drive.x + half
+		var x: float = -drive.x if right else drive.x
+		check(x - half > last and x + half < cover_face, id + " timing lane crosses wall or adjacent chain")
+		last = x + half
 	if engine.has_node("AlternatorBackplate"):
 		var plate := engine.get_node("AlternatorBackplate") as MeshInstance3D
 		var edge := (plate.transform * plate.get_aabb()).end.x
@@ -72,7 +83,8 @@ func _check_drive(engine: EngineModel, id: String) -> void:
 			extent = node.get_aabb().size * 0.5
 		else:
 			continue
-		var p := node.to_local(engine._balancer.global_position).abs()
+		var middle := (node as MeshInstance3D).get_aabb().get_center() if node is MeshInstance3D else Vector3.ZERO
+		var p := (node.to_local(engine._balancer.global_position) - middle).abs()
 		var gap := Vector2(maxf(0, p.y - extent.y), maxf(0, p.z - extent.z)).length()
 		check(p.x > extent.x + eccentric.height * 0.5 or gap > sweep, id + " weight vs " + str(part.name))
 		check(p.x > extent.x + engine._shaft_len * 0.5 or gap > 0.08, id + " shaft vs " + str(part.name))
