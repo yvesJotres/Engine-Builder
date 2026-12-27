@@ -281,3 +281,10 @@ Sources
 ## R1M case openings and brake line route (2026-12-27)
 
 All ESTIMATE, no reference: shaft holes radius 7 mm (mainshaft, countershaft) and 8 mm (spindle); the case joint stops short of each. The front lines, rear feed crossing points (FEED_OVER) and ABS unit position (MODULE, now 0.32 units further inboard) in parts/rear_r1m.gd were re-fitted to clear the narrowed frame.
+
+## CBR250RR MC51 oil pan seat (2026-12-28)
+
+- SOURCED: the pan hangs under the lower crankcase, with the oil filter on the front face above it. Honda 2017 engine cutaway, https://global.honda/content/dam/site/global-jp/news-new/cq_img/2017/04/dl/2170418-cbr250rr_026H.jpg (CBR250RR MC51).
+- Model: the pan is level with the bike and seated on the flat floor of the shared transmission casting, as far forward as the flat runs (`honda_cbr250rr`, `_2020`, `_sp_qs`). The strainer and drain bolt move with it.
+- ESTIMATE: pan size (unchanged), fore-aft and side position, strainer position.
+- Gaps: the cutaway shows a much deeper finned pan than the flat tray drawn; the filter is still drawn inside the case, not on the front face. The pan is not seated this way on other bikes.

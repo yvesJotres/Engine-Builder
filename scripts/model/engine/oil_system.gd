@@ -53,6 +53,7 @@ static func build(model: Node3D, bore: float, own_pump: bool) -> void:
 	if not traced:
 		var drain: MeshInstance3D = model._add_cyl(model, r * 0.22, pan_size.y * 0.35, Vector3(x + (r * 2.4 if x <= 0.0 else -r * 2.4), pan_bottom - pan_size.y * 0.1, -z), steel)
 		drain.name = "SumpDrainBolt"
+		drain.transform = pan.transform * Transform3D(Basis.IDENTITY, drain.position - Vector3(0, pan_top - pan_size.y * 0.5, 0)) # on the pan wherever it sits
 
 	var filter_in := filter_at if traced else filter_at - Vector3(0, 0, r * 1.2 * 0.7)
 	var pump_pos: Vector3

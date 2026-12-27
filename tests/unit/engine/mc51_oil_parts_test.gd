@@ -45,9 +45,14 @@ func check_preset(id: String) -> void:
 		assert(is_equal_approx(passage_end.y, coolant_header_start.y) and is_equal_approx(passage_end.z, coolant_header_start.z))
 		assert(passage_end.x >= coolant_header_start.x and passage_end.x <= coolant_header_end.x)
 	var pan_bounds := pan.transform * pan.get_aabb()
-	var case_bounds := case.transform * case.get_aabb()
-	assert(absf(pan_bounds.end.y - case_bounds.position.y) < 0.00001)
-	assert(pan_bounds.has_point(strainer.position))
+	var upright := Basis(Vector3.RIGHT, deg_to_rad(spec.slant_deg))
+	var mount: Vector3 = case.get_meta("sump_floor")
+	var centre: Vector3 = upright * (pan.position - case.position)
+	var half: Vector3 = (pan.mesh as BoxMesh).size * 0.5
+	assert((upright * pan.basis).is_equal_approx(Basis.IDENTITY)) # level with the bike
+	assert(absf(centre.y + half.y - mount.x) < 0.0001) # seated on the sump floor
+	assert(centre.z - half.z >= mount.y - 0.0001 and centre.z + half.z <= mount.z + 0.0001) # wholly on the flat
+	assert((pan.mesh as BoxMesh).get_aabb().has_point(pan.transform.affine_inverse() * strainer.position))
 	assert((model.transform * pan_bounds).position.y > Ground.Y)
 	var pickup := model.get_node("OilSchematicPickup") as MeshInstance3D
 	var feed := model.get_node("OilSchematicPumpFeed") as MeshInstance3D

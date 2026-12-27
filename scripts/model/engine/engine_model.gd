@@ -352,6 +352,7 @@ func _build_engine(spec: EngineSpec) -> void:
 	elif unit_case:
 		var casting := preload("res://scripts/model/engine/transmission_casting.gd").new()
 		case.mesh = casting.build(spec, case_length, case_radius, case_wall, journal_hole, stations, pitch)
+		case.set_meta("sump_floor", casting.sump_floor)
 	else:
 		case.mesh = _make_case_shell(case_length, case_radius, case_wall, journal_hole)
 	var light_casting: bool = spec.casting_profile == "ribbed_primary" or _oe_parts.get("casting_detail") == "inline_twin_ribbed" or _oe_parts.get("casting_detail") == "crossplane_inline_four"
@@ -652,7 +653,13 @@ func _build_oil_pan(bore: float, case_radius: float, aluminium: Material) -> voi
 func _build_cbr250rr_oil_parts(bore: float, case_radius: float, aluminium: Material, steel: Material) -> void:
 	# shortcut: catalogue confirms these parts; their dimensions and positions are illustrative until measured.
 	var pan_height := bore * 0.18
-	var pan_top := _crank_y - case_radius
+	# The pan bolts to the casting's flat sump floor, level with the bike, as far forward as the flat runs (Honda 2017
+	# cutaway: under the lower case). Its size and fore-aft place are estimates.
+	var pan := get_node("OilPan") as MeshInstance3D
+	var mount: Vector3 = get_node("CrankcaseCover").get_meta("sump_floor")
+	pan.basis = Basis(Vector3.RIGHT, -deg_to_rad(_spec.slant_deg))
+	var pan_size := oil_pan_size(bore, case_radius, _shaft_len)
+	pan.position = Vector3(0, _crank_y, 0) + pan.basis * Vector3(0, mount.x - pan_height * 0.5, mount.z - pan_size.z * 0.5)
 	# Drive: a 21T gear on the clutch end of the crank meshes with the pump's 43T driven gear (Honda parts catalogue
 	# K64N, E-16 ref. 18 and E-14 ref. 5). Tooth counts sourced; module, centre distance and position are estimates.
 	var offset := Vector3(0.0, -0.34 * bore, -0.766 * bore) # crank axis to pump axis
@@ -678,8 +685,9 @@ func _build_cbr250rr_oil_parts(bore: float, case_radius: float, aluminium: Mater
 	var driven := _add_drive_gear(_oil_pump_rotor, "OilPumpDrivenGear", 43, tooth_module, bore * 0.07, bore * 0.07, line + PI + PI / 43.0, steel)
 	driven.position.y = reach # the housing's local y is the model's -x
 	driven.rotation.z = -PI / 2.0
-	var strainer := _add_box(self, Vector3(bore * 0.3, pan_height * 0.25, bore * 0.25), Vector3(-_shaft_len * 0.18, pan_top - pan_height * 0.7, -case_radius * 0.25), steel)
+	var strainer := _add_box(self, Vector3(bore * 0.3, pan_height * 0.25, bore * 0.25), pan.transform * Vector3(-_shaft_len * 0.28, -pan_height * 0.2, case_radius * 0.5), steel) # front of the pan: the pickup clears the gearbox
 	strainer.name = "OilPickupStrainer"
+	strainer.basis = pan.basis
 	_inspection_shells.append(strainer)
 	# shortcut: schematic oil connections, replace with the engine's measured passage routing.
 	var oil_mat := _mat(Color(0.72, 0.49, 0.14), 0.5)

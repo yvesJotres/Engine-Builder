@@ -12,6 +12,7 @@ var _to_local: Basis
 var _wall: float
 var _radius: float
 var _ribs := PackedVector2Array()
+var sump_floor := Vector3.ZERO # (height, rear, front) of the flat floor, upright frame, from the crank
 
 
 func build(spec: EngineSpec, length: float, radius: float, wall: float, journal: float, stations: int, pitch: float) -> ArrayMesh:
@@ -161,6 +162,7 @@ func _sump_fins(outer: PackedVector2Array, split: float, recess: float, drive: f
 		if p.x < floor_y + 0.01:
 			front = maxf(front, p.y)
 			back = minf(back, p.y)
+	sump_floor = Vector3(floor_y, back, front)
 	if front - back < 0.1:
 		return
 	var reach := minf(half, recess) if back < split else half
