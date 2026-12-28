@@ -67,7 +67,8 @@ Everything gathered for the CBR250RR (MC51 / K64) work, in one place. Local file
 ## Open issues
 
 1. **The power and torque lines were swapped below 11,393 rpm in the digitized chart.** `assets/dyno/honda_cbr250rr_2020.json` was corrected on 2026-12-23: power = torque × rpm now holds within 3.4%. The copies in `local/dyno/` still have the swap.
-2. **Compression is 12.1 (Honda 2020) or 12.5 (Webike, Honda's later sheet).** We use 12.1.
-3. **Gear ratios and final drive differ by source.** Our preset uses the older factbook values; the 2020 spec sheet values are unverified.
+2. **Compression by year (settled 2026-12-28):** 11.5 (2017 factbook), 12.1 (Honda's July 2020 release), 12.5 (2023 release and 2025 sheet). Bore and stroke are 62.0 × 41.3 mm in all of them.
+3. **Gearing by year (settled 2026-12-28):** 2020 is 3.181 / 2.187 / 1.727 / 1.421 / 1.222 / 1.068 with 2.781 / 2.928 (Honda's 2020 release; the Malaysian 2020 parts catalogue, PDF page 56, gives 35T on 11T for first). 2017 is the same but 3.272 in first. 2023 on is 3.272 / 2.285 / 1.772 / 1.428 / 1.208 / 1.041 with 2.781 / 3.000; the SP QS preset still has the 2017 set.
 4. **Valve timing and lift for the 2020 K64/MC51 are not yet sourced.** Current values are estimates from the 2017 bike.
 5. **3D chassis pass 2026-12-24:** the three MC51 presets now use the CBR250RR truss, tail brace, aluminium gull arm, 112-link chain and 595 mm swingarm; sources and remaining estimates are in `docs/frame_references.md`. The 2023 SP QS preset still has 1385 mm wheelbase and 14/41 (2.928) final drive against the 2023 Honda release's 1390 mm and 2.781/3.000; that was left out of the 3D-only pass.
+6. **The 2020 reference dyno chart is probably the 2017-spec engine (2026-12-28).** The Pandulaju article is dated 16 June 2020, before Honda announced the 12.1:1 engine (July 2020, on sale 18 September in Japan). It calls the bike a 2020 model but quotes the older 38.7 hp at 12,500 rpm rating. It also says both bikes had Akrapovič exhausts, while our samples were traced from a run labelled STOCK. `assets/dyno/honda_cbr250rr_2020.json` is unchanged.

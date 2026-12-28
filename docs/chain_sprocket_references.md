@@ -25,6 +25,7 @@ Checked 2026-12-22. No ISO 606 text and no OEM manual could be opened, so every 
 | CBR250RR (all MC51), 2020, SP QS | 520 | 14/41 | **112** | [Honda OEM chain 40540-MGS-D31, standard 112L](https://thai.webike.net/en/sd/th0531104); [112-link CBR250RR MC51 listings](https://store.shopping.yahoo.co.jp/kurrku1/520srx2-crnp-112-5.html); [SUNSTAR fitment CBR250RR 17-20 OEM 112](https://webike.eu.com/product/motorcycle-chain-520-size-gold-24624898). Changed from 102 on 2026-12-24. The 2022 facelift is reported as 14/42 and the 2023 Honda release gives 3.000 final drive; the SP QS preset still uses 14/41/2.928, not changed in this 3D chassis pass |
 | CBR150R, K45R | 428 | 15/45 | 120 | [Satu Piston](https://www.satupiston.com/2022/06/ukuran-gear-standar-cbr150r-facelift.html) search summary for teeth; links conflict (120/132), 120 keeps a plausible swingarm |
 | Ninja 150RR | 520 | 14/39 | unchanged (102) | [Motor Nation](https://www.motornation.id/bongkar-tuntas-ukuran-gear-belakang-ninja-rr-original-menguak-rahasia-performa-legendaris-dari-pabrikan/) search summary; it says 428, Otomotifnet says 520 |
+| Ninja 300 | 520 (default, not checked) | 14/42 | unchanged (102, not checked) | SOURCED teeth and ratios: [moto-data 2015](https://moto-data.net/kawasaki/ninja-300-2015/m:amp) and [motorcyclespecs 2016-17](https://www.motorcyclespecs.co.za/model/kawasaki/kawasaki_ninja_300_16.htm), both opened. Primary 71/23, gears 38/14, 34/19, 31/22, 29/25, 27/27, 25/28. Changed 2026-12-28 from estimates: primary 1.857, final 2.8 |
 | CBR1000RR-R SP | 525 | 16/40 | 118 | JT search summary, page not opened |
 | Ninja H2R | 525 | 18/42 | 116 | Kawasaki part listings and kits, pages not opened |
 | Panigale V4 | 525 | 16/41 | unchanged (102) | Aftermarket and spec-site listings (search summaries). Final drive changed 2.206 to 2.563 on 2026-12-22; listed link counts conflict (110/114) |
@@ -34,7 +35,7 @@ Tooth counts are used only when within 3% of the preset's `final_drive`; otherwi
 
 ## Gaps
 
-- Not sourced, gearing left estimated: CBR250RR MC14, RD350, Ninja 300 (listings say 14/42, preset ratio is 2.8), V3R 900, custom preset.
+- Not sourced, gearing left estimated: CBR250RR MC14, RD350, V3R 900, custom preset.
 - TRX520 is a shaft-drive ATV; the model still draws a chain.
 - Plate waist shape, pin length, sprocket tooth width and flank profile, lightening holes and carrier are not dimensioned by any source.
 - Belt pulleys are plain discs with no teeth.

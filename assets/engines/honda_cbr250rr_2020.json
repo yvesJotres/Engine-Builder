@@ -57,9 +57,9 @@
     "oil_heat_capacity_j_k": 2300.0,
     "oil_cooler_conductance_w_k": 12.0,
     "oil_coolant_conductance_w_k": 60.0,
-    "displacement_cc": 249.7,
-    "bore_mm": 62.3,
-    "stroke_mm": 41.4,
+    "displacement_cc": 249.3,
+    "bore_mm": 62.0,
+    "stroke_mm": 41.3,
     "rod_ratio": 2,
     "layout": "inline",
     "compression_ratio": 12.1,
@@ -93,8 +93,7 @@
     "exhaust_duration_deg": 245,
     "exhaust_lift_mm": 7.5,
     "intake_valve_mm": 24.5,
-    "exhaust_valve_mm": 21,
-    "valve_cd": 0.75
+    "exhaust_valve_mm": 21
   },
   "drivetrain": {
     "frame_style": "truss_cbr250rr",
@@ -103,7 +102,7 @@
     "primary_ratio": 2.781,
     "final_drive": 2.928,
     "gear_ratios": [
-      3.272,
+      3.181,
       2.187,
       1.727,
       1.421,
@@ -123,9 +122,9 @@
     "binary_path": "res://ecu_bins/CBR250RR-38770-K64-N04_BIN.bin"
   },
   "metadata": {
-    "source": "Copy of the 2017 MC51 preset, with the most powerful published 2020 figures: Gaadiwaadi (41.7 PS), Japanese listing (2.5 kgf·m torque), Indian site (25 N·m). Valve timing, lift, valve sizes, runner, ECU binary and drivetrain are still the 2017 values.",
+    "source": "Honda's 2020 CBR250RR release (global.honda/jp/news/2020/2200723-cbr250rr.html): bore, stroke, compression, gearing. Honda Malaysia 2020 parts catalogue: gear teeth. Valve heads from Honda's 2017 factbook. Valve timing, lift, runner, header and ECU binary are 2017 values or estimates.",
     "year": 2020,
     "region": "ID",
-    "notes": "2020 model. Bore 62.3 mm, stroke 41.4 mm, compression 12.1:1, displacement 249.7 cc (moto-data and the Japanese magazine). Published power: 41.7 PS (Gaadiwaadi), 41 PS @ 13,000 rpm (Japanese listing), 40.2 bhp @ 13,000 rpm (Indian site); moto-data lists 36.3 hp. Published torque: 25 N·m @ 11,000 rpm (Indian site), 2.5 kgf·m @ 11,000 rpm (Japanese listing); moto-data lists 23.3 N·m @ 10,500 rpm. Bore × stroke gives about 252 cc, not 249.7 cc, so one of these figures is off. Compression 11.5 vs 12.1 is disputed; the higher value is used. Valve sizes (24.5 / 21.0 mm), valve timing, runner, ECU binary and drivetrain are still the 2017 values and are not verified for 2020."
+    "notes": "2020 model. Honda Japan, July 2020: 62.0 x 41.3 mm, 249 cc, 12.1:1, 30 kW (41 PS) at 13,000 rpm, 25 N·m at 11,000 rpm, gears 3.181 / 2.187 / 1.727 / 1.421 / 1.222 / 1.068, primary 2.781, final 2.928. The parts catalogue agrees: first gear 35T on 11T, sprockets 14T/41T. Valves 24.5 / 21.0 mm are Honda's 2017 figures; no 2020 change is published. Estimates, not sourced: valve lift and timing, runner length, header size. Kerb weight is 168 kg in Honda's Japanese sheet; the 165 kg here is not checked for Indonesia."
   }
 }

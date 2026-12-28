@@ -9,6 +9,8 @@
     }
   },
   "geometry": {
+    "front_sprocket_teeth": 14,
+    "rear_sprocket_teeth": 42,
     "clutch_release_model": "cover_pull",
     "clutch_spring_count": 3,
     "block_model": "bank_casting",
@@ -76,7 +78,7 @@
     "exhaust_centre_deg": 250,
     "exhaust_duration_deg": 235,
     "exhaust_lift_mm": 5,
-    "intake_valve_mm": 27,
+    "intake_valve_mm": 23.6,
     "exhaust_valve_mm": 24
   },
   "drivetrain": {
@@ -84,15 +86,15 @@
     "rear_suspension": "frame_rocker",
     "swingarm_style": "double_sided_box",
     "redline_rpm": 12750,
-    "primary_ratio": 1.857,
-    "final_drive": 2.8,
+    "primary_ratio": 3.087,
+    "final_drive": 3.0,
     "gear_ratios": [
-      2.846,
-      1.933,
-      1.428,
+      2.714,
+      1.789,
+      1.409,
       1.16,
       1,
-      0.875
+      0.893
     ],
     "header": "stock",
     "fuel": "ron95",
@@ -118,6 +120,6 @@
     "source": "Kawasaki.com official specs (2013 US model) + bikez.com + Wikipedia (claimed power/torque); Z300 service manual firing order 1-2 (180-degree crank)",
     "year": 2013,
     "region": "US",
-    "notes": "Factory: 296 cc liquid-cooled DOHC 8-valve parallel twin, 62.0 x 49.0 mm, compression 10.6:1, DFI with dual 32 mm throttle bodies, 29 kW (39 hp) @ 11,000 rpm, 27 Nm @ 10,000 rpm claimed, six-speed, chain, assist/slipper clutch, ABS option, 17.0 L fuel, 172 kg wet curb, wheelbase 1405 mm, 110/70-17 / 140/70-17 tyres. Firing order 1-2 = 180-degree crank (Z300 owner's manual; kawasakininja300.com). Estimates (no factory source found): redline ~12,750 rpm (ECU cut commonly cited), primary drive 1.857, final drive 2.800 (42/15), gearbox ratios, rod ratio 2.45, valve sizes 27.0/24.0 mm, cam timing, flywheel 2.0 kg @ 80 mm, idle 1,300 rpm. Not yet calibrated to a dyno reference."
+    "notes": "Factory: 296 cc liquid-cooled DOHC 8-valve parallel twin, 62.0 x 49.0 mm, compression 10.6:1, DFI with dual 32 mm throttle bodies, 29 kW (39 hp) @ 11,000 rpm, 27 Nm @ 10,000 rpm claimed, six-speed, chain, assist/slipper clutch, ABS option, 17.0 L fuel, 172 kg wet curb, wheelbase 1405 mm, 110/70-17 / 140/70-17 tyres. Firing order 1-2 = 180-degree crank (Z300 owner's manual; kawasakininja300.com). Estimates (no factory source found): redline ~12,750 rpm (ECU cut commonly cited), rod ratio 2.45, exhaust valve 24.0 mm, valve lift, cam timing, flywheel 2.0 kg @ 80 mm, idle 1,300 rpm. Gearing SOURCED: primary 3.087 (71/23), gears 38/14, 34/19, 31/22, 29/25, 27/27, 25/28, final 3.000 (42/14), printed alike on https://moto-data.net/kawasaki/ninja-300-2015/m:amp (2015) and https://www.motorcyclespecs.co.za/model/kawasaki/kawasaki_ninja_300_16.htm (2016-17); the 2013 Canadian spec sheet gives the same primary, the other ratios are assumed the same for 2013. Intake valve SOURCED: 23.6 mm, Kawasaki launch text on https://ultimatemotorcycling.com/2012/09/13/2013-kawasaki-ninja-300-preview/ and https://www.totalmotorcycle.com/motorcycles/2013models/2013-Kawasaki-Ninja300 . Not yet calibrated to a dyno reference."
   }
 }
