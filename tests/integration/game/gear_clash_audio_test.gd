@@ -58,6 +58,16 @@ func _init() -> void:
 	main._throttle = 0.0 # throttle shut: the wedge lets go, the slider reaches the faster-spinning dogs
 	for frame in 30:
 		sim.step(DT, spec, 0.0, true, false, false, false, 1.0)
+	# Coasting load swings frame to frame and sits near the fork's limit, so a press on any one frame can go either
+	# way. Press on a frame whose dogs clearly refuse: 10 percent over what the fork has.
+	var need := 0.0
+	for frame in 120:
+		var ctx: Dictionary = sim.gear._context()
+		need = float(sim.gear.dog_gate(ctx["torque"], sim.gear._slip_for(2, ctx), ctx["engage"], true, true)["f_req"])
+		if need > 1.1 * sim.gear.SHIFT_FORK_FORCE_N:
+			break
+		sim.step(DT, spec, 0.0, true, false, false, false, 1.0)
+	check(need > 1.1 * sim.gear.SHIFT_FORK_FORCE_N, "coasting with the dogs clearly loaded: %.0f N against the fork's %.0f N" % [need, sim.gear.SHIFT_FORK_FORCE_N])
 
 	# --- the press: lever hits while coasting, clutch out. The app must not veto; the dogs do. ---
 	main._shift(false) # 3 -> 2; _shift runs _update_shift_request(0.0) once, like the first frame of the press

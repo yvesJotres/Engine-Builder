@@ -5,7 +5,8 @@ extends SceneTree
 # SP QS took 0.22 s to settle after a quick upshift; with 1.5 times that it takes about 0.06 s (diagnostic sweep in tools/diagnostics/shift_probe.gd).
 #  1. Unit: the default capacity is CLUTCH_SAFETY_FACTOR x 0.1 N.m/cc x displacement for an engine large enough to exceed the 25.2 N.m floor, and a preset's own
 #     clutch_capacity_nm still wins.
-#  2. End to end: a quick upshift at wide open throttle brings the engine to within 4 percent of the new gear's rpm in 0.12 s or less.
+#  2. End to end: a quick upshift at wide open throttle brings the engine to within 4 percent of the new gear's rpm in 0.12 s or less. The rpm is
+#     taken at the rear wheel, not the road: the tyre slips a few percent on the shift, which says nothing about the clutch.
 # Run: godot --headless --path . -s res://tests/unit/sim/clutch_margin_test.gd
 
 var _fails := 0
@@ -67,7 +68,7 @@ func _init() -> void:
 		t += e.physics_dt
 		if shifted and settled < 0.0:
 			var new_ratio: float = spec.primary_ratio * float(spec.gear_ratios[3]) * spec.final_drive
-			var target := e.speed / EngineSim.tire_radius_m(spec) * new_ratio * 60.0 / TAU
+			var target := e.axle.carrier_omega() * new_ratio * 60.0 / TAU
 			if absf(e.rpm - target) <= 0.04 * target:
 				settled = t - shifted_at
 	check(settled > 0.0 and settled <= 0.12, "the engine settles to the new gear's rpm %.3f s after a quick upshift (limit 0.12 s)" % settled)
