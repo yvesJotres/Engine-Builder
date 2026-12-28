@@ -262,7 +262,9 @@ Sources
 - Block water slots: 7.6 mm wide at the front, 4.8 at the back, read off picture 16.
 - The chain tunnel's outer wall runs down to the edges of the crank and clutch covers, as in photo 08; its depth there is an ESTIMATE.
 - Checked 2026-12-27: section laid over picture 16; valve to piston crown 1.43 mm intake, 1.44 mm exhaust at the closest, every 2 degrees.
-- Simpler than picture 13: the port surrounds, cap webs, stud bosses and block front are plain shapes without the blended casting surface; the dimple panels are smaller.
+- Outside casting (2026-12-28), read off picture 13 at three times size: 8.06 px/mm across, scaled on the 86.9 mm bore spacing; height and depth from a camera 26 degrees above the gasket face, worked out from the 7.2 px/mm vertical scale. PHOTO-DERIVED: places and widths of the port hoods, stud shoulders, pillar pairs, middle boss, dimple panels (2.85 mm pitch), the joint-face ear, and the gasket face swelling forward to about 72 mm ahead between cylinders 1-2 and 3-4 (the photo reads 76, 8 mm either way).
+- ESTIMATE: how far the pillars, ribs, middle boss and pad stand out of the wall, how the block fades in under the swell, and the size of the hollow posts on the cam caps.
+- Still simpler than picture 13: no blended radii where the shapes meet, no casting letters, a plain block front (it is cut away in the photo), and the second joint-face ear, at the chain end, is not drawn. What the ears hold was not found.
 - Not found: what the two round bosses on the left end serve. The lug's place in picture 13 differs from the drawn one and was left alone.
 - The plain flange is still drawn if another muffler is fitted to the R1M; its lugs then touch the head's studs.
 

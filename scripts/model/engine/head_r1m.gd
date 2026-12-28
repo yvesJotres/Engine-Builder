@@ -50,7 +50,15 @@ const WALL := 3.0
 const COVER := [[81, 115], [80, 123], [76, 140], [69, 154], [62, 160], [-47, 160], [-54, 154], [-60, 140], [-64, 123], [-64, 115]]
 const COVER_END := [[91, 100], [91, 122], [84, 144], [72, 157], [64, 160], [-50, 160], [-60, 156], [-73, 144], [-81, 122], [-81, 100]]
 const COVER_BOLTS := [[132, 47], [-46, 47], [-181, 47], [132, -44], [-46, -44], [-181, -44]] # left, ahead
-const DIMPLES := [[-178, -148, 5], [-108, -56, 5], [-33, 33, 2], [60, 112, 5]] # panels on the front wall: from, to (left), rows
+const DIMPLES := [[-178, -157, 9], [-108, -65, 9], [-27, 27, 2], [65, 108, 9], [155, 168, 9]] # panels on the front wall: from, to (left), rows
+const DIMPLE_PITCH := 2.85
+# The front wall's castings, read off picture 13: 8.06 px/mm across at three times size, the camera 26 degrees above the gasket face.
+# How far each stands out of the wall is an ESTIMATE, except the deck lobes.
+const HOOD := [48.3, 49.2, 29.5] # the port's surround at its root, inside the wall: ahead, up, radius
+const PILLAR := [14.5, 6.0, 78.5, 81.0, 107.0] # a pair at each cylinder: off its centre, radius, ahead, from, to
+const DECK_LOBE := [87.0, 16.0, 35.0, 72.0] # the gasket face swells forward between cylinders 1-2 and 3-4: centre, half its flat, half its foot, ahead
+const EAR := 140.0 # a drilled ear on the joint face, 86 mm ahead; what bolts to it was not found. Its fellow at the chain end is not drawn
+const CAP_POST := [6.0, 3.2, 7.0] # the hollow post on every cam cap: radius, bore, height
 
 
 static func fits(model: Node3D) -> bool:
@@ -113,14 +121,21 @@ static func _head(model: Node3D, bank: Node3D, bore: float, deck: float, centres
 	var body := _slab(head, SECTION, RIGHT, LEFT, true)
 	body.name = "Casting"
 	body.material = cast
+	_front(head, centres)
 	for x: float in centres:
 		var across := x / MM
 		var outward := signf(across)
-		_hole(head, _p(across, 47, 40.6), _p(across, 62.0, 36.4), 31.0, true) # arched surround
+		_cone(head, _p(across, HOOD[0], HOOD[1]), HOOD[2], _on_face(across, 0, -4.0), 27.0)
 		_hole(head, _p(across, 47, 40.6), _p(across, EX_FACE[0], EX_FACE[1]), 26.0, true) # machined ring
 		for stud: Array in EX_STUDS:
-			var at := _on_face(across + outward * stud[0], stud[1], -5.0)
-			_hole(head, at - _p(0, EX_OUT.x, EX_OUT.y) * 20.0, at, 8.0, true)
+			var seat := Vector2(outward * stud[0], stud[1])
+			_cone(head, _on_face(across + seat.x * 0.94, seat.y + 4.0, -24.0), 12.0, _on_face(across + seat.x, seat.y, -5.0), 8.5)
+			var web := seat.normalized().orthogonal() # from the boss in to the ring
+			var ends: Array[Vector3] = []
+			for depth: float in [-22.0, -7.0]:
+				for q: Vector2 in [web * 15.0, web * -15.0, seat - web * 8.0, seat + web * 8.0]:
+					ends.append(_on_face(across + q.x, q.y, depth))
+			_block(head, ends)
 		var face := _p(across, IN_FACE[0], IN_FACE[1])
 		var inward := -_p(0, IN_OUT.x, IN_OUT.y)
 		_hole(head, face + inward * 32.0, face, 25.0, true)
@@ -182,6 +197,47 @@ static func _head(model: Node3D, bank: Node3D, bore: float, deck: float, centres
 	_bolt_holes(head, bore, centres, -1.0, 90.0)
 
 
+# What stands out of the front wall, cut back where the header flanges and their nuts sit.
+static func _front(head: CSGCombiner3D, centres: Array) -> void:
+	for side: float in [-1.0, 1.0]:
+		_lobe(head, Vector3.ZERO, side, 0.0, 7.0)
+		_hole(head, _p(side * DECK_LOBE[0], 54, 40), _p(side * DECK_LOBE[0], 61.7, 84), 7.0, true) # the rib between two ports
+	_hole(head, _p(0, 50.5, 3), _p(0, 56.3, 84), 7.0, true) # and the one in the middle, under its round boss
+	_cone(head, _p(0, 52, 58), 8.0, _p(0, 68, 84), 14.0)
+	_hole(head, _p(0, 78.5, 81), _p(0, 78.5, 92), 5.5, true)
+	_box(head, 0, 24.0, 78, 83, 92, 101.0) # the plain pad under the middle dimples
+	for x: float in centres:
+		for side: float in [-1.0, 1.0]:
+			var at: float = x / MM + side * PILLAR[0]
+			_hole(head, _p(at, PILLAR[2], PILLAR[3]), _p(at, PILLAR[2], PILLAR[4]), PILLAR[1], true)
+			_ball(head, _p(at, PILLAR[2], PILLAR[3]), PILLAR[1])
+			_ball(head, _p(at, PILLAR[2], PILLAR[4]), PILLAR[1])
+	_cone(head, _p(EAR, 78, 98), 4.0, _p(EAR, 86, 108), 8.0)
+	_hole(head, _p(EAR, 86, 107), _p(EAR, 86, 115), 8.0, true)
+	_hole(head, _p(EAR, 86, 100), _p(EAR, 86, 116), 3.5, false)
+	for x: float in centres:
+		var across := x / MM
+		_hole(head, _on_face(across, 0, 0), _on_face(across, 0, 40), 33.0, false)
+		for stud: Array in EX_STUDS:
+			var seat: float = across + signf(across) * stud[0]
+			_hole(head, _on_face(seat, stud[1], -5.0), _on_face(seat, stud[1], 40), 11.0, false)
+
+
+# One forward swell of the gasket face: on the head above it, the gasket, or the block below. `at` is the body's gasket height.
+static func _lobe(body: Node3D, at: Vector3, side: float, low: float, high: float, proud := 0.0) -> void:
+	var outline := PackedVector2Array([Vector2(DECK_LOBE[2], 45.0) * MM, Vector2(-DECK_LOBE[2], 45.0) * MM])
+	for k in 17:
+		var across: float = lerpf(-DECK_LOBE[2], DECK_LOBE[2], k / 16.0)
+		var rise := smoothstep(DECK_LOBE[2], DECK_LOBE[1], absf(across))
+		outline.append(Vector2(across, lerpf(54.0, DECK_LOBE[3], rise) + proud) * MM)
+	var part := CSGPolygon3D.new()
+	part.polygon = outline
+	part.depth = (high - low) * MM
+	part.rotation.x = PI * 0.5
+	part.position = at + _p(side * DECK_LOBE[0], 0, low)
+	body.add_child(part)
+
+
 # Pent roof between the two valve planes, no wider than the bore.
 static func _chamber(head: CSGCombiner3D, across: float, radius: float) -> void:
 	var chamber := CSGCombiner3D.new()
@@ -225,6 +281,11 @@ static func _port(head: CSGCombiner3D, foot: Vector3, axis: Vector3, centre: flo
 			ring.append(hub + Vector3(turn.x * (rows[i][3] + wall), -along.x * turn.y * (rows[i][2] + wall), along.y * turn.y * (rows[i][2] + wall)) * MM)
 		rings.append(ring)
 		hubs.append(hub)
+	_skin(head, rings, hubs, wall > 0.0)
+
+
+# A closed body through a row of 24-point rings.
+static func _skin(parent: Node3D, rings: Array[PackedVector3Array], hubs: Array[Vector3], solid: bool) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in rings.size(): # one winding all round: the cutter drops a shape with a single flipped face
@@ -242,8 +303,40 @@ static func _port(head: CSGCombiner3D, foot: Vector3, axis: Vector3, centre: flo
 	surface.generate_normals()
 	var part := CSGMesh3D.new()
 	part.mesh = surface.commit()
-	part.operation = CSGShape3D.OPERATION_UNION if wall > 0.0 else CSGShape3D.OPERATION_SUBTRACTION
-	head.add_child(part)
+	part.operation = CSGShape3D.OPERATION_UNION if solid else CSGShape3D.OPERATION_SUBTRACTION
+	parent.add_child(part)
+
+
+# A taper between two circles that both face the way the header leaves, whatever the line between their middles.
+static func _cone(parent: Node3D, a: Vector3, radius_a: float, b: Vector3, radius_b: float) -> void:
+	var rings: Array[PackedVector3Array] = []
+	var out := exhaust_direction()
+	var up := Vector3(0, out.z, -out.y)
+	for end: Array in [[a, radius_a], [b, radius_b]]:
+		var ring := PackedVector3Array()
+		for k in 24:
+			var turn := Vector2.from_angle(TAU * k / 24.0)
+			ring.append(end[0] + (Vector3.RIGHT * turn.x - up * turn.y) * end[1] * MM)
+		rings.append(ring)
+	_skin(parent, rings, [a, b] as Array[Vector3], true)
+
+
+# A body with eight corners: four round its back, then the same four round its front.
+static func _block(parent: Node3D, corners: Array[Vector3]) -> void:
+	var middle := Vector3.ZERO
+	for corner in corners:
+		middle += corner / 8.0
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for face: Array in [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]:
+		for k in [1, 2]:
+			var a := corners[face[0]]
+			var b := corners[face[k]]
+			var c := corners[face[k + 1]]
+			_triangle(surface, a, b, c, (a + b + c) / 3.0 - middle)
+	var part := CSGMesh3D.new()
+	part.mesh = surface.commit()
+	parent.add_child(part)
 
 
 static func _bolt_xs(bore: float, centres: Array) -> Array:
@@ -278,6 +371,16 @@ static func drill_block(body: CSGCombiner3D, at: Vector3, bore: float, deck: flo
 	tools.name = "WaterAndBolts"
 	tools.operation = CSGShape3D.OPERATION_SUBTRACTION
 	tools.position = Vector3(0, deck, 0) - at
+	for side: float in [-1.0, 1.0]:
+		if not water:
+			_lobe(body, tools.position, side, -1.4, 1.4, 1.0)
+			continue
+		_lobe(body, tools.position, side, -7.0, 0.0) # and it fades back into the block's front wall
+		var under: Array[Vector3] = []
+		for q: Array in [[-24, 52, -7], [24, 52, -7], [DECK_LOBE[1], DECK_LOBE[3], -7], [-DECK_LOBE[1], DECK_LOBE[3], -7],
+				[-16, 52, -30], [16, 52, -30], [12, 55, -30], [-12, 55, -30]]:
+			under.append(tools.position + _p(side * DECK_LOBE[0] + q[0], q[1], q[2]))
+		_block(body, under)
 	body.add_child(tools)
 	if water:
 		for x: float in centres: # wider and flat-fronted under the exhaust side
@@ -381,13 +484,13 @@ static func _dimples(model: Node3D, frame: Node3D, cast: Material) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for panel: Array in DIMPLES:
-		var count := int((panel[1] - panel[0]) / 4.0)
+		var count := int((panel[1] - panel[0]) / DIMPLE_PITCH)
 		for i in count:
 			for j in int(panel[2]):
-				var middle := Vector2(panel[0] + 2.0 + i * 4.0, 109.0 - j * 4.6)
-				var tip := _p(middle.x, 83.2, middle.y)
+				var middle := Vector2(panel[0] + DIMPLE_PITCH * (i + 0.5), 109.0 - j * DIMPLE_PITCH)
+				var tip := _p(middle.x, 82.4, middle.y)
 				var ring: Array[Vector3] = []
-				for corner: Vector2 in [Vector2(-1.7, -2), Vector2(1.7, -2), Vector2(1.7, 2), Vector2(-1.7, 2)]:
+				for corner: Vector2 in [Vector2(-1.3, -1.3), Vector2(1.3, -1.3), Vector2(1.3, 1.3), Vector2(-1.3, 1.3)]:
 					ring.append(_p(middle.x + corner.x, 81.0, middle.y + corner.y))
 				for k in 4:
 					_triangle(surface, tip, ring[k], ring[(k + 1) % 4], tip - _p(middle.x, 78, middle.y))
@@ -413,6 +516,8 @@ static func _caps(model: Node3D, bank: Node3D, frame: Node3D, deck: float, centr
 			_slab(cap, [[ahead - 18, up], [ahead + 18, up], [ahead + 18, up + 10], [ahead + 8, up + 17], [ahead - 8, up + 17], [ahead - 18, up + 10]],
 				places[k][0] - places[k][1], places[k][0] + places[k][1], true)
 			_hole(cap, _p(places[k][0] - 12, ahead, up), _p(places[k][0] + 12, ahead, up), float(model._hw().shaft_r) / MM + 0.3, false)
+			_hole(cap, _p(places[k][0], ahead, up + 12), _p(places[k][0], ahead, up + 17 + CAP_POST[2]), CAP_POST[0], true)
+			_hole(cap, _p(places[k][0], ahead, up + 13), _p(places[k][0], ahead, up + 18 + CAP_POST[2]), CAP_POST[1], false)
 			for out: float in [-14.0, 14.0]:
 				_rod(frame, "CamCapBolt%d%s" % [k, side], _p(places[k][0], ahead + out, up + 8), _p(places[k][0], ahead + out, up + 18), 4.5 * MM, steel, 6)
 
