@@ -277,7 +277,39 @@ func set_cams(spec: EngineSpec) -> void:
 	port_throat_area = spec.intake_port_throat_mm2 * 1e-6 if spec.intake_port_throat_mm2 > 0.0 else INTAKE_PORT_AREA
 	port_loss_k = spec.intake_port_loss_k if spec.intake_port_loss_k > 0.0 else RUNNER_LOSS
 	node_volume = PI * pow(maxf(spec.throttle_bore_mm, 1.0) * 0.0005, 2.0) * maxf(spec.throttle_body_length_mm, 1.0) * 0.001 if spec.individual_throttles else 0.0
+	if spec.valves_per_cylinder != 4:
+		_set_valve_count(spec)
 	_cfg_dirty = true
+
+
+# The flow code always works two equal valves a side. n valves flow exactly like two at sqrt(n / 2) of their diameter and
+# lift: the same area at the same lift over diameter. The lobe is sampled, because its seat ramps are a fixed height and a
+# smaller peak lift alone would change its shape.
+func _set_valve_count(spec: EngineSpec) -> void:
+	var k_in := sqrt(ceilf(spec.valves_per_cylinder * 0.5) * 0.5)
+	var k_ex := sqrt(floorf(spec.valves_per_cylinder * 0.5) * 0.5)
+	intake_valve_d *= k_in
+	intake_seat_d *= k_in
+	intake_lift *= k_in
+	exhaust_valve_d *= k_ex
+	exhaust_seat_d *= k_ex
+	exhaust_lift *= k_ex
+	_intake_lift_curve = _sampled_lobe(spec, true, k_in)
+	_exhaust_lift_curve = _sampled_lobe(spec, false, k_ex)
+	_intake_profile = EngineSpec.CamLobeProfile.CUSTOM
+	_exhaust_profile = EngineSpec.CamLobeProfile.CUSTOM
+
+
+# [degrees, mm] pairs one crank degree apart.
+static func _sampled_lobe(spec: EngineSpec, intake: bool, scale: float) -> Array:
+	var from := spec.intake_open_deg() if intake else spec.exhaust_open_deg()
+	var to := spec.intake_close_deg() if intake else spec.exhaust_close_deg()
+	var points := []
+	var steps := ceili(to - from)
+	for i in steps + 1:
+		var deg := lerpf(from, to, float(i) / steps)
+		points.append([deg, valve_lift(spec, intake, deg) * 1000.0 * scale])
+	return points
 
 
 # Puts the piston at a phase with the gas at atmospheric pressure, so the start state matches the volume.

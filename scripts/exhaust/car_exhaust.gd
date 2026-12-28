@@ -120,7 +120,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3], directions: Array[Vec
 		while k < idx.size():
 			chunks.append(idx.slice(k, k + size))
 			k += size
-		var pitch := 2.0 * radius + LANE_GAP * (2.0 if spec.layout == "W" else 1.0)
+		var pitch := 2.0 * radius + LANE_GAP * (1.5 if spec.layout == "W" else 1.0) # W16: 2.0 pushed primaries 6, 7 into the secondary
 		var bend := maxf(3.0 * radius, 0.6)
 		var bank_lane := lane
 		var runner_y := low_y

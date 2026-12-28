@@ -232,7 +232,8 @@ func build(layout: ExhaustLayout, muffler_scene: PackedScene = null) -> void:
 				_sprung_hooks(pipe.pts[0], joint_axis, joint_tangent * (1.0 if s == 0 else -1.0), pipe.radii[0], pipe.radii[0],
 						"%sSpring%d" % [pipe.kind.capitalize(), s], clamp_mat)
 		# band clamps where one part meets the next, and two straps round the canister
-		if not layout.r1 and not at_r1_slip_joint and pipe.kind in ["catalyst", "mid", "muffler"] and not (welded and pipe.kind == "catalyst"):
+		var turbine_here := pipe.gap.x == 0.0 and pipe.gap.y > 0.0 # no pipe under a clamp there
+		if not layout.r1 and not at_r1_slip_joint and not turbine_here and pipe.kind in ["catalyst", "mid", "muffler"] and not (welded and pipe.kind == "catalyst"):
 			_clamp(pipe.pts[0], pipe.pts[1], pipe.radii[0], clamp_mat, 0.1,
 				"%sClamp" % str(pipe.kind).capitalize())
 		if pipe.kind == "muffler" and pipe.style not in ExhaustLayout.CANLESS:

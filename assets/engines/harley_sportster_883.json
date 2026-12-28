@@ -27,6 +27,8 @@
     "trail_mm": 117,
     "clutch_release_model": "cover_ramp",
     "cylinders": 2,
+    "throttle_bore_mm": 45,
+    "runner_bore_mm": 41,
     "displacement_cc": 883.0,
     "bore_mm": 76.2,
     "stroke_mm": 96.8,
@@ -48,6 +50,9 @@
   },
   "valvetrain": {
     "cam_layout": "ohv",
+    "valves_per_cylinder": 2,
+    "intake_valve_mm": 40.2,
+    "exhaust_valve_mm": 34.2,
     "header_primary_mm": 44.5,
     "header_primary_mm": 44.5,
     "runner_length_m": 0.292,
@@ -87,6 +92,6 @@
     "year": 2018,
     "revision": 1,
     "region": "US",
-    "notes": "Bore 76.2 x 96.8 mm, about 883 cc, compression 9.0:1 and about 53 hp / 52 lb-ft are from the Iron 883 listing. Rod ratio, redline (estimate), valve timing and lift, gear ratios, primary and final drive, masses and flywheel are simulator estimates. 45 degree V-twin with one shared crank pin: firing at 0 and 315 degrees, so the pulses are uneven (315 and 405)."
+    "notes": "Bore 76.2 x 96.8 mm, about 883 cc, compression 9.0:1 and about 53 hp / 52 lb-ft are from the Iron 883 listing. Rod ratio, redline (estimate), valve timing and lift, gear ratios, primary and final drive, masses and flywheel are simulator estimates. 45 degree V-twin with one shared crank pin: firing at 0 and 315 degrees, so the pulses are uneven (315 and 405). One intake and one exhaust valve per cylinder, 40.2 and 34.2 mm heads: replacement valves in the factory size (https://www.wwag.com/en/manley-severe-duty-valves-for-evolution-sportster-883-1986-2003); Hammer Performance lists the same 1.585 / 1.350 in for 1986 to present 883 heads (https://hammerperf.com/ttxlheads.shtml). Stock 45 mm throttle plate and 41 mm manifold inlet and outlets (https://hammerperf.com/ttxlthrottlebody.shtml); runner length is an estimate."
   }
 }

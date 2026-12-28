@@ -141,6 +141,7 @@
         "intake_centre_deg": { "type": "number", "minimum": 360, "maximum": 600 },
         "intake_valve_mm": { "type": "number", "exclusiveMinimum": 0 },
         "exhaust_valve_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "valves_per_cylinder": { "type": "integer", "minimum": 2, "maximum": 5, "default": 4 },
         "intake_seat_mm": { "type": "number", "minimum": 0, "default": 0 },
         "exhaust_seat_mm": { "type": "number", "minimum": 0, "default": 0 },
         "intake_duration_deg": { "type": "number", "minimum": 150, "maximum": 300 },

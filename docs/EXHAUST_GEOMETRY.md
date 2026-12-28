@@ -38,7 +38,7 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 | honda_cbr250rr_sp_qs | 7 | 1875 mm | 29.0 | 36.3 | 64.0 | 110.0 | 56.0 |
 | honda_trx520 | 5 | 1532 mm | 39.0 | — | 64.0 | 110.0 | 56.0 |
 | honda_v3r900 | 8 | 3138 mm | 37.0 | 46.3 | 64.0 | 110.0 | 56.0 |
-| kawasaki_h2r | 9 | 3510 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
+| kawasaki_h2r | 9 | 3548 mm | 44.0 | 55.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_ninja_150rr | 4 | 1000 mm | — | — | — | — | — |
 | kawasaki_ninja_300 | 7 | 1914 mm | 32.0 | 40.0 | 64.0 | 110.0 | 56.0 |
 | kawasaki_zx25r | 10 | 2365 mm | 27.0 | 45.3 | 64.0 | 292.0 × 121.5 | 56.0 |
@@ -47,7 +47,7 @@ Downstream sizes scale off the primary: secondary = primary × 1.19, collector =
 | yamaha_mt07 | 7 | 2040 mm | 37.0 | 46.3 | 64.0 | 110.0 | 25.4 |
 | yamaha_rd350 | 8 | 2200 mm | — | — | — | — | — |
 | yamaha_yzf_r1m | 14 | 3220 mm | 39.0 | 210.0 | 290.0 × 140.0 | 290.0 × 140.0 | 50.0 |
-| yamaha_yzf_r6 | 11 | 3294 mm | 35.0 | 110.0 | 72.0 | 110.0 | 56.0 |
+| yamaha_yzf_r6 | 11 | 3306 mm | 35.0 | 110.0 | 72.0 | 110.0 | 56.0 |
 
 ## `honda_cbr1000rrr_sp` in full
 

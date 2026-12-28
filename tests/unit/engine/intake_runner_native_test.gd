@@ -70,7 +70,7 @@ func _init() -> void:
 	Cylinder.use_runner_1d = true
 	check(Cylinder.runner_cells_of(0.2) == 10, "20 mm cells")
 	# a preset without a measured runner bore keeps the lumped runner: the 29 mm placeholder would choke a big cylinder in a 1D pipe
-	for case in [["harley_sportster_883", false], ["kawasaki_h2r", true]]:
+	for case in [["honda_cbr150r", false], ["harley_sportster_883", true], ["kawasaki_h2r", true]]:
 		var s = DynoRunner.spec_for(case[0])
 		var c := Cylinder.new()
 		c.setup(s.bore_mm, s.stroke_mm, s.compression_ratio, s.reciprocating_kg(), s.rod_over_crank_radius())

@@ -377,3 +377,22 @@ because that is a different header/catalyst part. `exhaust_anchor_test.gd` in th
   Car clash test: Bugatti 152 before, 0 after. Inner-row primaries 927-1300 mm before, 714-1086 mm after.
 - Open: the real manifold is short and cast, with the turbo bolted to it; ours are long separate tubes. The engine model does not stagger the two
   narrow rows along the crank.
+
+## Clearance fixes (2026-12-28)
+
+No new source and no new dimension. Each value below is a fit offset against this model's own parts, **ESTIMATE**, not a
+measurement of the motorcycle.
+
+- R6 header flanges are square to the port, so they lean with the head (they were upright).
+- R6 secondaries: upper inlet 19 mm above the box centre (was 25), to pass under the gearbox case, and lower inlet 30 mm
+  below it (was 25), so headers 1 and 4 miss the upper pipe; the upper sensor sits level.
+- R6 header forward reach 0.36 (was 0.34), so header 1 clears the crankcase front. The 0.85/0.60 reach quoted in the
+  2026-12-24 flange-plane note above is not what the code holds.
+- R6 can centre line 218 mm from the crank plane (was 205), outboard of the swingarm brace.
+- R6 EXUP servo 7 mm further back, its arms 1 mm further out, against the shock body, and the cables held on top of the right rearset boss by
+  a clamp that stands on it.
+- R6 outlet now follows the tail pipe size setting (28 mm radius when unset).
+- A long 4-into-1 (H2R): the merge sits low enough for the two upper pipes to pass under the gearbox case, and the run
+  under the sump comes down with it, clear of the oil filter cover.
+- W16: spacing between header lanes 1.5 times the common gap (was 2), so primaries 6 and 7 miss the secondary.
+- A clamp is no longer drawn where a turbine stands in place of the pipe.

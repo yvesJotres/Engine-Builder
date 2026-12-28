@@ -389,6 +389,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 		var central := collector.z - (neck + cat_len) - (tyre_front_z + 0.3) >= 1.2
 		var full := 10.0 * bore_r - 0.55
 		collector.z -= 0.55
+		if not spec.gear_ratios.is_empty(): # two over two at the mouth: the upper pair must pass under the gearbox case
+			collector.y = minf(collector.y, GearboxModel.lower_rear_corner(crank, spec).x - 2.2 * bore_r - FIT_GAP)
 		neck = clampf(collector.z - cat_len - (tyre_front_z + 0.3) - 1.21, 0.5, full) if central else full
 	var run_back := (neck if n > 1 else 0.0) + cat_len
 	var integrated := underbody and not anchored_can and spec.catalytic_converter and (v_bike or spec.underbody_joint == "integrated")
@@ -478,6 +480,8 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			# and the road. Move its merge beyond the edge of the sump.
 			collector.x = minf(collector.x, pan.position.x - keep_clear - FIT_GAP)
 		primary_y = clampf(underside - radius - FIT_GAP, ground_y + GROUND_CLEARANCE + radius, low_y)
+	if layout.long_merge: # the run under the sump stays no higher than the merge, or it humps into the oil filter
+		primary_y = minf(primary_y, collector.y)
 	# The R1M system brings its own headers, box and can, so it wins over the bike's own twin/stacked/box layout:
 	# that is what lets the Exhaust page fit it to any four-stroke bike, not just the inline four it came on.
 	if mounted and ExhaustR1M.fitted(spec) and not anchored_col and not anchored_can:
@@ -517,7 +521,7 @@ static func build(spec: EngineSpec, ports: Array[Vector3] = [], crank := Vector3
 			# other at the box front inlets. Group 0 is the outer/lower pair, group 1 the inner/upper pair.
 			var box_y := crank.y + ExhaustR6.BOX_CENTER_UP * Units.MM_TO_SCENE
 			merge.x = 0.0
-			merge.y = box_y + (-1.0 if gi == 0 else 1.0) * ExhaustR6.PAIR_STACK_Y * Units.MM_TO_SCENE
+			merge.y = box_y + (-ExhaustR6.PAIR_STACK_Y if gi == 0 else ExhaustR6.UPPER_STACK_Y) * Units.MM_TO_SCENE
 		if groups.size() > 1 and anchored_col:
 			# anchored collector: the merge keeps the template's offset RELATIVE to the placed collector (0.1 above, 0.6 ahead)
 			merge = Vector3(lerpf(gx, collector.x, 0.5), collector.y + 0.1, collector.z + 0.6)

@@ -500,7 +500,7 @@ const CONTROLS := {
 		"label": "Intake valve (mm)",
 		"type": "spin",
 		"category": "Intake and fuel",
-		"min": 0.5, "max": 60.0, "step": 0.5, "default": 20.0,
+		"min": 0.5, "max": 60.0, "step": 0.1, "default": 20.0, # presets give heads like 23.6 and 40.2
 		"unit": "mm",
 		"spec_field": "intake_valve_mm",
 		"preset_key": "intake_valve_mm",

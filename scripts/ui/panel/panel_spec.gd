@@ -163,6 +163,7 @@ static func apply(panel: ControlPanel, spec: EngineSpec) -> void:
 		spec.intake_lift_mm = panel._controls["in_lift"].value
 		spec.intake_valve_mm = panel._controls["intake_valve_mm"].value
 		spec.exhaust_valve_mm = panel.exhaust_valve_mm
+		spec.valves_per_cylinder = int(panel._vehicle_settings.get("valves_per_cylinder", 4))
 		spec.intake_seat_mm = panel.intake_seat_mm
 		spec.exhaust_seat_mm = panel.exhaust_seat_mm
 		spec.runner_length_m = panel._controls["runner_length_m"].value

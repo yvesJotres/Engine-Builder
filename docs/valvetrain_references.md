@@ -12,6 +12,9 @@ unless `VALVETRAIN_HARDWARE` says otherwise. Valve lift and timing still come fr
 | Desmodromic | [Dirt Bike Magazine, Desmo450 section](https://dirtbikemagazine.com/desmo-4-dummies-all-about-ducatis-desmodromic-valve-system/) | Opener above the stem tip, closing lever forked under a collar, no coil spring. It is the Desmo450, not the Panigale V4. |
 | Harley gearcase | [Hammer Performance, cam alignment photo](https://www.hammerperf.com/images/camalignment.jpg) | Four single-lobe cams in a row on the right, crank pinion driving one large gear, equal gears meshing along the row |
 | Harley layout | [Wikipedia, Evolution engine](https://en.wikipedia.org/wiki/Harley-Davidson_Evolution_engine) and rocker box parts diagrams (search thumbnails only) | Four gear-driven cams, pushrods; rocker arms across the head |
+| Harley 883 valves | [W&W Cycles, Manley valves for Evolution Sportster 883 1986-2003](https://www.wwag.com/en/manley-severe-duty-valves-for-evolution-sportster-883-1986-2003) ; [Hammer Performance, XL heads](https://hammerperf.com/ttxlheads.shtml), checked 2026-12-28 | SOURCED: 40.2 mm intake, 34.2 mm exhaust, one of each per cylinder. Hammer lists 1.585 / 1.350 in for every 883 head, 1986 to "07-Present" |
+| Harley 883 stock cams | [Andrews catalogue p. 21](https://rssd.cld.bz/Andrews-Products-Catalogue/21), checked 2026-12-28 | SOURCED, stock "W" grind, 1991-up, timing at .053 in lift: intake opens 10 BTDC, closes 28 ABDC (218 deg, 256 at .020 in, centre 99, max lift .474 in, .122 in at TDC); exhaust opens 38 BBDC, closes 16 ATDC (234, 272 at .020, centre 101, .474 in, .138 in at TDC). The row names no model. NOT IN THE PRESET: in the sim about a third of the idle charges misfire (42 % burnt gas left over from the 71 deg overlap; none misfire with the same lobes and no overlap), and the 3.6 kg flywheel, an ESTIMATE with no source found, lets the engine stall on them |
+| Harley 883 intake | [Hammer Performance, XL throttle bodies](https://hammerperf.com/ttxlthrottlebody.shtml), checked 2026-12-28 | SOURCED for the stock fuel-injected XL: 45 mm throttle plate, then a 41 mm neck, manifold inlet and manifold outlets. Not found: runner length (the preset's 292 mm is an ESTIMATE). In the preset: 45 mm throttle, 41 mm runner bore |
 | Honda TRX520 | [Honda Foreman specifications](https://hondanews.com/en-US/powersports/releases/release-4a62399486fac040cc2639ce590b87d8-2025-honda-foreman-4x4-specifications) | "OHV pushrod & rocker arm; 2 valves/cylinder" |
 | Yamaha R1M | [Yamaha YZF-R1M features](https://yamahamotorsports.com/models/24-yzf-r1m/features) | "Compact rocker-arm valve actuation" |
 
@@ -31,10 +34,12 @@ the spring. The model keeps its existing head height, so the match is approximat
 
 ## Gaps
 
-- Harley 883 rocker ratio, cam positions, gear teeth and valve sizes: not found. The model uses 1.5, and 24/48 teeth for the 2:1 drive.
+- Harley 883 rocker ratio, cam positions, gear teeth, valve spacing and angle, intake runner length: not found. The model uses 1.5, and 24/48 teeth for the 2:1 drive.
 - The TRX520's cam arrangement is not sourced; it reuses the Harley-style cam row. Its real engine sits lengthways.
-- `valves_per_cylinder` stays 4 for both, because friction and the valvetrain sound read it. Only the drawing shows two valves, each with
-  the total area of the pair it replaces.
+- The drawing limits a valve head to 44 % of the bore so the pair cannot touch, so the 883's 40.2 and 34.2 mm heads are drawn at
+  33.5 mm. The gas flow uses the real sizes. Drawing them full size needs the real valve spacing and angle.
+- The TRX520 has 2 valves per cylinder (Honda), but `valves_per_cylinder` stays 4 until its head sizes are found: one valve at the
+  default 20 mm would be wrong. Its drawing shows two valves, each with the total area of the pair it replaces.
 - R1M lever lengths and cam size: not found, ESTIMATES. Its valve angles are read off a photo, see its own section below.
 - Follower type not confirmed for ZX-25R, CBR150R, MC22, MC14, V3R900 and the W16. They stay drawn as buckets.
 - The M276 probably has roller fingers with hydraulic lash adjusters (secondary sources only). It stays drawn as buckets.

@@ -89,7 +89,8 @@ static func _lambda_sensors(exhaust: Exhaust, layout: ExhaustLayout, steel: Mate
 		var pipe := secondaries[i]
 		var station := pipe.pts[-2]
 		var side := -1.0 if pipe.pts[-1].x < 0.0 else 1.0
-		var out := Vector3(side * 0.55, 0.84, 0.0).normalized()
+		# the upper pipe runs just under the gearbox case, so its sensor sits level
+		var out := Vector3(side, 0.0, 0.0) if i == 1 else Vector3(side * 0.55, 0.84, 0.0).normalized()
 		var boss := Node3D.new()
 		boss.name = names[i]
 		boss.position = station + out * pipe.radii[-1] * 0.9
@@ -124,21 +125,21 @@ static func _lambda_sensors(exhaust: Exhaust, layout: ExhaustLayout, steel: Mate
 static func _exup_servo(exhaust: Exhaust, steel: Material) -> void:
 	var rubber := Exhaust._metal(Color(0.10, 0.10, 0.12), 0.85, 0.0)
 	var black := Exhaust._metal(Color(0.08, 0.08, 0.09), 0.62, 0.22)
-	var centre := Vector3(0.0, 3.02, -4.20)
+	var centre := Vector3(0.0, 3.02, -4.27) # behind the shock's top seat
 	exhaust._add_mesh(Exhaust._drum(0.30, 0.66), black, "R6ExupServo", centre, Vector3.RIGHT)
 	exhaust._add_mesh(Exhaust._drum(0.22, 0.035), steel, "R6ExupServoCap",
 		centre + Vector3(-0.34, 0.0, 0.0), Vector3.RIGHT)
 	var back := BoxMesh.new()
 	back.size = Vector3(0.78, 0.54, 0.10)
 	exhaust._add_mesh(back, black, "R6ExupServoBracket", centre + Vector3(0.0, 0.0, -0.38))
-	for side: float in [-0.20, 0.20]:
+	for side: float in [-0.21, 0.21]: # on the flanks of the shock body
 		var eye := Vector3(side, 3.37, -3.68)
 		var foot := Vector3(side, 3.16, -4.04)
 		exhaust._add_mesh(Exhaust._drum(0.040, eye.distance_to(foot)), steel, "R6ExupServoArm",
 			(eye + foot) * 0.5, eye.direction_to(foot))
 	var clamp := Vector3(-1.155, 1.37, -2.051)
 	for k in 2:
-		var offset := Vector3(0.0, 0.020 + 0.022 * k, 0.0)
+		var offset := Vector3(0.0, 0.070 + 0.022 * k, 0.0) # held on top of the rearset boss
 		var route := PackedVector3Array([
 			clamp + offset,
 			Vector3(-0.92, 1.72 + 0.022 * k, -2.58),
@@ -156,10 +157,10 @@ static func _exup_cables(exhaust: Exhaust, steel: Material, can_front: Vector3) 
 	var rubber := Exhaust._metal(Color(0.10, 0.10, 0.12), 0.85, 0.0)
 	var clamp := Vector3(-1.155, 1.37, -2.051) # right rearset upper boss on the R6 chassis
 	var clamp_plate := BoxMesh.new()
-	clamp_plate.size = Vector3(0.075, 0.055, 0.12)
-	exhaust._add_mesh(clamp_plate, steel, "R6ExupCableClamp", clamp)
+	clamp_plate.size = Vector3(0.075, 0.09, 0.12) # stands on the rearset boss and grips both cables
+	exhaust._add_mesh(clamp_plate, steel, "R6ExupCableClamp", clamp + Vector3(0.0, 0.085, 0.0))
 	for k in 2:
-		var offset := Vector3(0.0, 0.020 + 0.022 * k, 0.0)
+		var offset := Vector3(0.0, 0.070 + 0.022 * k, 0.0) # held on top of the rearset boss
 		var route := PackedVector3Array([
 			pulley_at + offset,
 			Vector3(-1.70, 1.24 + 0.022 * k, -2.82),
@@ -180,13 +181,17 @@ static func _header_flanges(exhaust: Exhaust, layout: ExhaustLayout) -> void:
 		if pipe.kind != "primary" or pipe.pts.is_empty():
 			continue
 		count += 1
-		var p := pipe.pts[0]
+		# square to the port, which leans with the head, and seated just proud of its face
+		var out := pipe.pts[0].direction_to(pipe.pts[1])
+		var lean := Quaternion(Vector3.BACK, out)
+		var p := pipe.pts[0] + out * 0.0275
 		var plate := BoxMesh.new()
 		plate.size = Vector3(0.62, 0.46, 0.055)
 		exhaust._add_mesh(plate, cast, "R6HeaderFlange%d" % count, p)
+		(exhaust.get_child(-1) as Node3D).quaternion = lean
 		for side: float in [-0.22, 0.22]:
 			exhaust._add_mesh(Exhaust._drum(0.030, 0.008), hole, "R6HeaderFlangeHole%d" % count,
-				p + Vector3(side, -0.13, 0.031), Vector3.BACK)
+				p + lean * Vector3(side, -0.13, 0.031), out)
 
 
 # The wide, flat twin-catalyst box under the engine. The two catalyst pipes in the layout are the paper honeycomb; this

@@ -11,7 +11,7 @@ const MM := Units.MM_TO_SCENE
 # Silencer centreline from the front (behind the footrest) to the rear outlet, read off the right-side studio photo.
 const CAN_FRONT := Vector2(-342.0, 13.0) # ahead, up
 const CAN_REAR := Vector2(-849.0, 148.0) # ahead, up
-const CAN_X := -205.0 # across; ESTIMATE, no top-view scale for the R6
+const CAN_X := -218.0 # across; ESTIMATE, no top-view scale for the R6: outboard enough to clear the swingarm brace
 const CAN_RADIUS := 55.0 # shell radius
 const CAN_TAIL_RADIUS := 28.0
 
@@ -25,11 +25,12 @@ const BOX_HALF_HEIGHT := 45.0
 const CAT_LANE := 55.0 # across, each catalyst lane
 const CAT_R6_RADIUS := 36.0 # each of the two catalyst channels
 const OUTLET_RADIUS := 55.0
-const PAIR_STACK_Y := 25.0 # mm above/below the box inlet centre: the two secondaries stack vertically
+const PAIR_STACK_Y := 30.0 # mm below the box inlet centre to the lower secondary: the two stack vertically
+const UPPER_STACK_Y := 19.0 # mm above it to the upper one; ESTIMATE, any higher and it enters the gearbox case
 # The BN6 stock header does not carry the common 85 mm forward loop. KFM/Upgarage comparisons show the common
 # forward bulge too far forward; this shorter reach is being fitted against the BN6 references while keeping the
 # engine clearance. (A zero-reach trial clipped the engine/counterbalancer and was reverted.)
-const PRIMARY_FORWARD_REACH := 0.34
+const PRIMARY_FORWARD_REACH := 0.36
 const PRIMARY_FORWARD_SECOND := 0.18
 const PRIMARY_DROP := 0.85
 # The common inline header tucks the pipe inboard at the port and does not splay the outer runners. The BN6
@@ -78,7 +79,7 @@ static func add_box(layout: ExhaustLayout, spec: EngineSpec, crank: Vector3, gro
 		var a := group_ends[gi]
 		# Group 0 is the outer (1/4) pair, lower; group 1 the inner (2/3) pair, upper. The headers enter the
 		# box front on the centreline one above the other, then the box spreads them to the two catalyst lanes.
-		var stack_mm := (-1.0 if gi == 0 else 1.0) * PAIR_STACK_Y
+		var stack_mm := -PAIR_STACK_Y if gi == 0 else UPPER_STACK_Y
 		var side := -1.0 if gi == 0 else 1.0
 		var lane_x := side * CAT_LANE
 		var inlet := at(crank, 0.0, BOX_FRONT, BOX_CENTER_UP + stack_mm)
@@ -120,7 +121,8 @@ static func add_box(layout: ExhaustLayout, spec: EngineSpec, crank: Vector3, gro
 	outlet.feeders = lanes
 	layout.pipes.append(outlet)
 	var pieces := ExhaustLayout._can_and_tail("stock", can_front, can_front.direction_to(can_end),
-		OUTLET_RADIUS * MM, CAN_RADIUS * MM, can_front.distance_to(can_end), CAN_TAIL_RADIUS * MM)
+		OUTLET_RADIUS * MM, CAN_RADIUS * MM, can_front.distance_to(can_end),
+		spec.exhaust_tail_mm * 0.5 * MM if spec.exhaust_tail_mm > 0.0 else CAN_TAIL_RADIUS * MM)
 	var can_rear := pieces[0].pts[-1]
 	var can_nose := pieces[0].pts[0]
 	# The R6 outlet stands recessed inside the oval end of the heat shield.

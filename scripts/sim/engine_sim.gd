@@ -1473,7 +1473,7 @@ func _update_limiter(dt: float, redline: float) -> void:
 # Builds one Cylinder per cylinder, each started at its own firing angle. Rebuilt only when the geometry changes.
 func _build_cylinders(spec: EngineSpec) -> void:
 	var is_two_stroke := spec.stroke_type == "two_stroke"
-	var key := "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [is_two_stroke, spec.cylinders, spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.twin_pin_deg, spec.crossplane, spec.rod_ratio, spec.header, str(FiringOrders.for_spec(spec)), str([spec.intake_centre_deg, spec.intake_duration_deg, spec.intake_lift_mm, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.exhaust_lift_mm, spec.cam_lobe_profile, spec.intake_lobe_profile, spec.exhaust_lobe_profile, spec.intake_open_ramp_deg, spec.intake_close_ramp_deg, spec.exhaust_open_ramp_deg, spec.exhaust_close_ramp_deg, spec.intake_duration_050_deg, spec.exhaust_duration_050_deg]), str([spec.intake_valve_mm, spec.exhaust_valve_mm, spec.intake_seat_mm, spec.exhaust_seat_mm, spec.runner_length_m, spec.runner_bore_mm, spec.wall_heat_scale, spec.valve_cd])]
+	var key := "%s|%d|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [is_two_stroke, spec.cylinders, spec.bore_mm, spec.stroke_mm, spec.compression_ratio, spec.twin_pin_deg, spec.crossplane, spec.rod_ratio, spec.header, str(FiringOrders.for_spec(spec)), str([spec.intake_centre_deg, spec.intake_duration_deg, spec.intake_lift_mm, spec.exhaust_centre_deg, spec.exhaust_duration_deg, spec.exhaust_lift_mm, spec.cam_lobe_profile, spec.intake_lobe_profile, spec.exhaust_lobe_profile, spec.intake_open_ramp_deg, spec.intake_close_ramp_deg, spec.exhaust_open_ramp_deg, spec.exhaust_close_ramp_deg, spec.intake_duration_050_deg, spec.exhaust_duration_050_deg]), str([spec.intake_valve_mm, spec.exhaust_valve_mm, spec.intake_seat_mm, spec.exhaust_seat_mm, spec.runner_length_m, spec.runner_bore_mm, spec.wall_heat_scale, spec.valve_cd, spec.valves_per_cylinder])]
 	key += "|%s" % spec.sequential_start
 	key += "|" + spec.layout
 	if key == _cyl_key:
@@ -1638,7 +1638,7 @@ class CycleMean:
 			return
 		_sum += torque_nm * degrees
 		_deg += degrees
-		if _deg < cycle_degrees / 8.0:
+		if _deg < cycle_degrees / 72.0:
 			return
 		_bins.push_back(Vector2(_sum, _deg))
 		_sum = 0.0
@@ -1649,7 +1649,7 @@ class CycleMean:
 		while total.y - _bins[0].y >= cycle_degrees:
 			total -= _bins.pop_front()
 		if total.y >= cycle_degrees:
-			value = total.x / total.y
+			value = (total.x - _bins[0].x * (total.y - cycle_degrees) / _bins[0].y) / cycle_degrees # of the oldest bin, only the part inside the cycle
 
 
 static func clutch_transfer_torque(free_omega: float, free_speed: float, inertia: float, vehicle_mass: float,

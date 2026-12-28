@@ -662,7 +662,8 @@ func _build_cbr250rr_oil_parts(bore: float, case_radius: float, aluminium: Mater
 	pan.position = Vector3(0, _crank_y, 0) + pan.basis * Vector3(0, mount.x - pan_height * 0.5, mount.z - pan_size.z * 0.5)
 	# Drive: a 21T gear on the clutch end of the crank meshes with the pump's 43T driven gear (Honda parts catalogue
 	# K64N, E-16 ref. 18 and E-14 ref. 5). Tooth counts sourced; module, centre distance and position are estimates.
-	var offset := Vector3(0.0, -0.34 * bore, -0.766 * bore) # crank axis to pump axis
+	# The pump sits 22 deg below level behind the crank: clear of the gearbox mainshaft above and the drawn casing below.
+	var offset := Vector3(0.0, -0.56 * bore, -0.62 * bore) # crank axis to pump axis
 	var tooth_module := 2.0 * offset.length() / (21.0 + 43.0)
 	var line := atan2(offset.z, offset.y)
 	# shortcut: E-16 puts this gear outboard of the primary drive gear; there the 43T gear runs into the clutch as modelled,

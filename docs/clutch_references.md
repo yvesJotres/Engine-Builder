@@ -101,6 +101,8 @@ the MC14 manual's figure; the washer bore is 20 mm, so the shaft is drawn steppe
 the step falls is an ESTIMATE.
 
 Searched and not found (one pass each, 2026-12-24): bearing sizes for the CBR250RR MC14 (its manual gives the guide bore 22 mm
-but no bearing size), CBR150R (parts book too large to fetch), Ninja 300, ZX-25R, H2R, Ninja 150RR, R1M, R6, MT-07, RD350,
+but no bearing size), Ninja 300, ZX-25R, H2R, Ninja 150RR, R1M, R6, MT-07, RD350,
 Panigale V4, Sportster and TRX520. A search snippet gives 35 x 39 x 22.5 mm for a 2026 CBR1000RR-R SP: not opened, another
 model year, position unconfirmed, so not used.
+
+CBR150R K45R (2021), checked 2026-12-28: the [parts book](https://boonsiewhonda.com.my/wp-content/uploads/2023/08/CBR150R-PC-Book_18K45MM1.pdf), E-8, shows no basket needle bearing. The clutch outer (22100-K45-NL1) runs on a plain guide (22105-K56-N00) with a 20 mm washer (90434-K56-N00); no guide dimensions are given, so none is modelled. SOURCED and already matching the preset: three clutch springs, a lifter rod, a 6903 lifter bearing and a 23T primary drive gear. Not checked for the K45N (2017).

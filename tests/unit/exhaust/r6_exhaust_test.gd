@@ -67,7 +67,7 @@ func _init() -> void:
 		if pipe.kind == "primary":
 			var end_pt: Vector3 = pipe.pts[-1]
 			var outer := pipe.cyl == 0 or pipe.cyl == 3
-			var want_y := box_y + (-1.0 if outer else 1.0) * ExhaustR6.PAIR_STACK_Y * Units.MM_TO_SCENE
+			var want_y := box_y + (-ExhaustR6.PAIR_STACK_Y if outer else ExhaustR6.UPPER_STACK_Y) * Units.MM_TO_SCENE
 			if absf(end_pt.x) > 0.02 or absf(end_pt.y - want_y) > 0.02:
 				print("FAIL R6 primary %d pair merge is not on the stacked box-front inlet: %s" % [pipe.cyl + 1, str(end_pt)])
 				fails += 1

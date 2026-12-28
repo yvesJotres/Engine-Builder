@@ -329,10 +329,10 @@ enum CamLobeProfile { HALF_SINE, CAM_CARD, CUSTOM }
 @export var intake_centre_deg := 470.0 # centre of the intake event (360 to 600): opens 120 deg before it, closes 120 deg after
 @export var intake_duration_deg := 240.0 # intake valve open, degrees of crank
 @export var intake_lift_mm := 6.0 # intake peak lift
-@export var intake_valve_mm := 20.0 # one intake valve head, two valves. 20 mm is the small-single estimate; a published head size replaces it
-@export var exhaust_valve_mm := 17.0 # one exhaust valve head, two valves
-# The drawing and cam model give every four-stroke two intake and two exhaust valves per cylinder. The sound reads this for
-# the valve tick rate; change it only together with the valve model, or the tick and the drawing disagree.
+@export var intake_valve_mm := 20.0 # one intake valve head. 20 mm is the small-single estimate; a published head size replaces it
+@export var exhaust_valve_mm := 17.0 # one exhaust valve head
+# Intake and exhaust valves together. The gas flow, friction, valve sound and drawing all read it. Set it together with the
+# real head sizes: the 20 and 17 mm defaults are for a pair a side.
 @export var valves_per_cylinder := 4
 # Scales this engine's idle bypass on top of the displacement rule. 1.0 is the rule; an engine whose idle air the rule oversupplies sets less.
 @export_range(0.05, 2.0) var idle_air_scale := 1.0
